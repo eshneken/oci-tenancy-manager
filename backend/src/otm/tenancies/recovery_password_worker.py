@@ -54,11 +54,15 @@ class RecoveryPasswordWorker:
         organization_enqueuer,
         *,
         notifier=None,
+        provider_mode="simulated",
     ):
         self.engine, self.workspace, self.clock = engine, workspace, clock
         self.policy_loader, self.vault, self.target = policy_loader, vault, target
         self.enqueuer, self.organization_enqueuer = enqueuer, organization_enqueuer
         self.notifier = notifier
+        if provider_mode not in {"simulated", "oci"}:
+            raise ValueError("RECOVERY_PASSWORD_PROVIDER_INVALID")
+        self.provider_mode = provider_mode
 
     # Lock the administrator anchor, workspace, operation, child and credential in existing order.
     def locked(self, connection, identifier):
@@ -167,7 +171,7 @@ class RecoveryPasswordWorker:
             or head["source_operation_id"] != intent.onboarding_operation_id
             or child["tenancy_ocid"] != subject.tenancy_ocid
             or child["parent_tenancy_ocid"] != subject.parent_tenancy_ocid
-            or child["provider_mode"] != "simulated"
+            or child["provider_mode"] != self.provider_mode
             or child["operation_id"] not in {None, child_operation}
             or child["status"] != ("pending" if intent.phase == "setup" else "active")
             or head["state"] not in {"staging", "usable", "rotating"}
@@ -191,12 +195,29 @@ class RecoveryPasswordWorker:
                 connections.c.workspace_id == self.workspace,
                 connections.c.tenancy_id == child["id"],
                 connections.c.state == "active",
-                connections.c.provider_mode == "simulated",
+                connections.c.provider_mode == self.provider_mode,
+                connections.c.contract_version
+                == (
+                    "oci-managed-connection-1"
+                    if self.provider_mode == "oci"
+                    else "simulated-user-presence-1"
+                ),
                 connections.c.created_operation_id == intent.onboarding_operation_id,
             )
         ).scalar_one_or_none()
         if binding is None or machine is None:
             return False
+        if self.provider_mode == "oci":
+            from otm.tenancies.management_registration_oci import (
+                existing_management,
+                management_target,
+            )
+
+            original = existing_management(
+                connection, self.workspace, intent.onboarding_operation_id
+            )
+            if original is None or management_target(original[0], "recovery") != subject:
+                return False
         if intent.phase == "rotation":
             return (
                 head["exposure_generation"] == intent.exposure_generation
@@ -251,7 +272,7 @@ class RecoveryPasswordWorker:
                     connections.c.workspace_id == self.workspace,
                     connections.c.tenancy_id == target.tenancy_id,
                     connections.c.state == "active",
-                    connections.c.provider_mode == "simulated",
+                    connections.c.provider_mode == self.provider_mode,
                     connections.c.created_operation_id == intent.onboarding_operation_id,
                 )
             )
@@ -560,11 +581,17 @@ class RecoveryPasswordWorker:
                     or original.reference.version != intent.expected_current
                 ):
                     raise ValueError("RECOVERY_PASSWORD_CURRENT_CHANGED")
+            if self.provider_mode == "oci":
+                if not self.before_write(identifier, attempt):
+                    raise ValueError("RECOVERY_PASSWORD_CONTEXT_CHANGED")
+                state = "unknown"
             candidate = PasswordVersion.model_validate(
                 self.vault.stage(intent.location, identifier)
             )
             if not self.stage(identifier, intent, attempt, candidate):
                 raise ValueError("RECOVERY_PASSWORD_CONTEXT_CHANGED")
+            # Exact staged custody is now retained; child-password dispatch has not begun.
+            state = "blocked"
             material = require_password_material(self.vault.candidate(candidate))
             if material.reference != candidate:
                 raise ValueError("RECOVERY_PASSWORD_CANDIDATE_INVALID")
@@ -666,7 +693,11 @@ class RecoveryPasswordWorker:
             .values(
                 state="succeeded" if good else "needs_attention",
                 effect_knowledge=proof.effect,
-                stage="Recovery password verified in simulation"
+                stage=(
+                    "Recovery password installation verified"
+                    if self.provider_mode == "oci"
+                    else "Recovery password verified in simulation"
+                )
                 if good
                 else "Reconcile recovery password using independent recovery",
                 completed_at=at,

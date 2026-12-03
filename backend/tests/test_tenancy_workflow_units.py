@@ -532,7 +532,7 @@ def test_metadata_decision_transitions_and_guards(registry):
 
 # Request replay accepts only the original hash and keeps metadata-only receipts independent of
 # heads.
-def test_request_receipts_and_conflicting_reuse(registry):
+def test_request_receipts_and_conflicting_reuse(registry, monkeypatch):
     from otm.operations.contracts import canonical_hash
     from otm.storage.admission import RequestConflict
     from otm.tenancies.contracts import ActionReceipt
@@ -547,7 +547,13 @@ def test_request_receipts_and_conflicting_reuse(registry):
         request_digest=canonical_hash(cmd.model_dump(mode="json")),
     )
     connection.execute.return_value.mappings.return_value.one_or_none.return_value = row
+    frozen = Mock()
+    frozen.intent.onboarding_version = 4
+    monkeypatch.setattr("otm.tenancies.onboarding.load_intent", Mock(return_value=frozen))
     assert app._replay(connection, s.workspace, actor, cmd).operation_id == row["id"]
+    assert app._replay(connection, s.workspace, actor, cmd).provider_mode == "simulated"
+    frozen.intent.onboarding_version = 5
+    assert app._replay(connection, s.workspace, actor, cmd).provider_mode == "oci"
     row["request_digest"] = "different"
     with pytest.raises(RequestConflict):
         app._replay(connection, s.workspace, actor, cmd)
@@ -1191,7 +1197,7 @@ def test_shared_only_inventory_and_http_query(registry):
     [
         ({"home_region": "us-phoenix-1"}, "VALID_CREATE_NAME_REQUIRED"),
         ({"name": "UPPER", "home_region": "us-phoenix-1"}, "VALID_CREATE_NAME_REQUIRED"),
-        ({"name": "not-valid", "home_region": "us-phoenix-1"}, "VALID_CREATE_NAME_REQUIRED"),
+        ({"name": "not_valid", "home_region": "us-phoenix-1"}, "VALID_CREATE_NAME_REQUIRED"),
         ({"name": "validchild"}, "PARENT_SUBSCRIBED_REGION_REQUIRED"),
         (
             {"name": "validchild", "home_region": "unknown-region-1"},

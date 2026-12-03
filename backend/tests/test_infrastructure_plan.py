@@ -1049,3 +1049,40 @@ def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
         ]
     }
     assert (tmp_path / "terraform.log").read_bytes() == b"private-stderr"
+
+
+# Only a protected development boolean can enable the existing federated-user permission.
+@pytest.mark.parametrize("value", [True, False, None, "true", 1])
+def test_application_create_permission_input(value):
+    values = environment_values("development")
+    inputs = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
+    inputs["application_create_federated_users"] = value
+    values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(inputs)
+    if type(value) is bool:
+        assert (
+            module.context("development", "infrastructure", values)[
+                "application_create_federated_users"
+            ]
+            is value
+        )
+    else:
+        with pytest.raises(ValueError, match="INFRASTRUCTURE_INPUT_FIELDS_REJECTED"):
+            module.context("development", "infrastructure", values)
+
+
+# Each environment requires an explicit JSON boolean before accepting onboarding IAM opt-in.
+@pytest.mark.parametrize("environment", ["development", "staging", "production"])
+@pytest.mark.parametrize("value", [True, False, None, "true", 1])
+def test_application_onboarding_permission_input(environment, value):
+    values = environment_values(environment)
+    inputs = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
+    inputs["application_tenancy_onboarding"] = value
+    values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(inputs)
+    if type(value) is bool:
+        assert (
+            module.context(environment, "infrastructure", values)["application_tenancy_onboarding"]
+            is value
+        )
+    else:
+        with pytest.raises(ValueError, match="INFRASTRUCTURE_INPUT_FIELDS_REJECTED"):
+            module.context(environment, "infrastructure", values)

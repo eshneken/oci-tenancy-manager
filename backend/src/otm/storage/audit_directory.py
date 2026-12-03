@@ -32,14 +32,24 @@ from otm.operations.responsibility import decode_evidence
 from otm.organization.persistence_contracts import ORGANIZATION_SERVICE_ACTOR, OrganizationEvidence
 from otm.storage.read_snapshot import read_snapshot
 from otm.storage.tables import administrator, audit_event, tenancy
+from otm.tenancies.bootstrap_oci_contracts import BootstrapPreparationEvidence
 from otm.tenancies.contracts import OrganizationActionOutcome
-from otm.tenancies.onboarding_contracts import OnboardingEvidence
+from otm.tenancies.creation_contracts import OciCreationEvidence
+from otm.tenancies.finalization_oci_contracts import OciFinalizationEvidence
+from otm.tenancies.handoff_oci_contracts import OciHandoffEvidence, OciSetupApproval
+from otm.tenancies.management_oci import OciManagementGenesis
+from otm.tenancies.onboarding_contracts import ONBOARDING_OUTCOME_VERSIONS, OnboardingEvidence
+from otm.tenancies.password_receipts_oci import OciPasswordInstallation
 from otm.tenancies.presence_contracts import PresenceCheckEvidence
+from otm.tenancies.read_oci_contracts import OciReadEvidence
 from otm.tenancies.recovery_network_contracts import RecoveryNetworkEvidence
 from otm.tenancies.recovery_password_contracts import (
     RecoveryDisclosureEvidence,
     RecoveryPasswordEvidence,
 )
+from otm.tenancies.registry_oci import OciPendingRegistryEvidence
+from otm.tenancies.setup_oci_contracts import ChildSetupEvidence
+from otm.tenancies.signer_oci_contracts import OciSignerEvidence
 from otm.tenancies.signing_key_contracts import (
     SigningKeyEvidence,
     SigningKeyRequestEvidence,
@@ -97,6 +107,13 @@ ORGANIZATION = (
 # Failed proofs expose no verified actor or attempted username; operator labels stay generic.
 def actor_expression():
     return case(
+        (
+            and_(
+                audit_event.c.kind == "onboarding_outcome",
+                audit_event.c.contract_version.like("oci-%"),
+            ),
+            "OCI onboarding worker",
+        ),
         (audit_event.c.kind == "required_user_check_outcome", "User presence worker"),
         (audit_event.c.kind == "recovery_network_outcome", "Recovery network worker"),
         (audit_event.c.kind == "recovery_password_outcome", "Recovery password worker"),
@@ -143,15 +160,29 @@ def entry(row):
         ):
             raise ValueError("INVALID_PUBLICATION_ACTOR")
         baseline_id = published.baseline.id
-        summary = f"Published baseline v{published.baseline.version_number} (simulated validation)"
-        changes = (
-            ("Default for new simulated create/import operations.",)
-            if published.default_for_new
-            else ()
-        ) + (
-            "Local structure and USD profile checked; "
-            "OCI validation and application remain pending.",
-        )
+        if published.baseline.publication_mode == "oci":
+            summary = (
+                f"Published baseline v{published.baseline.version_number} (OCI structural recipe)"
+            )
+            changes = (
+                ("Default for new OCI create/import operations.",)
+                if published.default_for_new
+                else ()
+            ) + (
+                "Structure checked; OCI grammar, billing currency and application remain pending.",
+            )
+        else:
+            summary = (
+                f"Published baseline v{published.baseline.version_number} (simulated validation)"
+            )
+            changes = (
+                ("Default for new simulated create/import operations.",)
+                if published.default_for_new
+                else ()
+            ) + (
+                "Local structure and USD profile checked; "
+                "OCI validation and application remain pending.",
+            )
     if kind == "baseline_default_changed":
         selection = BaselineSelectionEvidence.model_validate_json(json.dumps(row["data"]))
         baseline_id = selection.baseline.id
@@ -283,6 +314,20 @@ def entry(row):
         }:
             raise ValueError("INVALID_AUDIT_ACTOR")
         actor_name = "Configuration worker"
+    elif kind == "onboarding_outcome" and row.get("contract_version") == "oci-password-install-1":
+        if row["actor_subject"] != "otm-worker:recovery-password" or row["actor_snapshot"] != {
+            "kind": "worker",
+            "subject": "recovery-password",
+        }:
+            raise ValueError("INVALID_AUDIT_ACTOR")
+        actor_name = "OCI recovery password worker"
+    elif kind == "onboarding_outcome" and (row.get("contract_version") or "").startswith("oci-"):
+        if row["actor_subject"] != "otm-worker:oci-onboarding" or row["actor_snapshot"] != {
+            "kind": "worker",
+            "subject": "oci-onboarding",
+        }:
+            raise ValueError("INVALID_AUDIT_ACTOR")
+        actor_name = "OCI onboarding worker"
     elif kind in {"organization_action_outcome", "onboarding_outcome"}:
         if row["actor_subject"] != "otm-worker:organization" or row["actor_snapshot"] != {
             "kind": "worker",
@@ -326,43 +371,79 @@ def entry(row):
         if kind in ADMINISTRATION
         else "operations"
     )
+    historical_onboarding = (
+        kind == "onboarding_outcome"
+        and row.get("contract_version", "onboarding-1") not in ONBOARDING_OUTCOME_VERSIONS
+    )
+    if historical_onboarding:
+        summary = "Historical onboarding record"
     outcome = (
-        (
-            SigningKeyEvidence
-            if kind == "signing_key_outcome"
-            else SigningKeyRequestEvidence
-            if kind == "signing_key_requested"
-            else RecoveryPasswordEvidence
-            if kind == "recovery_password_outcome"
-            else RecoveryNetworkEvidence
-            if kind == "recovery_network_outcome"
-            else PresenceCheckEvidence
-            if kind == "required_user_check_outcome"
-            else ConfigurationOutcome
-            if kind == "configuration_outcome"
-            else ConfigurationRetryEvidence
-            if kind == "configuration_retry"
-            else OnboardingEvidence
-            if kind in {"onboarding_action", "onboarding_outcome"}
-            else OrganizationActionOutcome
-            if kind == "organization_action_outcome"
-            else InspectionOutcome
-        ).model_validate_json(json.dumps(row["data"]))
-        if kind
-        in {
-            "inspection_outcome",
-            "required_user_check_outcome",
-            "recovery_network_outcome",
-            "recovery_password_outcome",
-            "signing_key_outcome",
-            "signing_key_requested",
-            "configuration_outcome",
-            "configuration_retry",
-            "organization_action_outcome",
-            "onboarding_action",
-            "onboarding_outcome",
-        }
-        else None
+        None
+        if historical_onboarding
+        else (
+            (
+                SigningKeyEvidence
+                if kind == "signing_key_outcome"
+                else SigningKeyRequestEvidence
+                if kind == "signing_key_requested"
+                else RecoveryPasswordEvidence
+                if kind == "recovery_password_outcome"
+                else RecoveryNetworkEvidence
+                if kind == "recovery_network_outcome"
+                else PresenceCheckEvidence
+                if kind == "required_user_check_outcome"
+                else ConfigurationOutcome
+                if kind == "configuration_outcome"
+                else ConfigurationRetryEvidence
+                if kind == "configuration_retry"
+                else OciSetupApproval
+                if kind == "onboarding_action" and row.get("contract_version") == "oci-approval-1"
+                else OciPendingRegistryEvidence
+                if kind == "onboarding_outcome"
+                and row.get("contract_version") == "oci-registry-pending-1"
+                else OciManagementGenesis
+                if kind == "onboarding_outcome"
+                and row.get("contract_version") == "oci-management-1"
+                else OciFinalizationEvidence
+                if kind == "onboarding_outcome"
+                and row.get("contract_version") == "oci-finalization-1"
+                else OciPasswordInstallation
+                if kind == "onboarding_outcome"
+                and row.get("contract_version") == "oci-password-install-1"
+                else OciSignerEvidence
+                if kind == "onboarding_outcome" and row.get("contract_version") == "oci-signer-1"
+                else OciReadEvidence
+                if kind == "onboarding_outcome" and row.get("contract_version") == "oci-read-1"
+                else OciHandoffEvidence
+                if kind == "onboarding_outcome" and row.get("contract_version") == "oci-handoff-1"
+                else ChildSetupEvidence
+                if kind == "onboarding_outcome" and row.get("contract_version") == "oci-setup-1"
+                else BootstrapPreparationEvidence
+                if kind == "onboarding_outcome" and row.get("contract_version") == "oci-bootstrap-1"
+                else OciCreationEvidence
+                if kind == "onboarding_outcome" and row.get("contract_version") == "oci-creation-1"
+                else OnboardingEvidence
+                if kind in {"onboarding_action", "onboarding_outcome"}
+                else OrganizationActionOutcome
+                if kind == "organization_action_outcome"
+                else InspectionOutcome
+            ).model_validate_json(json.dumps(row["data"]))
+            if kind
+            in {
+                "inspection_outcome",
+                "required_user_check_outcome",
+                "recovery_network_outcome",
+                "recovery_password_outcome",
+                "signing_key_outcome",
+                "signing_key_requested",
+                "configuration_outcome",
+                "configuration_retry",
+                "organization_action_outcome",
+                "onboarding_action",
+                "onboarding_outcome",
+            }
+            else None
+        )
     )
     return AuditEntry(
         baseline_id=baseline_id,

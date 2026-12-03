@@ -48,7 +48,12 @@ def draft_view(row):
 # Reuse current administrator/session transaction guards without creating a second scope authority.
 class BaselineAuthoring:
     # The organization repository supplies the verified workspace, clock and live command checks.
-    def __init__(self, store, qualifier: BaselineQualifier | None = None):
+    def __init__(
+        self, store, qualifier: BaselineQualifier | None = None, *, publication_mode="simulated"
+    ):
+        if publication_mode not in {"simulated", "oci"}:
+            raise ValueError("INVALID_BASELINE_PUBLICATION_MODE")
+        self.publication_mode = publication_mode
         self.store = store
         self.qualifier = qualifier
 
@@ -105,6 +110,7 @@ class BaselineAuthoring:
                 configured=configured,
                 draft=draft_view(draft) if draft else None,
                 publication_available=self.qualifier is not None,
+                publication_mode=self.publication_mode,
                 latest=draft_view(latest) if latest else None,
                 selected=draft_view(selected) if selected else None,
                 items=tuple(draft_view(r) for r in rows),
@@ -260,6 +266,8 @@ class BaselineAuthoring:
                 raise OrganizationConflict("BASELINE_DRAFT_CHANGED")
             SaveBaselineDraft(content=existing.content)
             qualification = self.qualifier.qualify(existing.content)
+            if qualification != f"baseline-structure-{self.publication_mode}-1":
+                raise PublicationUnavailable()
             updated = (
                 connection.execute(
                     update(baseline_version)
@@ -272,7 +280,7 @@ class BaselineAuthoring:
                         published_at=at,
                         published_by=principal.actor.key,
                         published_by_name=principal.actor.display_name or "Administrator",
-                        publication_mode="simulated",
+                        publication_mode=self.publication_mode,
                         edit_revision=command.expected_revision + 1,
                     )
                     .returning(baseline_version)
@@ -328,7 +336,7 @@ def published_baseline(connection, workspace, identifier):
         raise OrganizationConflict("PUBLISHED_BASELINE_REQUIRED")
     version = draft_view(row)
     BaselinePublicationEvidence(
-        qualification_version="baseline-structure-simulated-1", baseline=version
+        qualification_version=f"baseline-structure-{version.publication_mode}-1", baseline=version
     )
     return version
 
@@ -352,6 +360,26 @@ def current_baseline(connection, workspace):
         return None
     version = draft_view(row)
     BaselinePublicationEvidence(
-        qualification_version="baseline-structure-simulated-1", baseline=version
+        qualification_version=f"baseline-structure-{version.publication_mode}-1", baseline=version
     )
     return version
+
+
+# Every new tenancy mutation/check command requires an immutable recipe in its execution profile.
+# This short query runs inside the caller's existing authorized transaction, before enqueue/egress.
+def require_published_baseline(connection, workspace, *, mode="simulated"):
+    if mode not in {"simulated", "oci"}:
+        raise ValueError("INVALID_BASELINE_PUBLICATION_MODE")
+    latest_mode = (
+        select(baseline_version.c.publication_mode)
+        .where(
+            baseline_version.c.workspace_id == workspace,
+            baseline_version.c.published_at.is_not(None),
+        )
+        .order_by(baseline_version.c.version_number.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    available = connection.scalar(select(latest_mode == mode))
+    if not available:
+        raise OrganizationConflict("PUBLISHED_BASELINE_REQUIRED")

@@ -6,12 +6,13 @@ variable "environment" {
     error_message = "Select staging or production."
   }
 }
-# Existing hosting compartment; the exact Vault condition further bounds inherited IAM scope.
-variable "hosting_compartment_ocid" {
+# Tenancy root where the application policy is attached. Individual Vault statements retain
+# their name-based compartment scope and immutable Vault selector.
+variable "tenancy_ocid" {
   type = string
   validation {
-    condition     = can(regex("^ocid1[.]compartment[.]oc[0-9]+[.][a-z0-9.-]{1,220}$", var.hosting_compartment_ocid))
-    error_message = "Provide the existing hosting compartment OCID."
+    condition     = can(regex("^ocid1[.]tenancy[.]oc[0-9]+[.][a-z0-9.-]{1,220}$", var.tenancy_ocid))
+    error_message = "Provide the root tenancy OCID."
   }
 }
 # Exact Enhanced OKE cluster identity; token claims and IAM enforcement still require qualification.
@@ -22,11 +23,29 @@ variable "cluster_ocid" {
     error_message = "Provide this environment's OKE cluster OCID."
   }
 }
-# Exact application Vault from the security-root handoff, not the DB-provisioning Vault.
+# Exact application-secrets Vault from this environment's composed custody module.
 variable "application_vault_ocid" {
   type = string
   validation {
     condition     = can(regex("^ocid1[.]vault[.]oc[0-9]+[.][a-z0-9.-]{1,220}$", var.application_vault_ocid))
     error_message = "Provide the application Vault OCID."
+  }
+}
+
+# Writes belong only to the exact worker workload after explicit environment approval.
+variable "application_tenancy_onboarding" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Enable parent-tenancy onboarding and scoped application credential writes."
+}
+# Exact software encryption key; required only when onboarding writes are enabled.
+variable "application_key_ocid" {
+  type        = string
+  default     = null
+  description = "Application Vault software key used for onboarding credentials."
+  validation {
+    condition     = var.application_key_ocid == null ? true : can(regex("^ocid1[.]key[.]oc[0-9]+[.][a-z0-9.-]{1,220}$", var.application_key_ocid))
+    error_message = "Provide an exact application encryption key OCID."
   }
 }

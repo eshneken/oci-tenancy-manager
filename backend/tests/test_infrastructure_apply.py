@@ -1234,3 +1234,18 @@ def test_other_app_write_remains_unqualified(harness, inactive_app_plan, fault):
         module.validate_identity_app_writes(
             harness.plan, "development", harness.values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
         )
+
+
+# Promotion binds the effective onboarding flag and cannot treat strings or integers as approval.
+def test_onboarding_iam_opt_in_is_bound_to_hosted_parity():
+    plan = native_plan()
+    omitted = module.parity(plan, "staging")
+    plan["variables"]["application_tenancy_onboarding"] = {"value": False}
+    assert module.parity(plan, "staging") == omitted
+    plan["variables"]["application_tenancy_onboarding"] = {"value": True}
+    assert module.parity(plan, "staging") != omitted
+    assert module.parity(plan, "staging") == module.parity(plan, "production")
+    for value in (None, "true", 1):
+        plan["variables"]["application_tenancy_onboarding"] = {"value": value}
+        with pytest.raises(ValueError):
+            module.parity(plan, "staging")

@@ -7,6 +7,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from otm.configuration.rollout_contracts import ConfigurationOperationTarget
+from otm.configuration.service import require_published_baseline
 from otm.operations.contracts import IntentEventData, canonical_hash
 from otm.storage.admission import RequestConflict
 from otm.storage.organization import OrganizationConflict
@@ -190,6 +191,7 @@ class PresenceChecks:
         )
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             prior = (
                 connection.execute(
                     select(operation).where(

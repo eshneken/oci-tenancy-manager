@@ -231,6 +231,7 @@ def create_laptop_application(*, oci_development):
         organization_store = SqlOrganizationStore(engine, sessions, clock)
         if oci_development:
             mail = settings.mail_policy()
+            operation_reader = SqlOperationDirectory(engine)
 
             # Read the existing client secret only if a valid browser callback needs exchange.
             def client_secret():
@@ -256,7 +257,7 @@ def create_laptop_application(*, oci_development):
                 login,
                 grants,
                 frontend,
-                operations=SqlOperationDirectory(engine),
+                operations=operation_reader,
                 audit_history=SqlAuditDirectory(engine),
                 audit_export=SqlAuditExport(engine, clock),
                 branding=settings.branding,
@@ -267,16 +268,75 @@ def create_laptop_application(*, oci_development):
                 corporate_sign_in=sign_in,
                 corporate_administrators=enrollment,
             )
-            # Mount directory, mapping and CSV routes alone. This composition supplies no provider,
-            # queue, notification dispatcher or baseline publication routes.
+            from otm.configuration.http import baseline_router
+            from otm.configuration.service import BaselineAuthoring
+            from otm.providers.baseline_oci import OciBaselineQualifier
+
+            # Baseline publication qualifies metadata; only queued lifecycle commands can write OCI.
             app.include_router(
-                organization_router(
-                    development_organization(
+                baseline_router(
+                    BaselineAuthoring(
                         organization_store,
-                        clock,
-                        settings.local_auth.workspace_id,
-                        mail.email_override,
+                        OciBaselineQualifier(),
+                        publication_mode="oci",
                     )
+                )
+            )
+            organization = development_organization(
+                organization_store, clock, settings.local_auth.workspace_id, mail.email_override
+            )
+            if settings.oci_creation is not None:
+                from otm.local_oci_creation import compose_laptop_creation
+
+                # Only explicit private creation settings mount the existing lifecycle routes.
+                def creation_settings():
+                    return load_settings(config)
+
+                from otm.platform_auth import OciAuthenticationUnavailable
+                from otm.providers.oci_write_transport import OciWriteTransportBlocked
+                from otm.secrets.contracts import VaultUnavailable
+
+                try:
+                    composed = compose_laptop_creation(
+                        organization_store,
+                        creation_settings,
+                        clock,
+                        InspectionEnqueuer(
+                            queue=workspace_queue(settings.local_auth.workspace_id),
+                            task=ORGANIZATION_TASK,
+                        ),
+                        expected_settings=settings,
+                    )
+                    organization.workflows = composed.workflows
+                    operation_reader.finalization_review = (
+                        composed.workflows.onboarding_service.finalization_review_operations
+                    )
+                except (OciAuthenticationUnavailable, OciWriteTransportBlocked, VaultUnavailable):
+                    # Provider startup failure disables OCI actions and preserves local recovery.
+                    # Invalid custody paths and explicit configuration errors still fail closed.
+                    pass
+            app.include_router(organization_router(organization))
+            from otm.local_oci import configured_discovery
+            from otm.oci_discovery_http import discovery_router, registered_children
+
+            # Delay signer construction until authenticated badge or page inventory acquisition.
+            class LaptopDiscovery:
+                # Resolve the configured platform identity for each authenticated inventory read.
+                def discover(self):
+                    return configured_discovery(settings, clock).discover()
+
+                # Preserve the adapter's fresh organization check for every child request.
+                def compartments(self, tenancy_ocid):
+                    return configured_discovery(settings, clock).compartments(tenancy_ocid)
+
+            app.include_router(
+                discovery_router(
+                    sessions,
+                    settings.local_auth.workspace_id,
+                    LaptopDiscovery(),
+                    registry=lambda parent: registered_children(
+                        engine, settings.local_auth.workspace_id, parent
+                    ),
                 )
             )
             return with_laptop_pool(app, engine)
@@ -491,6 +551,26 @@ def create_laptop_application(*, oci_development):
                 else None
             ),
         )
+        if settings.provider_mode == "simulated" and "OTM_SANDBOX_CONFIG" in os.environ:
+            from otm.oci_discovery_http import discovery_router, registered_children
+            from otm.providers.discovery_simulator import SimulatedDiscovery
+
+            sandbox_path = Path(os.environ["OTM_SANDBOX_CONFIG"])
+            workspace = settings.local_auth.workspace_id
+
+            # Read the current sandbox catalog for every explicit simulated observation.
+            def discovery_configuration():
+                return load_sandbox(sandbox_path, workspace)
+
+            app.include_router(
+                discovery_router(
+                    sessions,
+                    workspace,
+                    SimulatedDiscovery(discovery_configuration, clock),
+                    registry=lambda parent: registered_children(engine, workspace, parent),
+                    provider_mode="simulated",
+                )
+            )
     except Exception:
         engine.dispose()
         raise

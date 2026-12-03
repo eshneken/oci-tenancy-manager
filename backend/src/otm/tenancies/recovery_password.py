@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import select, update
 
+from otm.configuration.service import require_published_baseline
 from otm.operations.contracts import canonical_hash
 from otm.providers.recovery_password import require_password_material
 from otm.storage.admission import RequestConflict
@@ -210,6 +211,7 @@ class RecoveryPasswordAccess:
         digest = canonical_hash({"tenancy_id": str(identifier), **command.model_dump(mode="json")})
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             child = (
                 connection.execute(
                     select(tenancy)
@@ -288,6 +290,7 @@ class RecoveryPasswordAccess:
         # Recheck live authority and exact window after the external read and before release.
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             latest = current_head(connection, workspace, identifier, lock=True)
             view = self.project(connection, workspace, identifier, at)
             if (
@@ -457,6 +460,7 @@ class RecoveryPasswordAccess:
                 effect="unknown",
                 safe_code="RECOVERY_PASSWORD_UNKNOWN",
                 checked_at=at,
+                origin="api_safety_hold",
             )
             record_event(connection, workspace, row["id"], "recovery_password_outcome", proof, at)
             connection.execute(

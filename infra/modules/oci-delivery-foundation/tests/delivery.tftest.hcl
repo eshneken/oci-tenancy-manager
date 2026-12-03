@@ -227,7 +227,7 @@ run "staging_owns_exact_storage_only" {
       one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "manage secrets")]) ==
       "Allow any-user to manage secrets in compartment otm-staging where all {${local.workflow_subject}, target.secret.name = 'otm-staging-database-admin', request.operation = 'CreateSecret', request.permission = 'SECRET_CREATE'}" &&
       one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "inspect policies")]) ==
-      "Allow any-user to inspect policies in compartment otm-staging where all {${local.workflow_subject}, target.compartment.id = 'ocid1.compartment.oc1..syntheticstaging', any {target.policy.name = 'otm-staging-database-provisioning-read', target.policy.name = 'otm-staging-api-vault-read', target.policy.name = 'otm-staging-worker-vault-read'}, request.operation = 'GetPolicy'}"
+      "Allow any-user to inspect policies in compartment otm-staging where all {${local.workflow_subject}, target.compartment.id = 'ocid1.compartment.oc1..syntheticstaging', target.policy.name = 'otm-staging-database-provisioning-read', request.operation = 'GetPolicy'}"
     )
     error_message = "Permit platform creation, one initial named secret, and only exact preapproved runtime policy refreshes."
   }
@@ -477,8 +477,9 @@ run "verified_dynamic_group_changes_development_subject_only" {
         grant_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       }
     }
-    development_group_adoption_ocid      = "ocid1.group.oc1..syntheticatlas"
-    identity_app_management_environments = ["development", "staging"]
+    development_group_adoption_ocid                    = "ocid1.group.oc1..syntheticatlas"
+    identity_app_management_environments               = ["development", "staging"]
+    runtime_application_policy_management_environments = ["development"]
     storage_policy = {
       compartment_ocid = "ocid1.compartment.oc1..syntheticdevelopment"
       bucket_name      = "otm-development-tfstate"
@@ -500,8 +501,8 @@ run "verified_dynamic_group_changes_development_subject_only" {
 
   assert {
     condition = (
-      length(oci_identity_policy.github_identity[0].statements) == 6 &&
-      alltrue([for idx, statement in oci_identity_policy.github_identity[0].statements :
+      length(oci_identity_policy.github_identity[0].statements) == 8 &&
+      alltrue([for idx, statement in slice(oci_identity_policy.github_identity[0].statements, 0, 6) :
         contains([0, 1, 4], idx) ? (
           startswith(statement, "Allow dynamic-group Default/otm-development-github-identity to ") &&
           !strcontains(statement, "request.principal.domain.id") &&
@@ -516,6 +517,10 @@ run "verified_dynamic_group_changes_development_subject_only" {
       ]) &&
       strcontains(oci_identity_policy.github_identity[0].statements[1], "target.group.name = 'otm-development-users', target.group.id = 'ocid1.group.oc1..syntheticatlas', request.operation = 'GetGroup'") &&
       strcontains(oci_identity_policy.github_identity[0].statements[4], "target.domain.name = 'Default', target.domain.id = 'ocid1.domain.oc1..synthetic'") &&
+      slice(oci_identity_policy.github_identity[0].statements, 6, 8) == tolist([
+        "Allow dynamic-group Default/otm-development-github-identity to inspect policies in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master', request.principal.ext_environment = 'development', target.compartment.id = 'ocid1.tenancy.oc1..synthetic', target.policy.name = 'otm-development-localapp', request.operation = 'GetPolicy', request.permission = 'POLICY_READ'}",
+        "Allow dynamic-group Default/otm-development-github-identity to manage policies in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master', request.principal.ext_environment = 'development', target.compartment.id = 'ocid1.tenancy.oc1..synthetic', target.policy.name = 'otm-development-localapp', any {all {request.operation = 'CreatePolicy', request.permission = 'POLICY_CREATE'}, all {request.operation = 'UpdatePolicy', request.permission = 'POLICY_UPDATE'}}}",
+      ]) &&
       length(oci_identity_policy.workflow_platform) == 0 &&
       length(oci_identity_policy.workflow_storage[0].statements) == 8 &&
       alltrue([for statement in oci_identity_policy.workflow_storage[0].statements :
@@ -529,6 +534,81 @@ run "verified_dynamic_group_changes_development_subject_only" {
     )
     error_message = "The qualified group changes only the development principal. The workflow claims and exact target pins must stay in place."
   }
+}
+
+run "domain_owner_can_delegate_staging_discovery_policy_only" {
+  command = plan
+  variables { runtime_application_policy_management_environments = ["staging"] }
+
+  assert {
+    condition = (
+      length(oci_identity_policy.github_identity[0].statements) == 6 &&
+      alltrue([for statement in slice(oci_identity_policy.github_identity[0].statements, 4, 6) :
+        startswith(statement, "Allow any-user to ") &&
+        strcontains(statement, "request.principal.domain.id = 'ocid1.domain.oc1..synthetic'") &&
+        strcontains(statement, "request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-staging.yml@refs/heads/master'") &&
+        strcontains(statement, "request.principal.ext_environment = 'staging'") &&
+        strcontains(statement, "target.compartment.id = 'ocid1.tenancy.oc1..synthetic'") &&
+        strcontains(statement, "target.policy.name = 'otm-staging-application'") &&
+        !strcontains(statement, "ListPolicies") &&
+        !strcontains(statement, "DeletePolicy")
+      ])
+    )
+    error_message = "The shared domain owner must delegate only the staging workflow's exact root runtime application policy when opted in."
+  }
+}
+
+run "production_discovery_policy_binding_is_independent" {
+  command = plan
+
+  variables {
+    environment                                        = "production"
+    tenancy_ocid                                       = "ocid1.tenancy.oc1..syntheticproduction"
+    identity_domain_ocid                               = "ocid1.domain.oc1..syntheticproduction"
+    runtime_application_policy_management_environments = ["production"]
+  }
+
+  override_data {
+    target = data.oci_identity_domain.selected
+    values = {
+      compartment_id = "ocid1.tenancy.oc1..syntheticproduction"
+      display_name   = "Default"
+      state          = "ACTIVE"
+      url            = "https://idcs-syntheticproduction.identity.oraclecloud.com"
+    }
+  }
+
+  assert {
+    condition = (
+      length(oci_identity_policy.github_identity[0].statements) == 4 &&
+      alltrue([for statement in slice(oci_identity_policy.github_identity[0].statements, 2, 4) :
+        startswith(statement, "Allow any-user to ") &&
+        strcontains(statement, "request.principal.domain.id = 'ocid1.domain.oc1..syntheticproduction'") &&
+        strcontains(statement, "request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-production.yml@refs/heads/master'") &&
+        strcontains(statement, "request.principal.ext_environment = 'production'") &&
+        strcontains(statement, "target.compartment.id = 'ocid1.tenancy.oc1..syntheticproduction'") &&
+        strcontains(statement, "target.policy.name = 'otm-production-application'") &&
+        !strcontains(statement, "ListPolicies") &&
+        !strcontains(statement, "DeletePolicy")
+      ])
+    )
+    error_message = "Production may delegate only its own root policy, workflow, tenancy, and identity domain."
+  }
+}
+
+run "nonproduction_cannot_delegate_production_discovery_policy" {
+  command = plan
+  variables { runtime_application_policy_management_environments = ["production"] }
+  expect_failures = [var.runtime_application_policy_management_environments]
+}
+
+run "staging_cannot_own_discovery_policy_delegation" {
+  command = plan
+  variables {
+    environment                                        = "staging"
+    runtime_application_policy_management_environments = ["staging"]
+  }
+  expect_failures = [var.runtime_application_policy_management_environments]
 }
 
 run "reject_broader_development_workflow_group" {

@@ -50,8 +50,8 @@ Important findings:
 |---|---|---|
 | Hosting | Qualified workload identity for OKE, or configured credential; accesses OTM's Vault compartment and supporting services | Hosting tenancy may be different from parent. It gains no implicit child/parent administration |
 | Parent | Configured parent API identity or qualified same-tenancy workload identity | Organization reads/create/termination; parent region subscriptions and qualified billing queries |
-| Bootstrap child | Temporary API identity; private key only in Vault, public key handed to admin | Inspect and establish replacement access, then permanently retire exactly this temporary user/key |
-| Permanent child | Bound automation identity and exact Vault key version | Subsequent user/group/configuration checks and changes in that child |
+| Bootstrap child | Temporary API identity; private key only in Vault, public key handed to admin | Complete initial users, assignments, recovery policy and baseline; retain until permanent access verifies during finalization |
+| Permanent child | Bound automation identity and exact Vault key version | Verify completed setup before temporary retirement, then perform retirement and subsequent managed operations |
 | Independent recovery | Custodied human account and out-of-band runbook | Not a background-job signer or a dependency on the availability of OTM |
 
 A provider request identifies the intended tenancy, domain, region, item binding and credential
@@ -66,6 +66,19 @@ never accept an arbitrary browser-supplied service URL. Domain SDK resource path
 failure is Unverified, not a reason to switch silently to a legacy adapter or another domain.
 Read policies/users/compartments in the qualified region/domain; use `list_regions` to translate
 home-region keys and `list_region_subscriptions(parent_ocid)` for creation choices.
+
+Initial child setup keeps the exact approved bootstrap signer for all child writes, including
+recovery/owner provisioning and the full baseline. Successful automation-key upload does not switch
+the setup writer. Setup writes require the setup phase; entering finalization prevents bootstrap
+reacquisition through that runner. Credential custody still requires authenticated predecessor
+role/key receipts, the frozen child approval and exact Vault bindings.
+
+After separate finalization consent, qualify the permanent signer in the verified child home region.
+Pin that probe's operation revision, candidate/approval and consent to management registration under
+the existing SQL lock. Independently read the complete baseline, including quota and budget, with
+permanent credentials before any temporary-account deletion. Failed permanent verification leaves
+both temporary accounts intact. A resumed finalization uses managed credentials, never bootstrap.
+No additional table, credential, automatic mutation retry or interface change is required.
 
 References: [domain API authorization](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/api-get-started.htm),
 [Identity client](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/identity/client/oci.identity.IdentityClient.html),
@@ -110,15 +123,16 @@ permission sufficiency and exact response evidence remain qualification obligati
 | C05 Human activation | No SDK replacement selected | Initiating admin activates tenancy, sets password/MFA, creates temporary API user with required grants, uploads public key, supplies child, bootstrap user and activation administrator user OCIDs (the last field is create-only) | Durable human wait. No activation URL or personal credentials collected by OTM |
 | C06 Inspect handoff | Bootstrap: `IAM.get_tenancy(child_ocid)`, `list_domains(child_ocid)` / `get_domain(domain_ocid)`; Domain `list_users` to resolve verified supplied OCI OCID, then `get_user(scim_id)`; Parent: `Org.get_organization_tenancy(organization_id, child_ocid)` | Actual name/home-region key, actual child role, identity/domain facts; independently resolve the bootstrap and create-only activation administrator OCIDs to verified same-child domain/SCIM bindings before domain writes | Prove actual parent against configured organization, identity binding and same target; do not trust supplied names or an email match |
 | C07 Prove parentage | Parent: `Org.get_organization(organization_id)` plus target membership; optional `LinkClient.list_links` / `get_link(link_id)` | Organization parent identity and, where used, active CORE parent/child link | A scoped membership result is not generic proof of every child capability. Missing/incomplete proof blocks writes |
-| C08 Permanent automation | Bootstrap: identity/key/group/role calls in next section; Hosting: new permanent private-key secret | Bound permanent identity/key/grants and Vault reference | Verify a separate request signed using the permanent key, including required domain access, before relying on it |
-| C09 Owner/recovery/baseline | Permanent child: same identity/grant handlers and managed-item calls below | Intended owner full administration, required recovery and exact frozen baseline results | D20 does not wait for first owner sign-in. D39/D40 select the recovery-only MFA exemption and persistent recovery flow; exact policy/login/restoration behavior still requires qualification |
-| C10 Retire temporary access | Permanent child: applicable membership/grant/key/user retirement calls | Recorded temporary API identity/key and, for net-new create only, bound initial local human identity | Never self-delete or remove last required administrator. Verify cleanup; partial cleanup stays visible and prevents Setup verified |
+| C08 Permanent automation | Bootstrap: identity/key/group/role calls in next section; Hosting: new permanent private-key secret | Bound permanent identity/key/grants and Vault reference | Authenticate in C10 using a separate request signed by the permanent key, including required domain access, before relying on it |
+| C09 Owner/recovery/baseline | Bootstrap child: same identity/grant handlers and managed-item calls below | Intended owner full administration, required recovery and exact frozen baseline results | D20 does not wait for first owner sign-in. D39/D40 select the recovery-only MFA exemption and persistent recovery flow; exact policy/login/restoration behavior still requires qualification |
+| C10 Verify permanent access and retire temporary access | Permanent child: independent actual-signer configuration reads, then applicable membership/grant/key/user retirement calls | Verified completed baseline/access; recorded temporary API identity/key and, for net-new create only, bound initial local human identity | Separate finalization consent; no deletion before permanent checks pass. Never self-delete or remove last required administrator. Verify cleanup; partial cleanup stays visible and prevents Setup verified |
 | C11 Publish setup | OTM database only | Verified operation/item evidence, registry and active associations | Atomically publish local verified state/history; no SDK call creates an organizational ownership relationship |
 
 The create model's home region must be subscribed by the parent. Requested name is provisional;
-actual name is discovered from verified OCID. Definitive name rejection may amend the same operation;
-uncertain creation reconciles before another create. The model does not provide global name
-reservation. Optional `subscription_id` adds permission requirements. Sources:
+actual name is discovered from verified OCID. A definitive name rejection closes the original
+operation and allows a new request with a different name. An uncertain creation requires
+reconciliation before another create. The model does not provide global name reservation. Optional
+`subscription_id` adds permission requirements. Sources:
 [create model](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/tenant_manager_control_plane/models/oci.tenant_manager_control_plane.models.CreateChildTenancyDetails.html),
 [child creation](https://docs.oracle.com/en-us/iaas/Content/General/organization/child-tenancy-create.htm),
 [work-request client](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/tenant_manager_control_plane/client/oci.tenant_manager_control_plane.WorkRequestClient.html).
@@ -384,16 +398,54 @@ The local creation form/admission now require the name/home region already speci
 
 ### Create-name rejection qualification — 2 November 2026
 
-C03/C04 must distinguish a definitive rejected name with no accepted child request from an accepted
-or uncertain request. Only the former permits a replacement name within the same operation: retain
-owner/type/region, append an audited intent revision, validate current authority/parent and use a
-new retry token for the changed parameters. Original-name evidence is immutable. A generic HTTP409
-or timeout alone is not a sufficient no-effect proof; resolve the original work request before any
-changed create attempt. Present the rejection promptly when observed, without cancelling the whole
-workflow. Qualify actual OCI codes and work-request timing; do not invent a global name-check API.
-Today's simulator implements local registry uniqueness and guided setup, not C03/C04 submissions or
-late provider rejection/correction. Import handoff independently enforces the frozen target already
-selected in the modal, now read-only in the UI. No new storage/contract fields in this slice.
+C03/C04 distinguish a definitive duplicate with no accepted child request from accepted or uncertain
+requests. A duplicate detected in fresh parent inventory before submission, or confirmed by the
+exact create response without contradictory acceptance evidence, closes the original operation and
+releases its reservation. Its audit remains intact. Refresh the form and preserve owner, tenancy
+type and home region. An explicit submission with a different name starts a new operation and
+retry token after checking current authority and parent scope.
+
+The laptop checks candidate syntax, the local registry and the caller's current context before
+the signup lookup. The lookup runs outside a database transaction and sends only the candidate
+name in JSON to the fixed `https://signup-api.cloud.oracle.com/20200828/validateAccountName` endpoint.
+Its Origin is fixed to `https://signup.cloud.oracle.com`. Credentials, application cookies, email,
+tokens and caller-supplied headers are excluded. Redirects and environment proxies are disabled.
+The adapter makes one bounded lookup per new admission attempt without automatic retries. It
+accepts an empty 204 as availability or the exact expected 409 JSON as a duplicate. Other
+responses or transport failures block new admission. A committed identical request can replay
+its local receipt.
+
+After advisory availability, Atlas revalidates the current grant, context, configuration and
+uniqueness in its admission transaction. It commits the internal operation and an immutable
+dispatch claim before the separate OCI create call. The `name_availability_checked` receipt hint
+allows the standard **Operation accepted** result to display immediately after queue admission, with
+the exact operation link and the existing pending-worker text while OCI fallback tracking continues.
+The server generates the hint for receipt presentation. Authority remains with the existing
+admission and dispatch checks. Older receipts without the hint wait for initial OCI acceptance.
+Availability gives no reservation against a later name collision.
+
+The browser bounds its initial observation to 60 seconds. An unconfirmed result retains the exact
+operation link under **Creation could not be confirmed**. An active-attempt check prevents late
+correction refreshes from replacing that result. Operation detail projects a correction only for
+authenticated worker evidence binding the exact current intent, attempt, inputs and phase, with no
+linked child or pending operation for the person. **Change tenancy name** reopens the same form,
+prefills its original name, region and tenancy type, and requires a changed name. Fresh admission
+enforces current actor authority and context.
+
+New creation intents authorize cleanup of only their verified unused bootstrap secret after a
+proven name rejection. The creation proof binds exact custody, deletion eight days ahead and a
+ten-minute processing deadline. The native worker rechecks authority and the exact original
+secret version and ETag, fences one conditional schedule, records its acknowledgement and verifies
+the result with bounded reads. Uncertain schedules or expired processing windows are held for
+review. Legacy or ambiguous creation outcomes retain their custody. Bootstrap creation readback
+that fails exact binding or non-propagating verification stops automatic requeueing and preserves
+the original claim and evidence.
+
+A generic conflict, timeout, lost response or contradictory acceptance evidence keeps the original
+operation for reconciliation. Exact live OCI status, code, message, work-request semantics and
+rejection-triggered Vault cleanup remain Pending. The simulator exercises local registry uniqueness
+and guided setup. Import handoff independently enforces the frozen target selected in the modal and
+keeps that target read-only.
 
 
 ## Local identity-removal and onboarding simulator refinement — 3 November 2026
@@ -413,3 +465,29 @@ local state within the database phase; do not plug network SDK writes into that 
 Live dispatch, partial-effect reconciliation, required/access composition and provider-specific
 managed bindings still need qualification. Existing-compartment assignment uses exact discovered
 child/non-root scope, without claiming a new compartment was created.
+
+
+## Read retries and propagation are part of every operation design
+
+Every OCI operation—including future import, deletion and tenancy-user enrollment—must classify
+preflight reads, work-request polls, post-acknowledgement readback, checkpoint reads, readiness and
+completion checks. Reuse the shared bounded read-backoff implementation and document one retry
+owner for each eligible read or small group. HTTP-success responses may still contain an exact old
+state or missing assignment; distinguish those from foreign identities, changed content, unknown
+scope or malformed metadata. A list/GET failure is never proof of resource absence.
+
+Use exponential delays with jitter and no fixed pause on successful reads. Explicitly configure
+SDK retry behavior; do not multiply an SDK loop and an application loop. Writes, authentication
+attempts and stateful dispatch callbacks remain outside retry closures. Preserve original IDs,
+request tokens, receipts, CAS and material commitments. Before each retry, recheck the exact
+operation authority, revision, approval and targets; a read guard never marks egress. A change or
+revocation stops the next read and any later write. Expired readiness must be refreshed through
+the existing proof path, never extended by a sleep or backdated observation.
+
+Required tests cover transient recovery, bounded exhaustion, delayed successful-response state,
+cancellation/revocation during a wait, one mutation across replay, positive absence anchors and no
+unrelated writes. Use pinned OCI SDK exception types and retain sanitized status/reason metadata.
+Review all remaining path reads before the next real flow, rather than qualifying one failing call
+at a time. Record any intentional exception and its rationale in the operation's qualification.
+
+The [creation read retry audit](../reference/oci-read-retry-audit.md) maps these requirements to the current path and records intentional exceptions.

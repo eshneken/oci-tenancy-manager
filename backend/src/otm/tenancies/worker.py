@@ -120,6 +120,8 @@ class OrganizationLifecycleWorker:
                 or intent.workspace_id != self.workspace
             ):
                 raise ValueError("INVALID_ORGANIZATION_INTENT_SCOPE")
+            if intent.onboarding_version == 5:
+                return
             at = self.clock()
             completion = None
             try:

@@ -111,7 +111,7 @@ class BaselineVersion(BaselineDraft):
     published_by: Annotated[str, Field(min_length=1, max_length=256)] | None = None
     published_by_name: Annotated[str, Field(min_length=1, max_length=256)] | None = None
     published_at: UtcInstant | None = None
-    publication_mode: Literal["simulated"] | None = None
+    publication_mode: Literal["simulated", "oci"] | None = None
 
     # Never imply qualification from a partially populated publication record.
     @model_validator(mode="after")
@@ -139,6 +139,8 @@ class BaselineDirectory(Contract):
     configured: bool
     draft: BaselineVersion | None = None
     publication_available: bool = False
+    # Server-selected profile for structural publication; never proof of live OCI application.
+    publication_mode: Literal["simulated", "oci"] = "simulated"
     latest: BaselineVersion | None = None
     selected: BaselineVersion | None = None
     items: Annotated[tuple[BaselineVersion, ...], Field(max_length=50)] = ()
@@ -158,16 +160,18 @@ class PublishBaseline(Contract):
 class BaselinePublicationEvidence(Contract):
     # Earlier publications did not select a default; retain their original historical meaning.
     default_for_new: bool = False
-    qualification_version: Literal["baseline-structure-simulated-1"]
+    qualification_version: Literal["baseline-structure-simulated-1", "baseline-structure-oci-1"]
     baseline: BaselineVersion
 
-    # Require an immutable simulated publication and a hash matching its exact authored recipe.
+    # Require a matching publication profile and the hash of the exact immutable authored recipe.
     @model_validator(mode="after")
     def published_snapshot(self):
         from otm.operations.contracts import canonical_hash
 
         if (
-            self.baseline.publication_mode != "simulated"
+            self.baseline.publication_mode is None
+            or self.qualification_version
+            != f"baseline-structure-{self.baseline.publication_mode}-1"
             or self.baseline.content_hash
             != canonical_hash(self.baseline.content.model_dump(mode="json"))
         ):

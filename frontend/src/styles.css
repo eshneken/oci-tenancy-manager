@@ -1988,3 +1988,35 @@ dialog p {
 @media (max-width: 480px) {
   .administrator-name-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* OCI provider observations keep identifiers readable inside their own bounded panels. */
+.oci-discovery-context { padding: 20px; margin-top: 24px; }
+.oci-discovery-context dl { margin: 0; display: grid; gap: 16px; }
+.oci-discovery-context dt { color: #5b6877; font-size: 12px; margin-bottom: 5px; }
+.oci-discovery-context dd { margin: 0; overflow-wrap: anywhere; }
+.oci-discovery-panel { margin-top: 24px; }
+.oci-discovery-panel h2 { margin: 0; }
+.oci-discovery-empty { padding: 0 20px 20px; margin: 0; }
+.oci-discovery-regions { margin: 0; padding: 0 20px 20px 40px; display: grid; gap: 8px; }
+
+/* Retain keyboard focus at region-page boundaries while visually indicating unavailable actions. */
+.oci-discovery-panel button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+
+/* Keep unmatched OCI child identifiers readable without introducing a second management table. */
+.oci-discovery-explanation { margin: 0; padding: 0 20px 16px; color: #5b6877; }
+.oci-parent-drift-list { list-style: none; padding: 0 20px; margin: 0; }
+.oci-parent-drift-list li { display: grid; gap: 6px; padding: 16px 0; border-top: 1px solid #dce1e7; overflow-wrap: anywhere; }
+
+/* Keep the exact verified child selectable and fully readable on narrow handoff forms. */
+.verified-tenancy-ocid { width: 100%; min-width: 0; field-sizing: content; min-height: 54px; resize: none; overflow-wrap: anywhere; padding: 12px; border: 1px solid #aab4c0; border-radius: 3px; font: inherit; font-weight: 400; line-height: 1.5; color: #5b6877; background: #f3f5f7; }
+
+/* Give the exact tenancy ID most of the three-column review row, without truncation. */
+.onboarding-panel .onboarding-review-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1fr); margin: 16px 0; }
+.onboarding-review-facts > div { padding: 12px 16px; border-bottom: 0; }
+.onboarding-review-facts > div + div { border-left: 1px solid #dce1e7; }
+.onboarding-review-facts dt { margin-bottom: 4px; }
+
+@media (max-width: 700px) {
+  .onboarding-panel .onboarding-review-facts { grid-template-columns: minmax(0, 1fr); }
+  .onboarding-review-facts > div + div { border-left: 0; border-top: 1px solid #dce1e7; }
+}

@@ -538,7 +538,7 @@ export type CreatedAt2 = string;
 export type CreatedBy = string;
 export type EditRevision = number;
 export type Id1 = string;
-export type PublicationMode = "simulated" | null;
+export type PublicationMode = ("simulated" | "oci") | null;
 export type PublishedAt = string | null;
 export type PublishedBy = string | null;
 export type PublishedByName = string | null;
@@ -629,6 +629,7 @@ export type Page2 = number;
 export type PageSize2 = number;
 export type Pages1 = number;
 export type PublicationAvailable = boolean;
+export type PublicationMode1 = "simulated" | "oci";
 export type Total1 = number;
 export type ContentHash1 = string;
 export type CreatedAt4 = string;
@@ -645,7 +646,7 @@ export type CreatedAt5 = string;
 export type CreatedBy3 = string;
 export type EditRevision2 = number;
 export type Id5 = string;
-export type PublicationMode1 = "simulated" | null;
+export type PublicationMode2 = ("simulated" | "oci") | null;
 export type PublishedAt1 = string | null;
 export type PublishedBy1 = string | null;
 export type PublishedByName1 = string | null;
@@ -811,7 +812,7 @@ export type OwnerEmail = string | null;
 export type OwnerName = string | null;
 export type OwnerPersonId = string | null;
 export type ParentTenancyOcid = string;
-export type ProviderMode7 = "simulated";
+export type ProviderMode7 = "simulated" | "oci";
 export type Checking = boolean;
 export type State18 =
   "not_checked" | "present" | "missing" | "unavailable" | "stale";
@@ -824,9 +825,13 @@ export type Action1 =
   | "verify_handoff"
   | "start_setup"
   | "prepare_bootstrap_key"
-  | "refresh_import_inventory";
+  | "refresh_import_inventory"
+  | "retry_oci"
+  | "retry_creation"
+  | "finalize_setup";
 export type ClientRequestKey11 = string;
 export type ConfirmCleanup = boolean;
+export type ConfirmSetup = boolean;
 export type ActivationUserOcid = string | null;
 export type BootstrapUserOcid = string;
 export type TenancyOcid1 = string;
@@ -847,6 +852,9 @@ export type AvailableActions = (
   | "start_setup"
   | "prepare_bootstrap_key"
   | "refresh_import_inventory"
+  | "retry_oci"
+  | "retry_creation"
+  | "finalize_setup"
 )[];
 export type BootstrapUsername = string;
 export type CanAct = boolean;
@@ -855,6 +863,7 @@ export type Label1 = string;
 export type State19 = "pending" | "verified" | "needs_attention";
 export type VerifiedAt2 = string | null;
 export type Checks = OnboardingCheck[];
+export type CreatedTenancyOcid = string | null;
 export type ActivationScimId = string | null;
 export type ActivationUserOcid1 = string | null;
 export type BootstrapScimId = string;
@@ -902,7 +911,9 @@ export type Id8 = string;
 export type Name7 = string;
 export type People3 = ImportPerson[];
 export type IssueCode = string | null;
+export type MachineWait = boolean;
 export type OperationId16 = string;
+export type OracleAccountContact = string | null;
 export type Origin1 = "create" | "import";
 export type OwnerName1 = string;
 export type Phase =
@@ -913,6 +924,7 @@ export type Phase =
   | "complete"
   | "blocked"
   | "cancelled";
+export type ProviderMode8 = ("simulated" | "oci") | null;
 export type PublicKey = string | null;
 export type RequestedHomeRegion = string | null;
 export type RequestedName = string | null;
@@ -963,8 +975,9 @@ export type ReviewId = string | null;
 export type TenancyId23 = string | null;
 export type TenancyKind = "individual" | "shared";
 export type AcceptedAt1 = string;
+export type NameAvailabilityChecked = true | null;
 export type OperationId18 = string | null;
-export type ProviderMode8 = "simulated" | "application";
+export type ProviderMode9 = "simulated" | "application" | "oci";
 export type State21 =
   | "queued"
   | "succeeded"
@@ -1023,7 +1036,7 @@ export type Id10 = string;
 export type Name10 = string;
 export type MergePartners = PersonOption[];
 export type PendingOperationId3 = string | null;
-export type ProviderMode9 = "simulated" | "unavailable";
+export type ProviderMode10 = "simulated" | "unavailable" | "oci";
 export type Category2 = "actionable" | "informational" | "change";
 export type Email6 = string;
 export type FirstSeenAt = string;
@@ -1064,6 +1077,7 @@ export type Page7 = number;
 export type PageSize6 = number;
 export type Pages4 = number;
 export type PendingCount2 = number;
+export type ProviderMode11 = ("simulated" | "oci" | "unavailable") | null;
 export type SharedCount = number;
 export type Total3 = number;
 export type TotalTenancies = number;
@@ -1129,7 +1143,7 @@ export type Page9 = number;
 export type PageSize8 = number;
 export type Pages5 = number;
 export type PendingWorkflows = number;
-export type ProviderMode10 = "simulated" | "unavailable";
+export type ProviderMode12 = "simulated" | "oci" | "unavailable";
 export type ServerTime = string;
 export type SourceAsOf = string | null;
 export type TestResetEnabled = boolean;
@@ -1197,7 +1211,7 @@ export type Kind4 =
   | "recovery_network_repair"
   | "recovery_password"
   | "signing_key";
-export type ProviderMode11 = "simulated";
+export type ProviderMode13 = "simulated" | "oci";
 export type ResponsibilityRevision = number | null;
 export type ResponsibleAdministratorId = string | null;
 export type ResponsibleAdministratorName = string | null;
@@ -1221,6 +1235,10 @@ export type Page13 = number;
 export type PageSize12 = number;
 export type Pages7 = number;
 export type Total7 = number;
+export type HomeRegion3 = string;
+export type Name13 = string;
+export type PersonId6 = string;
+export type TenancyKind2 = "individual" | "shared";
 export type At1 = string;
 export type Kind5 =
   | "operation_responsibility_changed"
@@ -1348,8 +1366,8 @@ export type State29 =
 export type ClientRequestKey13 = string;
 export type TenancyOcid4 = string;
 export type ExecutionPaused = boolean;
-export type ProviderMode12 = "simulated";
-export type Name13 = string;
+export type ProviderMode14 = "simulated";
+export type Name14 = string;
 export type Scenario =
   "healthy" | "access_denied" | "timeout" | "unsupported" | "unobservable";
 export type TenancyOcid5 = string;
@@ -1414,7 +1432,7 @@ export type OperationId23 = string | null;
 export type OrganizationSubjectName = string | null;
 export type Id17 = string;
 export type Kind8 = "tenancy" | "person";
-export type Name14 = string;
+export type Name15 = string;
 /**
  * @maxItems 501
  */
@@ -2024,6 +2042,7 @@ export interface BaselineDirectory {
   page_size?: PageSize2;
   pages?: Pages1;
   publication_available?: PublicationAvailable;
+  publication_mode?: PublicationMode1;
   selected?: BaselineVersion | null;
   total?: Total1;
 }
@@ -2062,7 +2081,7 @@ export interface BaselineVersion1 {
   created_by: CreatedBy3;
   edit_revision: EditRevision2;
   id: Id5;
-  publication_mode?: PublicationMode1;
+  publication_mode?: PublicationMode2;
   published_at?: PublishedAt1;
   published_by?: PublishedBy1;
   published_by_name?: PublishedByName1;
@@ -2262,6 +2281,7 @@ export interface OnboardingCommand {
   action: Action1;
   client_request_key: ClientRequestKey11;
   confirm_cleanup?: ConfirmCleanup;
+  confirm_setup?: ConfirmSetup;
   handoff?: OnboardingHandoff | null;
   import_adoption?: ImportAdoption | null;
   revision: Revision1;
@@ -2288,22 +2308,26 @@ export interface OnboardingView {
   bootstrap_username: BootstrapUsername;
   can_act?: CanAct;
   checks: Checks;
+  created_tenancy_ocid?: CreatedTenancyOcid;
   discovery: OnboardingDiscovery | null;
   email_contacts?: EmailContacts1 | null;
   expected_parent_tenancy_ocid: ExpectedParentTenancyOcid;
   import_review?: ImportReview | null;
   issue_code?: IssueCode;
+  machine_wait?: MachineWait;
   operation_id: OperationId16;
+  oracle_account_contact?: OracleAccountContact;
   origin: Origin1;
   owner_name: OwnerName1;
   phase: Phase;
+  provider_mode?: ProviderMode8;
   public_key?: PublicKey;
   requested_home_region?: RequestedHomeRegion;
   requested_name?: RequestedName;
   revision: Revision2;
   state: State20;
   submitted_handoff: OnboardingHandoff | null;
-  suggested_handoff: OnboardingHandoff;
+  suggested_handoff: OnboardingHandoff | null;
   tenancy_id: TenancyId22;
 }
 export interface OnboardingCheck {
@@ -2397,8 +2421,9 @@ export interface AssociationChoice {
 }
 export interface ActionReceipt {
   accepted_at: AcceptedAt1;
+  name_availability_checked?: NameAvailabilityChecked;
   operation_id: OperationId18;
-  provider_mode: ProviderMode8;
+  provider_mode: ProviderMode9;
   state: State21;
 }
 export interface PersonWorkflow {
@@ -2414,7 +2439,7 @@ export interface PersonWorkflow {
   merge_partners: MergePartners;
   pending_operation_id: PendingOperationId3;
   person: PersonOption;
-  provider_mode: ProviderMode9;
+  provider_mode: ProviderMode10;
   review: ReviewView | null;
   shared_tenancies: SharedTenancies;
   source_present: SourcePresent;
@@ -2505,6 +2530,7 @@ export interface TenancyDirectory {
   page_size: PageSize6;
   pages: Pages4;
   pending_count: PendingCount2;
+  provider_mode?: ProviderMode11;
   shared_count: SharedCount;
   total: Total3;
   total_tenancies: TotalTenancies;
@@ -2544,7 +2570,7 @@ export interface OrganizationDirectory {
   page_size: PageSize8;
   pages: Pages5;
   pending_workflows?: PendingWorkflows;
-  provider_mode?: ProviderMode10;
+  provider_mode?: ProviderMode12;
   server_time: ServerTime;
   source_as_of: SourceAsOf;
   test_reset_enabled?: TestResetEnabled;
@@ -2656,7 +2682,7 @@ export interface OperationSummary {
   id: Id14;
   initiated_by: InitiatedBy;
   kind: Kind4;
-  provider_mode?: ProviderMode11;
+  provider_mode?: ProviderMode13;
   responsibility_revision?: ResponsibilityRevision;
   responsible_administrator_id?: ResponsibleAdministratorId;
   responsible_administrator_name?: ResponsibleAdministratorName;
@@ -2670,12 +2696,19 @@ export interface OperationSummary {
   updated_at: UpdatedAt1;
 }
 export interface OperationDetail {
+  creation_correction?: CreationCorrection | null;
   events: Events;
   events_limited: EventsLimited;
   notifications?: Notifications;
   operation: OperationSummary;
   recovery_password?: RecoveryPasswordProgress | null;
   steps: Steps;
+}
+export interface CreationCorrection {
+  home_region: HomeRegion3;
+  name: Name13;
+  person_id: PersonId6;
+  tenancy_kind: TenancyKind2;
 }
 export interface OperationEventView {
   at: At1;
@@ -2745,11 +2778,11 @@ export interface InspectionSubmission {
 }
 export interface SandboxCatalog {
   execution_paused: ExecutionPaused;
-  provider_mode?: ProviderMode12;
+  provider_mode?: ProviderMode14;
   targets: Targets1;
 }
 export interface SandboxTarget {
-  name: Name13;
+  name: Name14;
   scenario: Scenario;
   tenancy_ocid: TenancyOcid5;
 }
@@ -2779,7 +2812,7 @@ export interface AuditEntry {
 export interface AuditResource {
   id: Id17;
   kind: Kind8;
-  name: Name14;
+  name: Name15;
 }
 export interface AuditQuery {
   category?: Category6;

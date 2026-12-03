@@ -620,6 +620,7 @@ def person_workflow(state, identifier, *, mode, review_id=None):
         actions = [
             a for a in actions if a not in {"create_tenancy", "import_tenancy", "join_shared"}
         ]
+    can_create_oci = mode == "oci" and "create_tenancy" in actions
     if mode != "simulated":
         actions = [
             a
@@ -636,6 +637,8 @@ def person_workflow(state, identifier, *, mode, review_id=None):
             }
             or (a == "offboard_person" and not associations)
         ]
+    if can_create_oci:
+        actions.append("create_tenancy")
     setup = {
         r["person_id"]
         for r in state.reviews

@@ -391,6 +391,13 @@ def setup_database(root: Path, state: LocalState, project: Path) -> LocalState:
                 "ocal_worker"
             )
             connection.exec_driver_sql(
+                # Pending OCI registration follows a verified work request with SQL scope guards.
+                "GRANT INSERT(id,workspace_id,name,tenancy_ocid,parent_tenancy_ocid,"
+                "organization_id,home_region,kind,status,provider_mode,origin,revision,"
+                "operation_id,last_operation_id,baseline_version_id,created_at,updated_at) "
+                "ON public.otm_tenancy TO otm_local_worker"
+            )
+            connection.exec_driver_sql(
                 # Verified last-association cleanup may create a new directory setup episode.
                 "GRANT UPDATE(directory_status,pending_operation_id,removed_capture_at,"
                 "setup_required,setup_episode_id) ON public"
@@ -660,6 +667,9 @@ def environment(root: Path, state: LocalState, *, owner=False, worker=False):
         values["OTM_ORGANIZATION_CONFIG"] = str(root / "organization.json")
     if worker:
         values.pop("OTM_MFA_SECRET_DIRECTORY", None)
+    if state.provider_mode == "oci":
+        # Set before the child process imports the OCI SDK; never enable SDK header replay.
+        values["OCI_HEADER_PARSING_ERROR_MAX_RETRIES"] = "0"
     return values
 
 
@@ -697,7 +707,9 @@ def main(argv=None) -> int:
             if args.directory is None:
                 raise ValueError("EXPLICIT_LOCAL_OCI_DIRECTORY_REQUIRED")
             validate_local_oci(settings)
-            if args.operation in {"worker", "reset-organization"}:
+            if args.operation == "reset-organization" or (
+                args.operation == "worker" and settings.oci_creation is None
+            ):
                 raise ValueError("LOCAL_OCI_OPERATION_UNAVAILABLE")
         if args.operation == "reset-organization":
             from otm.organization.local_reset import reset_test_organization
@@ -731,7 +743,7 @@ def main(argv=None) -> int:
         )
         executable = shutil.which("uv") or str(Path.home() / ".local/bin/uv")
         if args.operation == "worker":
-            # Fixed local simulator command, restricted worker credential, no MFA custody in env.
+            # Provider-selected local task graph, restricted worker URL, no MFA custody in env.
             os.execve(
                 executable,
                 [executable, "run", "--project", str(project / "backend"), "otm-simulation-worker"],

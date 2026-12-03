@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from otm.configuration.drift_context import capture_target
 from otm.configuration.rollout_contracts import ConfigurationOperationTarget
+from otm.configuration.service import require_published_baseline
 from otm.financial.context import failure_source, source_context, target_source
 from otm.financial.contracts import (
     CostIntent,
@@ -111,6 +112,7 @@ class CostCollections:
         digest = canonical_hash(command.model_dump(mode="json"))
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             receipt_id = uuid5(
                 NAMESPACE_URL,
                 canonical_hash(

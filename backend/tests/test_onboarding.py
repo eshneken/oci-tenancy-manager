@@ -504,8 +504,9 @@ def test_refreshing_inspection_projects_pending(registry):
         "handoff": {"state": "verified", "inputs": {"handoff": handoff.model_dump(mode="json")}},
         "inspect_bootstrap": {"state": "running", "verified_at": None, "inputs": {}},
     }
-    with patch.object(flow, "load_intent", return_value=data), patch.object(
-        flow, "step_rows", return_value=steps
+    with (
+        patch.object(flow, "load_intent", return_value=data),
+        patch.object(flow, "step_rows", return_value=steps),
     ):
         view = flow.progress(Mock(), row, app.facade)
     assert view.phase == "configuring" and view.discovery is None

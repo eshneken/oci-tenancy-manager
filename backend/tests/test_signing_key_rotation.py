@@ -179,6 +179,7 @@ def test_inventory_scope(damage):
         "old_id",
         "old_fingerprint",
         "replacement_absent",
+        "extra_key",
         "inactive",
         "unknown_time",
         "future",
@@ -200,6 +201,12 @@ def test_retirement_evidence(damage):
         keys += (c.key.model_copy(update={"fingerprint": ":".join(["ef"] * 16)}),)
     if damage == "old_fingerprint":
         keys += (c.key.model_copy(update={"provider_key_id": "old-alias"}),)
+    if damage == "extra_key":
+        keys += (
+            c.key.model_copy(
+                update={"provider_key_id": "unmanaged", "fingerprint": ":".join(["ef"] * 16)}
+            ),
+        )
     if damage == "replacement_absent":
         keys = ()
     if damage == "inactive":

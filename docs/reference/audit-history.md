@@ -325,11 +325,11 @@ See the [implemented baseline field map](baseline-authoring.md).
 
 Publishing a saved baseline records `baseline_published` atomically with the immutable version.
 The closed evidence captures the exact version ID/number, parent, content/hash, publisher key and
-display-name snapshot, UTC publication time, `publication_mode=simulated` and the fixed
-`baseline-structure-simulated-1` qualifier. The projection checks content hash and correspondence
+display-name snapshot, UTC publication time, and matched profile provenance: `simulated` with
+`baseline-structure-simulated-1`, or `oci` with `baseline-structure-oci-1`. The projection checks content hash and correspondence
 with the event's actor/name/time, labels the event **Baseline published**, and links to its read-only
-published version. Details explicitly state that local structure/USD checks do not qualify or apply
-OCI configuration. Retrying the exact original publish command creates no second event. Existing draft
+published version. Simulated details retain their local structure/USD qualification limits. OCI
+recipe details state that grammar, billing currency and live application remain pending. Retrying the exact original publish command creates no second event. Existing draft
 save history and old payloads remain readable. No credential or provider response is captured.
 
 
@@ -432,3 +432,8 @@ its original deadline and outcome. Password preparation and rotation outcomes re
 Operations. The new category applies to retained events without changing stored history.
 An authorized request can be recorded even if delivery fails. Confirm actual console
 sign-in separately in the child tenancy's OCI identity domain audit records.
+
+
+OCI development baseline publication records `baseline-structure-oci-1` paired with an immutable
+`oci` recipe. Historical simulated evidence keeps `baseline-structure-simulated-1`. Neither is
+proof of applied OCI resources; live object bindings and readback are separate onboarding evidence.

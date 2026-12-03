@@ -142,7 +142,7 @@ class SigningKeyWorker:
         return row, frozen, child, head
 
     # Verify immutable binding, source and policy on every dispatch/checkpoint, never infer by name.
-    def current(self, connection, values):
+    def current(self, connection, values, *, allow_pending=False):
         row, frozen, child, head = values
         intent = frozen.intent
         policy = self.policy_loader()
@@ -179,7 +179,19 @@ class SigningKeyWorker:
         )
         if source is None or canonical_hash(source["data"]) != source["data_hash"]:
             return False
-        capture = OnboardingEvidence.model_validate_json(json.dumps(source["data"])).required_users
+        if child["provider_mode"] == "oci":
+            from otm.tenancies.management_oci import read_management_genesis
+
+            genesis = read_management_genesis(
+                connection, self.workspace, intent.source_operation_id, source["id"]
+            )
+            if genesis.tenancy_id != child["id"] or genesis.connection_id != intent.connection_id:
+                return False
+            capture = genesis.required_users
+        else:
+            capture = OnboardingEvidence.model_validate_json(
+                json.dumps(source["data"])
+            ).required_users
         if capture is None or (
             capture.automation.domain_ocid,
             capture.automation.scim_resource_id,
@@ -192,10 +204,12 @@ class SigningKeyWorker:
             intent.subject.user_name,
         ):
             return False
-        owned = intent.source_operation_id if intent.phase == "setup" else row["id"]
-        if child["status"] != ("pending" if intent.phase == "setup" else "active") or child[
-            "operation_id"
-        ] not in {None, owned}:
+        owned = (
+            intent.source_operation_id if intent.phase == "setup" or allow_pending else row["id"]
+        )
+        if child["status"] != (
+            "pending" if intent.phase == "setup" or allow_pending else "active"
+        ) or child["operation_id"] not in {None, owned}:
             return False
         user = (
             connection.execute(
@@ -260,6 +274,13 @@ class SigningKeyWorker:
             binding is None
             or binding["revision"] != intent.connection_revision
             or binding["automation_binding_id"] != head["principal_binding_id"]
+            or binding["provider_mode"] != child["provider_mode"]
+            or binding["contract_version"]
+            != (
+                "oci-managed-connection-1"
+                if child["provider_mode"] == "oci"
+                else "simulated-user-presence-1"
+            )
         ):
             return False
         # Scheduled maintenance is system-owned; initial enrollment still belongs to onboarding.
@@ -429,6 +450,40 @@ class SigningKeyWorker:
                 return None
             if head["state"] == "retired" or head["rotation_operation_id"] != identifier:
                 return None
+            if (
+                intent.phase == "rotation"
+                and child["provider_mode"] == "oci"
+                and child["status"] == "pending"
+            ):
+                if not self.current(connection, values, allow_pending=True):
+                    raise ValueError("SIGNING_KEY_CONTEXT_CHANGED")
+                expired = at >= head["retire_at"]
+                connection.execute(
+                    update(operation)
+                    .where(operation.c.id == identifier)
+                    .values(
+                        state="needs_attention" if expired else "waiting",
+                        wait_reason="signing_rotation_due",
+                        stage="Automation signing key expired before setup completed"
+                        if expired
+                        else "Waiting for tenancy setup before signing rotation",
+                        updated_at=at,
+                    )
+                )
+                if expired:
+                    connection.execute(
+                        update(signing_credential)
+                        .where(signing_credential.c.id == head["id"])
+                        .values(state="attention", updated_at=at)
+                    )
+                    if self.notifier is not None:
+                        from otm.tenancies.signing_key_notices import stage_failure
+
+                        stage_failure(self.notifier, connection, row, head, at)
+                else:
+                    delay = min(300, max(1, int((head["retire_at"] - at).total_seconds())))
+                    self.enqueuer.enqueue(connection, identifier, delay_seconds=delay)
+                return None
             if child["status"] == "terminating":
                 connection.execute(
                     update(operation)
@@ -576,9 +631,20 @@ class SigningKeyWorker:
                 if (
                     canonical_hash(evidence["data"]) != evidence["data_hash"]
                     or evidence["data"] != step["last_outcome"]
+                    or evidence["actor_subject"] != "otm-worker:signing-key"
+                    or evidence["actor_snapshot"] != {"kind": "worker", "subject": "signing-key"}
                 ):
                     raise ValueError("SIGNING_KEY_CONTEXT_CHANGED")
                 proof = SigningKeyEvidence.model_validate_json(json.dumps(evidence["data"]))
+                if (
+                    proof.operation_id != identifier
+                    or proof.credential_id != head["id"]
+                    or proof.tenancy_id != child["id"]
+                    or proof.phase != intent.phase
+                    or proof.checkpoint is not None
+                    and proof.checkpoint.old != intent.old
+                ):
+                    raise ValueError("SIGNING_KEY_CONTEXT_CHANGED")
                 checkpoint = proof.checkpoint
             attempt = uuid4()
             number = step["attempt_number"] + 1 if step else 1

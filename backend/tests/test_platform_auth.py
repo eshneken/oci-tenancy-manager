@@ -25,7 +25,8 @@ PROFILE = "ATLAS_DEV"
 
 # Each fixture has owner-only local files and a generated key that is never logged or committed.
 @pytest.fixture
-def development(tmp_path):
+def development(tmp_path, monkeypatch):
+    monkeypatch.setenv("OCI_HEADER_PARSING_ERROR_MAX_RETRIES", "0")
     key = tmp_path / "api.pem"
     key.write_bytes(
         rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
@@ -348,6 +349,139 @@ def test_simulator_launchers_do_not_accept_live_mode(development, monkeypatch, m
         patch.object(module, "load_settings", return_value=development[3]),
         patch.object(module, "maintenance_engine") as database,
     ):
-        with pytest.raises(ValueError, match="LOCAL_OCI_SERVICE_COMPOSITION_PENDING"):
+        with pytest.raises(
+            ValueError,
+            match=(
+                "ISOLATED_LOCAL_OCI_CONFIGURATION_REQUIRED"
+                if module_name == "otm.local_worker"
+                else "LOCAL_OCI_SERVICE_COMPOSITION_PENDING"
+            ),
+        ):
             getattr(module, entry)()
     database.assert_not_called()
+
+
+# Write clients reuse one explicit platform signer and cannot silently switch Vault region/profile.
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_configured_vault_writer_scope(development, mismatch):
+    from otm.secrets.vault_writer_oci import VaultWriteScope, configured_vault_writer
+
+    scope = VaultWriteScope(
+        region="us-phoenix-1" if mismatch else REGION,
+        vault_ocid="ocid1.vault.oc1.iad.synthetic",
+        key_ocid="ocid1.key.oc1..a",
+        compartment_ocid="ocid1.compartment.oc1..synthetic",
+    )
+    with patch.object(
+        oci.base_client.BaseClient, "call_api", side_effect=AssertionError("NO_NETWORK")
+    ):
+        if mismatch:
+            with pytest.raises(VaultUnavailable):
+                configured_vault_writer(development[3], scope)
+            return
+        writer = configured_vault_writer(development[3], scope)
+    assert writer.metadata.base_client.signer is writer.bundles.base_client.signer
+    assert isinstance(writer.metadata.base_client.signer, oci.signer.Signer)
+    writer.metadata.base_client.session.close()
+    writer.bundles.base_client.session.close()
+
+
+# Child provisioning clients disable password-bearing request logging and use only the child key.
+def test_child_identity_factory_binds_explicit_signer(development):
+    from unittest.mock import Mock
+
+    from test_onboarding_identity_oci import identity_case
+
+    from otm.providers.onboarding_identity_oci import configured_child_identity_writer
+
+    _, _, _, settings = development
+    signer = auth.platform_identity(settings).signer
+    c = identity_case()
+    scope = c.scope.model_copy(update={"tenancy_ocid": TENANCY})
+    c.identity.get_domain.return_value.data.compartment_id = TENANCY
+    with (
+        patch(
+            "otm.providers.onboarding_identity_oci.configure_write_transport",
+            side_effect=lambda client: client,
+        ),
+        patch.object(oci.identity, "IdentityClient", return_value=c.identity) as identity,
+    ):
+        with patch.object(
+            oci.identity_domains, "IdentityDomainsClient", return_value=c.client
+        ) as domains:
+            writer = configured_child_identity_writer(
+                scope,
+                signer,
+                REGION,
+                Mock(),
+                client_config=auth.platform_identity(settings).client_config,
+            )
+    assert writer.scope == scope
+    for constructor in (identity, domains):
+        options = constructor.call_args.kwargs
+        assert options["signer"] is signer
+        assert options["log_requests"] is False
+        assert options["timeout"] == (5, 10)
+        assert isinstance(options["retry_strategy"], oci.retry.NoneRetryStrategy)
+    assert domains.call_args.kwargs["service_endpoint"] == c.client.base_client.endpoint
+
+
+# Parent credentials and untrusted endpoints cannot construct a password-bearing child client.
+@pytest.mark.parametrize("case", ["parent", "signer", "region", "endpoint"])
+def test_child_identity_factory_rejects_unsafe_composition(development, case):
+    from unittest.mock import Mock
+
+    from test_onboarding_identity_oci import identity_case
+
+    from otm.providers.onboarding_identity_oci import (
+        ChildIdentityBlocked,
+        configured_child_identity_writer,
+    )
+
+    _, _, _, settings = development
+    signer = auth.platform_identity(settings).signer
+    c = identity_case()
+    scope, region = c.scope.model_copy(update={"tenancy_ocid": TENANCY}), REGION
+    c.identity.get_domain.return_value.data.compartment_id = TENANCY
+    if case == "parent":
+        scope = c.scope
+    elif case == "signer":
+        signer = object()
+    elif case == "region":
+        region = "bad/region"
+    else:
+        c.identity.get_domain.return_value.data.url = "https://untrusted.example.test"
+    with patch.object(oci.identity, "IdentityClient", return_value=c.identity):
+        with patch.object(oci.identity_domains, "IdentityDomainsClient") as domains:
+            with pytest.raises(ChildIdentityBlocked, match="CHILD_IDENTITY_STARTUP_FAILED"):
+                configured_child_identity_writer(
+                    scope,
+                    signer,
+                    region,
+                    Mock(),
+                    client_config=auth.platform_identity(settings).client_config,
+                )
+    domains.assert_not_called()
+
+
+# Exercise pinned SDK constructors so mocked factories cannot hide API-key config requirements.
+def test_child_identity_real_client_constructors_offline(development):
+    from test_onboarding_identity_oci import identity_case
+
+    from otm.providers.onboarding_identity_oci import configured_child_identity_writer
+
+    _, _, _, settings = development
+    identity = auth.platform_identity(settings)
+    c = identity_case()
+    scope = c.scope.model_copy(update={"tenancy_ocid": TENANCY})
+    c.identity.get_domain.return_value.data.compartment_id = TENANCY
+    # This exact method is the only network boundary used during construction and scope checks.
+    with patch.object(
+        oci.identity.IdentityClient, "get_domain", return_value=c.identity.get_domain.return_value
+    ):
+        writer = configured_child_identity_writer(
+            scope, identity.signer, REGION, lambda: c.mail, client_config=identity.client_config
+        )
+    assert isinstance(writer.identity, oci.identity.IdentityClient)
+    assert isinstance(writer.client, oci.identity_domains.IdentityDomainsClient)
+    assert writer.client.base_client.endpoint == c.client.base_client.endpoint

@@ -18,7 +18,10 @@ Migration 0031 extends the existing audit-event check to admit a corporate sign-
 event. Migration 0032 adds `otm_administrator.group_cleanup_complete` and a check that limits
 completion to revoked corporate grants. Migration 0033 extends the audit-event check to admit
 `administrator_granted` and `administrator_regranted`. It changes no tables, columns or foreign
-keys, so the 0032 ER inventory also describes the 0033 schema shape.
+keys. Migration 0034 extends baseline publication provenance to OCI structural recipes and
+the corresponding default-baseline guard. It changes no table/column/FK shape, so the 0032
+ER inventory also describes the 0042 schema shape. Migration0035 extends only operation-step
+constraints to permit the isolated OCI create claim and its uncertain external effect.
 
 The 17 November 0029 reflection confirmed 439 columns, including nullable JSONB
 `otm_tenancy_membership.imported_access`. Its
@@ -968,3 +971,16 @@ When a migration changes tables, columns or foreign keys, update this inventory 
 the same change. Reflect only a fresh disposable migrated database; never export row values or
 catalogs from a saved/private organization. Re-render the Mermaid source and review the SVG at
 full size, then update the asset hashes after independent publication review.
+
+Migration0036 extends the exact OCI step-key constraint for durable bootstrap Vault preparation.
+It adds no tables, columns or foreign keys; deployment to the saved laptop remains separate.
+
+Migrations0037 and0038 extend only the closed operation-step constraint: per-object OCI user/access/baseline receipts, then bounded read-only child observation and authenticated handoff. No table, column or foreign key is added. They are forward-only source migrations qualified on disposable PostgreSQL; this does not claim they are installed on the saved laptop applications. Real-tenancy registry, managed-identity and credential enrollment constraints still require a separately qualified v5 publication path.
+
+
+Migrations0039–0042 preserve the table/column/FK inventory. They extend the fixed Console/password
+step family, permit only independently observed pending OCI children and owners, reserve OCI worker
+proof/registry writes to the existing worker capability, and separate permanent recovery-password
+installation from user creation and authentication. All remain source changes qualified on disposable
+PostgreSQL, not a claim of installation on either saved laptop application. Active v5 credential and
+registry completion still requires its own forward publication guards.

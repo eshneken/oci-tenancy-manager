@@ -46,6 +46,8 @@ def test_worker_composition(worker_environment, host, once):
         expected = workspace_queue(worker_environment.local_auth.workspace_id)
         assert native.run_worker.call_args.kwargs["queues"] == [expected]
         assert native.run_worker.call_args.kwargs["wait"] is not once
+        assert native.run_worker.call_args.kwargs["listen_notify"] is False
+        assert native.run_worker.call_args.kwargs["fetch_job_polling_interval"] == 1
         assert register.call_args.kwargs["queue"] == expected
         assignment_worker = presence.call_args.args[1]
         from otm.providers.administrator_access_simulator import simulated_administrator_inspection

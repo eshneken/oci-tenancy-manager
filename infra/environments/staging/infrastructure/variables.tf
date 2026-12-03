@@ -222,3 +222,11 @@ variable "caddy_ingress_enabled" {
   default     = false
   description = "Enable the approved HTTP-01/public80 and source-restricted443 network source."
 }
+
+# Parent creation and application credential writes require explicit environment approval.
+variable "application_tenancy_onboarding" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Enable the exact worker's parent onboarding and application Vault write permissions."
+}

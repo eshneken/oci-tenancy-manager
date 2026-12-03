@@ -60,6 +60,14 @@ regexes = ['''^\s*"0028-signing-credentials\.sql":\s*"d5895716c62ba4d0a3892598ff
 
 # Owner approved these nonsecret fixture references after independent security review.
 [[allowlists]]
+description = "Independently reviewed password-install migration integrity digest"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)backend/migrations/sql/manifest\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"0042-oci-recovery-password-install\.sql":\s*"cfefe18cee26b14f62230090acbdff44607ae97ed4e8ca4df30cc5011b8f6589"\s*,?\s*$''']
+
+[[allowlists]]
 description = "Approved exact synthetic PostgreSQL provisioning Vault reference"
 targetRules = ["generic-api-key"]
 condition = "AND"
@@ -81,3 +89,11 @@ paths = [
 ]
 regexTarget = "secret"
 regexes = ['''^"VAULT_SECRET"$''']
+
+[[allowlists]]
+description = "Independently reviewed credential-worker migration integrity digest"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)backend/migrations/sql/manifest\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"0045-oci-credential-worker-evidence\.sql":\s*"ff5477ddc1081202d566f3b2f129e4d80aaf6e6b6e0e319f1139593fd94b6365"\s*,?\s*$''']

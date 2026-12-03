@@ -119,7 +119,10 @@
         "publication_mode": {
           "anyOf": [
             {
-              "const": "simulated",
+              "enum": [
+                "simulated",
+                "oci"
+              ],
               "type": "string"
             },
             {
@@ -539,7 +542,9 @@
         "activation_user_ocid": {
           "anyOf": [
             {
-              "pattern": "^ocid1\\.user\\.oc1\\.\\.otmsim[a-z0-9]{1,100}$",
+              "maxLength": 256,
+              "minLength": 15,
+              "pattern": "^ocid1\\.user\\.[A-Za-z0-9.]+$",
               "type": "string"
             },
             {
@@ -553,7 +558,9 @@
           "type": "string"
         },
         "bootstrap_user_ocid": {
-          "pattern": "^ocid1\\.user\\.oc1\\.\\.otmsim[a-z0-9]{1,100}$",
+          "maxLength": 256,
+          "minLength": 15,
+          "pattern": "^ocid1\\.user\\.[A-Za-z0-9.]+$",
           "title": "Bootstrap User Ocid",
           "type": "string"
         },
@@ -609,7 +616,9 @@
         "activation_user_ocid": {
           "anyOf": [
             {
-              "pattern": "^ocid1\\.user\\.oc1\\.\\.otmsim[a-z0-9]{1,100}$",
+              "maxLength": 256,
+              "minLength": 15,
+              "pattern": "^ocid1\\.user\\.[A-Za-z0-9.]+$",
               "type": "string"
             },
             {
@@ -620,7 +629,9 @@
           "title": "Activation User Ocid"
         },
         "bootstrap_user_ocid": {
-          "pattern": "^ocid1\\.user\\.oc1\\.\\.otmsim[a-z0-9]{1,100}$",
+          "maxLength": 256,
+          "minLength": 15,
+          "pattern": "^ocid1\\.user\\.[A-Za-z0-9.]+$",
           "title": "Bootstrap User Ocid",
           "type": "string"
         },
@@ -686,7 +697,10 @@
           "verify_handoff",
           "start_setup",
           "prepare_bootstrap_key",
-          "refresh_import_inventory"
+          "refresh_import_inventory",
+          "retry_oci",
+          "retry_creation",
+          "finalize_setup"
         ],
         "type": "string"
       },
@@ -719,6 +733,21 @@
       },
       "title": "Checks",
       "type": "array"
+    },
+    "created_tenancy_ocid": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 15,
+          "pattern": "^ocid1\\.tenancy\\.[A-Za-z0-9.]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Created Tenancy Ocid"
     },
     "discovery": {
       "anyOf": [
@@ -771,10 +800,27 @@
       "default": null,
       "title": "Issue Code"
     },
+    "machine_wait": {
+      "default": false,
+      "title": "Machine Wait",
+      "type": "boolean"
+    },
     "operation_id": {
       "format": "uuid",
       "title": "Operation Id",
       "type": "string"
+    },
+    "oracle_account_contact": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Oracle Account Contact"
     },
     "origin": {
       "enum": [
@@ -800,6 +846,22 @@
       ],
       "title": "Phase",
       "type": "string"
+    },
+    "provider_mode": {
+      "anyOf": [
+        {
+          "enum": [
+            "simulated",
+            "oci"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Provider Mode"
     },
     "public_key": {
       "anyOf": [
@@ -856,7 +918,14 @@
       ]
     },
     "suggested_handoff": {
-      "$ref": "#/$defs/OnboardingHandoff"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OnboardingHandoff"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "tenancy_id": {
       "format": "uuid",

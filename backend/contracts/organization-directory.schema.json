@@ -337,6 +337,7 @@
       "default": "unavailable",
       "enum": [
         "simulated",
+        "oci",
         "unavailable"
       ],
       "title": "Provider Mode",

@@ -76,6 +76,7 @@ def ui_path(path: str) -> bool:
             "/tenancies",
             "/organization/drift",
             "/organization-mapping",
+            "/oci/discovery",
             "/configuration",
             "/configuration/drift",
         }

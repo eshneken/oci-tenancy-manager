@@ -87,3 +87,25 @@ def test_missing_oci_signer_does_not_stop_laptop_start(tmp_path, monkeypatch):
     monkeypatch.setattr(local_oci, "platform_identity", missing)
     ready = local_oci.oci_readiness(Mock(), MagicMock(), tmp_path)
     assert ready() is False
+
+
+# Construct both read-only clients with the explicit platform signer and bounded retries.
+def test_configured_discovery(monkeypatch):
+    from datetime import UTC, datetime
+
+    settings = load_settings(CONFIG)
+    identity = SimpleNamespace(client_config={"region": "us-ashburn-1"}, signer=object())
+    monkeypatch.setattr(local_oci, "platform_identity", lambda _: identity)
+    clients = [Mock(), Mock()]
+    factories = [Mock(return_value=value) for value in clients]
+    monkeypatch.setattr(local_oci.oci.identity, "IdentityClient", factories[0])
+    monkeypatch.setattr(
+        local_oci.oci.tenant_manager_control_plane, "OrganizationClient", factories[1]
+    )
+    adapter = local_oci.configured_discovery(settings, lambda: datetime.now(UTC))
+    assert adapter.identity is clients[0]
+    assert adapter.organizations is clients[1]
+    for factory in factories:
+        assert factory.call_args.kwargs["signer"] is identity.signer
+        assert factory.call_args.kwargs["timeout"] == (3, 8)
+        assert factory.call_args.kwargs["log_requests"] is False

@@ -16,6 +16,7 @@ from otm.operations.contracts import IntentEventData, canonical_hash
 from otm.operations.execution_contracts import InspectionOutcome
 from otm.operations.responsibility import ResponsibilityEvidence, eligible, execution_authority
 from otm.operations.views import (
+    CreationCorrection,
     OperationDetail,
     OperationDirectory,
     OperationEventView,
@@ -37,15 +38,25 @@ from otm.storage.tables import (
     tenancy,
 )
 from otm.tenancies.automation_keys import inventory_view
-from otm.tenancies.contracts import OrganizationActionOutcome
+from otm.tenancies.bootstrap_oci_contracts import BootstrapPreparationEvidence
+from otm.tenancies.contracts import OrganizationActionOutcome, OrganizationIntent
+from otm.tenancies.creation_contracts import OciCreationEvidence
+from otm.tenancies.finalization_oci_contracts import OciFinalizationEvidence
+from otm.tenancies.handoff_oci_contracts import OciHandoffEvidence, OciSetupApproval
 from otm.tenancies.labels import ACTION_LABELS
-from otm.tenancies.onboarding_contracts import OnboardingEvidence
+from otm.tenancies.management_oci import OciManagementGenesis
+from otm.tenancies.onboarding_contracts import ONBOARDING_OUTCOME_VERSIONS, OnboardingEvidence
+from otm.tenancies.password_receipts_oci import OciPasswordInstallation
 from otm.tenancies.presence_contracts import PresenceCheckEvidence
+from otm.tenancies.read_oci_contracts import OciReadEvidence
 from otm.tenancies.recovery_network_contracts import RecoveryNetworkEvidence
 from otm.tenancies.recovery_password_contracts import (
     RecoveryDisclosureEvidence,
     RecoveryPasswordEvidence,
 )
+from otm.tenancies.registry_oci import OciPendingRegistryEvidence
+from otm.tenancies.setup_oci_contracts import ChildSetupEvidence
+from otm.tenancies.signer_oci_contracts import OciSignerEvidence
 from otm.tenancies.signing_key_contracts import (
     SigningKeyEvidence,
     SigningKeyRequestEvidence,
@@ -143,11 +154,88 @@ def utc(value):
     return value.astimezone(UTC) if value is not None else None
 
 
+# Reuse the original form only for an authenticated no-child rejection whose person is available.
+def creation_correction(connection, row, intent, steps):
+    if (
+        row["kind"] != "organization_action"
+        or row["state"] != "failed"
+        or not isinstance(intent, OrganizationIntent)
+        or intent.onboarding_version != 5
+        or intent.oci_creation_request is None
+        or intent.oci_creation_request.request_key != row["id"]
+    ):
+        return None
+    step = next((s for s in steps if s["step_key"] == "oci:create_child"), None)
+    if (
+        step is None
+        or step["contract_version"] != "oci-creation-1"
+        or step["command_kind"] != "oci_onboarding"
+        or step["state"] != "needs_attention"
+        or step["inputs"] != {"request_key": str(row["id"])}
+        or step["effect_knowledge"] != "none"
+        or step["intent_revision"] != row["current_intent_revision"]
+        or step["intent_event_id"] != row["current_intent_event_id"]
+    ):
+        return None
+    event = (
+        connection.execute(
+            select(audit_event).where(
+                audit_event.c.workspace_id == row["workspace_id"],
+                audit_event.c.operation_id == row["id"],
+                audit_event.c.id == step["evidence_event_id"],
+                audit_event.c.kind == "onboarding_outcome",
+                audit_event.c.contract_version == "oci-creation-1",
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if (
+        event is None
+        or event["data"] != step["last_outcome"]
+        or canonical_hash(event["data"]) != event["data_hash"]
+        or event["actor_subject"] != "otm-worker:oci-onboarding"
+        or event["actor_snapshot"] != {"kind": "worker", "subject": "oci-onboarding"}
+    ):
+        return None
+    proof = OciCreationEvidence.model_validate_json(json.dumps(event["data"]))
+    if (
+        proof.safe_code != "OCI_CREATE_NAME_TAKEN"
+        or proof.request_key != row["id"]
+        or proof.attempt_id != step["current_attempt_id"]
+        or connection.scalar(
+            select(tenancy.c.id).where(
+                tenancy.c.workspace_id == row["workspace_id"], tenancy.c.operation_id == row["id"]
+            )
+        )
+        is not None
+    ):
+        return None
+    person = connection.scalar(
+        select(org_person.c.id).where(
+            org_person.c.workspace_id == row["workspace_id"],
+            org_person.c.id == intent.target.person_id,
+            org_person.c.pending_operation_id.is_(None),
+        )
+    )
+    if person is None:
+        return None
+    return CreationCorrection(
+        person_id=person,
+        name=intent.oci_creation_request.name,
+        home_region=intent.oci_creation_request.home_region,
+        tenancy_kind=intent.tenancy_kind,
+    )
+
+
 # Read existing authorities without starting jobs, changing status or touching provider credentials.
 class SqlOperationDirectory:
     # Use the explicitly injected restricted application engine; construction opens no connection.
     def __init__(self, engine: Engine):
         self.engine = engine
+        # Host injects the setup page readiness reader after successful OCI composition.
+        # This changes display/action counts, never command authorization or provider authority.
+        self.finalization_review = None
 
     # Concurrent workers cannot mix an old operation with newer steps or count/page results.
     def snapshot(self):
@@ -185,7 +273,7 @@ class SqlOperationDirectory:
         )
 
     # Reject malformed or mismatched immutable data instead of displaying a misleading OCI target.
-    def summary(self, row):
+    def summary(self, row, finalization_operation_ids=()):
         frozen = IntentEventData.model_validate_json(json.dumps(row["intent_data"]))
         if (
             canonical_hash(row["intent_data"]) != row["intent_hash"]
@@ -197,7 +285,19 @@ class SqlOperationDirectory:
             id=row["id"],
             kind=row["kind"],
             state=row["state"],
-            stage=row["stage"],
+            stage=(
+                "Review finalization and retire temporary access"
+                if row["id"] in finalization_operation_ids
+                else "Verify child recovery before retiring temporary access"
+            )
+            if row.get("wait_reason") == "oci_pilot"
+            and row["state"] in {"waiting", "needs_attention"}
+            and row["stage"]
+            in {
+                "Review finalization and retire temporary access",
+                "Verify child recovery before retiring temporary access",
+            }
+            else row["stage"],
             accepted_at=utc(row["accepted_at"]),
             scheduled_for=frozen.intent.due_at
             if frozen.intent.kind == "signing_key"
@@ -222,8 +322,11 @@ class SqlOperationDirectory:
                 "signing_key",
             }
             else None,
+            provider_mode="oci"
+            if frozen.intent.kind == "organization_action" and frozen.intent.onboarding_version == 5
+            else "simulated",
             guided_onboarding=frozen.intent.kind == "organization_action"
-            and frozen.intent.onboarding_version in {1, 2, 3, 4},
+            and frozen.intent.onboarding_version in {1, 2, 3, 4, 5},
             target_tenancy_ocid=frozen.intent.target.tenancy_ocid,
             title=ACTION_LABELS[frozen.intent.action]
             if frozen.intent.kind == "organization_action"
@@ -283,7 +386,9 @@ class SqlOperationDirectory:
             .exists()
         )
         guided = and_(
-            audit_event.c.data["intent"]["onboarding_version"].astext.in_(("1", "2", "3", "4")),
+            audit_event.c.data["intent"]["onboarding_version"].astext.in_(
+                ("1", "2", "3", "4", "5")
+            ),
             or_(
                 operation.c.state == "needs_attention",
                 operation.c.wait_reason.in_(("onboarding_handoff", "onboarding_review")),
@@ -291,6 +396,9 @@ class SqlOperationDirectory:
         )
         return and_(
             operation.c.kind == "organization_action",
+            # Qualification is owned engineering work, with no supported human setup action.
+            operation.c.wait_reason.is_distinct_from("oci_qualification"),
+            operation.c.wait_reason.is_distinct_from("oci_pilot"),
             audit_event.c.data["intent"]["kind"].astext == "organization_action",
             operation.c.state.in_(("waiting", "needs_attention")),
             pending,
@@ -318,6 +426,9 @@ class SqlOperationDirectory:
         }[query.sort]
         order = column.asc() if query.direction == "asc" else column.desc()
         with self.snapshot() as connection:
+            finalization = (
+                self.finalization_review(connection, workspace) if self.finalization_review else ()
+            )
             # Supported action count remains workspace-wide, independent of list filters.
             attention = connection.scalar(
                 select(func.count())
@@ -325,6 +436,7 @@ class SqlOperationDirectory:
                 .where(
                     operation.c.workspace_id == workspace,
                     self.actionable(),
+                    operation.c.id.not_in(finalization),
                 )
             )
             total = connection.scalar(select(func.count()).select_from(self.joined()).where(*where))
@@ -342,8 +454,8 @@ class SqlOperationDirectory:
                 .all()
             )
             return OperationDirectory(
-                attention_count=attention,
-                items=[self.summary(row) for row in rows],
+                attention_count=attention + len(finalization),
+                items=[self.summary(row, finalization) for row in rows],
                 total=total,
                 page=page,
                 page_size=query.page_size,
@@ -364,7 +476,12 @@ class SqlOperationDirectory:
             )
             if row is None:
                 return None
-            summary = self.summary(row)
+            finalization = (
+                self.finalization_review(connection, workspace, identifier)
+                if self.finalization_review
+                else ()
+            )
+            summary = self.summary(row, finalization)
             frozen = IntentEventData.model_validate_json(json.dumps(row["intent_data"]))
             if summary.guided_onboarding:
                 authority_id, _, authority_actor = execution_authority(connection, row, frozen)
@@ -409,9 +526,12 @@ class SqlOperationDirectory:
                 connection.execute(
                     select(
                         audit_event.c.kind,
+                        audit_event.c.contract_version,
                         audit_event.c.at,
                         audit_event.c.data,
                         audit_event.c.data_hash,
+                        audit_event.c.actor_subject,
+                        audit_event.c.actor_snapshot,
                     )
                     .where(
                         audit_event.c.workspace_id == workspace,
@@ -424,6 +544,7 @@ class SqlOperationDirectory:
                 .all()
             )
             return OperationDetail(
+                creation_correction=creation_correction(connection, row, frozen.intent, steps),
                 recovery_password=password_progress(connection, row, frozen.intent)
                 if row["kind"] == "recovery_password"
                 else None,
@@ -452,6 +573,24 @@ class SqlOperationDirectory:
                 if row["command_kind"] == "configuration_check"
                 else ConfigurationOutcome
                 if row["command_kind"] == "configuration_update"
+                else OciReadEvidence
+                if row["command_kind"] == "oci_onboarding"
+                and row["contract_version"] == "oci-read-1"
+                else OciHandoffEvidence
+                if row["command_kind"] == "oci_onboarding"
+                and row["contract_version"] == "oci-handoff-1"
+                else ChildSetupEvidence
+                if row["command_kind"] == "oci_onboarding"
+                and row["contract_version"] == "oci-setup-1"
+                else BootstrapPreparationEvidence
+                if row["command_kind"] == "oci_onboarding"
+                and row["contract_version"] == "oci-bootstrap-1"
+                else OciCreationEvidence
+                if row["command_kind"] == "oci_onboarding"
+                else OciFinalizationEvidence
+                if row["command_kind"] == "onboarding"
+                and row["step_key"] == "retire_temporary"
+                and row["contract_version"] == "oci-finalization-1"
                 else OnboardingEvidence
                 if row["command_kind"] == "onboarding"
                 else OrganizationActionOutcome
@@ -473,6 +612,26 @@ class SqlOperationDirectory:
     def event(self, row):
         if canonical_hash(row["data"]) != row["data_hash"]:
             raise ValueError("INVALID_OPERATION_EVIDENCE")
+        if (
+            row["kind"] == "onboarding_outcome"
+            and row.get("contract_version", "onboarding-1") not in ONBOARDING_OUTCOME_VERSIONS
+        ):
+            worker = (
+                "oci-onboarding"
+                if (row.get("contract_version") or "").startswith("oci-")
+                else "organization"
+            )
+            if row.get("actor_subject") != f"otm-worker:{worker}" or row.get("actor_snapshot") != {
+                "kind": "worker",
+                "subject": worker,
+            }:
+                raise ValueError("INVALID_OPERATION_EVIDENCE")
+            return OperationEventView(
+                kind=row["kind"],
+                at=utc(row["at"]),
+                safe_code=None,
+                summary="Historical onboarding record",
+            )
         if row["kind"] == "recovery_password_disclosed":
             RecoveryDisclosureEvidence.model_validate_json(json.dumps(row["data"]))
         if row["kind"] == "email_delivery":
@@ -499,6 +658,39 @@ class SqlOperationDirectory:
                 if row["kind"] == "configuration_outcome"
                 else ConfigurationRetryEvidence
                 if row["kind"] == "configuration_retry"
+                else OciSetupApproval
+                if row["kind"] == "onboarding_action"
+                and row.get("contract_version") == "oci-approval-1"
+                else OciPendingRegistryEvidence
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-registry-pending-1"
+                else OciManagementGenesis
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-management-1"
+                else OciFinalizationEvidence
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-finalization-1"
+                else OciPasswordInstallation
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-password-install-1"
+                else OciSignerEvidence
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-signer-1"
+                else OciReadEvidence
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-read-1"
+                else OciHandoffEvidence
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-handoff-1"
+                else ChildSetupEvidence
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-setup-1"
+                else BootstrapPreparationEvidence
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-bootstrap-1"
+                else OciCreationEvidence
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-creation-1"
                 else OnboardingEvidence
                 if row["kind"] in {"onboarding_action", "onboarding_outcome"}
                 else OrganizationActionOutcome

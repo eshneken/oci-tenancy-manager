@@ -29,7 +29,11 @@ from otm.configuration.rollout_contracts import (
     ConfigurationTargetProgress,
     ConfigurationUpdate,
 )
-from otm.configuration.service import current_baseline, published_baseline
+from otm.configuration.service import (
+    current_baseline,
+    published_baseline,
+    require_published_baseline,
+)
 from otm.operations.contracts import IntentEventData, canonical_hash
 from otm.storage.admission import RequestConflict
 from otm.storage.organization import OrganizationConflict
@@ -402,6 +406,7 @@ class ConfigurationRollouts:
         )
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             old = (
                 connection.execute(
                     select(operation).where(
@@ -665,6 +670,7 @@ class ConfigurationRollouts:
     def retry(self, principal, identifier):
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             row = operation_row(connection, workspace, identifier)
             if row is None:
                 raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")

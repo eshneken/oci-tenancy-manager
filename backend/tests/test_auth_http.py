@@ -223,3 +223,31 @@ def test_duplicate_security_headers_are_rejected_before_session_lookup(session_c
         response = client.post("/api/probe", headers=headers)
     assert response.status_code == (400 if header == "host" else 403)
     session_case.repository.find.assert_not_called()
+
+
+# Public routing serves only the discovery application shell; observations still require a session.
+def test_discovery_shell_has_no_api_authorization_bypass(session_case, tmp_path):
+    from otm.auth.http import ui_path
+
+    assert ui_path("/oci/discovery")
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<main>Synthetic shell</main>")
+    from otm.settings import BrandingSettings
+
+    app = create_app(
+        session_case.service,
+        BrowserSettings(public_origin=ORIGIN),
+        ui_dist=tmp_path,
+        branding=BrandingSettings(display_name="Synthetic", icon_url=None, logo_url=None),
+    )
+    with TestClient(app, base_url=ORIGIN) as client:
+        shell = client.get("/oci/discovery")
+        assert shell.status_code == 200 and "Synthetic shell" in shell.text
+        for path in (
+            "/api/oci/discovery",
+            "/api/oci/discovery/status",
+            "/api/oci/discovery/ocid1.tenancy.oc1..synthetic/compartments",
+        ):
+            assert not ui_path(path)
+            assert client.get(path).status_code == 401
+    session_case.repository.find.assert_not_called()

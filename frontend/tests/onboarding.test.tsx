@@ -1,5 +1,5 @@
 import {review as importReview} from "./import-members.fixture";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
@@ -90,10 +90,43 @@ function mount(view = base) {
       />
     </QueryClientProvider>,
   );
-  return { read, write, expired, navigate, ...rendered };
+  return { client, read, write, expired, navigate, ...rendered };
 }
 
 describe("Guided tenancy setup", () => {
+  // An engineering-owned hold has no operator task and must not masquerade as an actionable error.
+  it("shows the nonactionable OCI finalization hold as a neutral status", async () => {
+    const c = mount({...base,provider_mode:"oci",state:"needs_attention",phase:"blocked",
+      issue_code:"OCI_RECOVERY_PILOT_REQUIRED",available_actions:[],can_act:false});
+    expect(await screen.findByRole("heading",{name:"Awaiting finalization"})).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("No action is available on this page yet");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("The responsible administrator must complete the next setup action.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:/Retry|Start setup/})).not.toBeInTheDocument();
+    c.write.mockClear();
+    await userEvent.click(screen.getByRole("button",{name:"Refresh setup"}));
+    expect(c.write).not.toHaveBeenCalled();
+  });
+  // Final retirement uses fresh explicit consent; disappearing action availability clears approval.
+  it("requires fresh finalization consent and submits the exact destructive action", async () => {
+    const view:OnboardingView={...verified,provider_mode:"oci",issue_code:"OCI_FINALIZATION_REVIEW_REQUIRED",available_actions:["finalize_setup"]};
+    const c=mount(view);
+    const button=await screen.findByRole("button",{name:"Finalize setup"});
+    expect(button).toBeDisabled();
+    expect(button).toHaveClass("danger");
+    expect(screen.getByRole("checkbox",{name:/I confirm the exact temporary accounts/})).toHaveAccessibleName("I confirm the exact temporary accounts above may be removed after replacement access is verified.");
+    expect(screen.queryByText(/I verified recovery Console|Recovery Console verification and final confirmation|Verify recovery Console access from an allowed network/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox",{name:/I confirm the exact temporary accounts/}));
+    expect(button).toBeEnabled();
+    await act(async()=>{c.client.setQueryData(["onboarding",identifier],{...view,available_actions:[]});});
+    await waitFor(()=>expect(screen.queryByRole("button",{name:"Finalize setup"})).toBeNull());
+    await act(async()=>{c.client.setQueryData(["onboarding",identifier],view);});
+    await waitFor(()=>expect(screen.getByRole("button",{name:"Finalize setup"})).toBeDisabled());
+    await userEvent.click(screen.getByRole("checkbox",{name:/I confirm the exact temporary accounts/}));
+    await userEvent.click(screen.getByRole("button",{name:"Finalize setup"}));
+    expect(c.write).toHaveBeenCalledWith(identifier,expect.objectContaining({action:"finalize_setup",confirm_cleanup:true,revision:view.revision}),expect.any(AbortSignal));
+  });
+
   // Manual inputs carry exact synthetic IDs and leave the browser only in a protected command body.
   it("fills synthetic handoff, permits edits and submits without collecting credentials", async () => {
     const c = mount();
@@ -441,4 +474,161 @@ it("explains how to recover an existing-user review failure",async()=>{
  expect(selects[0]).toHaveValue("owner");
  await userEvent.click(screen.getByRole("button",{name:"Refresh existing users"}));
  expect(c.write).toHaveBeenLastCalledWith(identifier,expect.objectContaining({action:"refresh_import_inventory"}),expect.any(AbortSignal));
+});
+
+
+// Real OCI handoff binds the observed child and never presents the simulator autofill helper.
+it("uses the exact observed OCI child with nullable synthetic handoff", async () => {
+  const child = "ocid1.tenancy.oc1..syntheticchild";
+  const c = mount({...base, provider_mode:"oci", suggested_handoff:null,
+    created_tenancy_ocid:child, oracle_account_contact:"pilot@example.com"});
+  const field = await screen.findByRole("textbox", {name:"Tenancy OCID"});
+  expect(field).toHaveValue(child); expect(field).toHaveAttribute("readonly");
+  expect(screen.queryByText(child, {selector:"code"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"Use simulated handoff"})).toBeNull();
+  expect(screen.queryByText(/Real OCI resources|laptop pilot/)).not.toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Bootstrap user OCID"), "ocid1.user.oc1..syntheticbootstrap");
+  await userEvent.type(screen.getByLabelText("Activation administrator user OCID"), "ocid1.user.oc1..syntheticactivation");
+  await userEvent.click(screen.getByRole("button",{name:"Verify handoff"}));
+  expect(c.write).toHaveBeenCalledWith(identifier, expect.objectContaining({action:"verify_handoff",
+    handoff:{tenancy_ocid:child,bootstrap_user_ocid:"ocid1.user.oc1..syntheticbootstrap",
+      activation_user_ocid:"ocid1.user.oc1..syntheticactivation"}}),expect.any(AbortSignal));
+});
+
+// Worker revisions and a lost response preserve user-entered IDs and the original complete command.
+it("preserves OCI handoff and retry payload across an ordinary polling revision", async () => {
+  const view:OnboardingView={...base,provider_mode:"oci",suggested_handoff:null,
+    created_tenancy_ocid:"ocid1.tenancy.oc1..syntheticchild"};
+  const c=mount(view); c.write.mockRejectedValueOnce(new Error("synthetic lost response"));
+  await userEvent.type(await screen.findByLabelText("Bootstrap user OCID"),"ocid1.user.oc1..syntheticbootstrap");
+  await userEvent.type(screen.getByLabelText("Activation administrator user OCID"),"ocid1.user.oc1..syntheticactivation");
+  await userEvent.click(screen.getByRole("button",{name:"Verify handoff"}));
+  await screen.findByRole("alert");
+  await act(async()=>{c.client.setQueryData(["onboarding",identifier],{...view,revision:3});});
+  expect(screen.getByLabelText("Bootstrap user OCID")).toHaveValue("ocid1.user.oc1..syntheticbootstrap");
+  await userEvent.click(screen.getByRole("button",{name:"Verify handoff"}));
+  expect(c.write.mock.calls[1][1]).toEqual(c.write.mock.calls[0][1]);
+  expect(c.write.mock.calls[1][1].revision).toBe(2);
+});
+
+// A verified cloud child awaiting local registration must continue polling before offering handoff.
+it("polls machine waiting and offers handoff only after pending registration", async () => {
+  const waiting:OnboardingView={...base,provider_mode:"oci",suggested_handoff:null,
+    machine_wait:true,available_actions:[]};
+  const c=mount(waiting);
+  await screen.findByText(/Waiting for OCI creation and Atlas registration/);
+  expect(screen.queryByRole("button",{name:"Verify handoff"})).toBeNull();
+  c.read.mockResolvedValue({...waiting,revision:3,machine_wait:false,
+    created_tenancy_ocid:"ocid1.tenancy.oc1..syntheticchild",available_actions:["verify_handoff"]});
+  await waitFor(()=>expect(screen.getByRole("button",{name:"Verify handoff"})).toBeVisible(),{timeout:3000});
+  expect(c.read.mock.calls.length).toBeGreaterThan(1);
+});
+
+// The same server-fenced retry can recover reads or local registration without another child create.
+it("offers a secondary OCI current-step retry and truthful cancellation", async () => {
+  const c=mount({...base,provider_mode:"oci",suggested_handoff:null,phase:"blocked",
+    state:"needs_attention",issue_code:"OCI_REGISTRY_UNAVAILABLE",available_actions:["retry_oci"]});
+  const button=await screen.findByRole("button",{name:"Retry current step"});
+  expect(button).toHaveClass("secondary");
+  await userEvent.click(button);
+  expect(c.write).toHaveBeenCalledWith(identifier,expect.objectContaining({action:"retry_oci"}),expect.any(AbortSignal));
+  await waitFor(()=>expect(button).not.toBeDisabled());
+  await act(async()=>{c.client.setQueryData(["onboarding",identifier],{...base,
+    provider_mode:"oci",suggested_handoff:null,phase:"cancelled",state:"cancelled",available_actions:[]});});
+  expect(await screen.findByText(/Review the OCI resources and operation history/)).toBeInTheDocument();
+  expect(screen.queryByText(/No OCI resources were changed/)).toBeNull();
+});
+
+// A definitive stale revision discards the rejected command while preserving user-entered IDs.
+it("recovers OCI revision conflicts without repeating the stale body", async () => {
+ const view:OnboardingView={...base,provider_mode:"oci",suggested_handoff:null,
+   created_tenancy_ocid:"ocid1.tenancy.oc1..syntheticchild"};
+ const c=mount(view);c.write.mockRejectedValueOnce(new ApiError(409));
+ await userEvent.type(await screen.findByLabelText("Bootstrap user OCID"),"ocid1.user.oc1..syntheticbootstrap");
+ await userEvent.type(screen.getByLabelText("Activation administrator user OCID"),"ocid1.user.oc1..syntheticactivation");
+ await userEvent.click(screen.getByRole("button",{name:"Verify handoff"}));
+ await screen.findByText(/Setup changed. Refresh setup/);
+ c.read.mockResolvedValue({...view,revision:4});
+ await userEvent.click(screen.getByRole("button",{name:"Refresh setup"}));
+ await waitFor(()=>expect(c.read).toHaveBeenCalledTimes(2));
+ await userEvent.click(screen.getByRole("button",{name:"Verify handoff"}));
+ const first=c.write.mock.calls[0][1],second=c.write.mock.calls[1][1];
+ expect(second.revision).toBe(4);expect(second.handoff).toEqual(first.handoff);
+ expect(second.client_request_key).not.toBe(first.client_request_key);
+});
+
+// Preparation remains available while activation/registration has not yet enabled verification.
+it("shows the public key and checklist while OCI activation is pending", async () => {
+ mount({...base,provider_mode:"oci",suggested_handoff:null,public_key:"synthetic-public-key",machine_wait:true,available_actions:[]});
+ expect(await screen.findByLabelText("Public API key (PEM)")).toHaveValue("synthetic-public-key");
+ expect(screen.getByText("OCI administrator checklist")).toBeVisible();
+ expect(screen.queryByRole("button",{name:"Verify handoff"})).toBeNull();
+});
+
+// Observation failure cannot hide the already prepared public key or activation guide.
+it("retains preparation while OCI observation is blocked",async()=>{
+ mount({...base,provider_mode:"oci",suggested_handoff:null,phase:"blocked",state:"needs_attention",
+   public_key:"synthetic-public-key",issue_code:"OCI_CREATION_OBSERVATION_UNAVAILABLE",available_actions:["retry_oci"]});
+ expect(await screen.findByLabelText("Public API key (PEM)")).toHaveValue("synthetic-public-key");
+ expect(screen.getByText("OCI administrator checklist")).toBeVisible();
+ expect(screen.queryByRole("button",{name:"Verify handoff"})).toBeNull();
+});
+
+// Child-specific qualification is a deliberate pending checkpoint and never offers a setup write.
+it("explains the first-child qualification hold without a failed-check claim",async()=>{
+ mount({...base,provider_mode:"oci",suggested_handoff:null,phase:"review",state:"waiting",
+   issue_code:"OCI_SETUP_QUALIFICATION_REQUIRED",available_actions:[],can_act:false});
+ expect(await screen.findByRole("heading",{name:"Setup paused"})).toBeVisible();
+ expect(screen.queryByText(/child-specific OCI qualification/)).not.toBeInTheDocument();
+ expect(screen.queryByText(/responsible administrator must complete/)).toBeNull();
+ expect(screen.queryByRole("button",{name:"Start setup"})).toBeNull();
+ expect(screen.queryByText(/A required check did not pass/)).toBeNull();
+});
+
+// An unstarted failure is explicit; the operator resumes the saved request rather than a new create.
+it("labels a never-dispatched preflight retry as real creation and hides the OCI checklist",async()=>{
+ const c=mount({...base,provider_mode:"oci",suggested_handoff:null,public_key:null,
+   phase:"blocked",state:"needs_attention",issue_code:"OCI_CREATION_PREFLIGHT_BLOCKED",available_actions:["retry_creation"]});
+ expect(await screen.findByText(/Creation stopped before preparing a Vault credential/)).toBeVisible();
+ expect(screen.queryByText("OCI administrator checklist")).toBeNull();
+ const retry=screen.getByRole("button",{name:"Retry creation"});
+ expect(retry).toHaveClass("primary");
+ await userEvent.click(retry);
+ expect(c.write).toHaveBeenCalledWith(identifier,expect.objectContaining({action:"retry_creation",revision:base.revision}),expect.any(AbortSignal));
+});
+
+// Pausing setup invalidates consent even if the child, accounts and review phase are unchanged.
+it("requires fresh OCI setup consent after availability changes and keeps retirement conditional", async()=>{
+  const view:OnboardingView={...verified,provider_mode:"oci",suggested_handoff:null,
+    created_tenancy_ocid:handoff.tenancy_ocid};
+  const c=mount(view);
+  const checkbox=await screen.findByRole("checkbox",{name:/I confirm the exact temporary accounts/});
+  expect(screen.getByRole("heading",{name:"Temporary access to retire"})).toBeVisible();
+  expect(screen.queryByText("Parent tenancy",{exact:true})).toBeNull();
+  expect(screen.queryByText("Identity domain",{exact:true})).toBeNull();
+  expect(screen.getByText("Home region",{exact:true})).toBeVisible();
+  expect(screen.getByText(/After permanent automation and owner\/recovery access are verified/)).toBeVisible();
+  await userEvent.click(checkbox);
+  expect(screen.getByRole("button",{name:"Start setup"})).toBeEnabled();
+  await act(async()=>{c.client.setQueryData(["onboarding",identifier],{...view,
+    available_actions:[],issue_code:"OCI_SETUP_QUALIFICATION_REQUIRED"});});
+  await waitFor(()=>expect(screen.queryByRole("button",{name:"Start setup"})).toBeNull());
+  await act(async()=>{c.client.setQueryData(["onboarding",identifier],view);});
+  expect(await screen.findByRole("checkbox",{name:/I confirm the exact temporary accounts/})).not.toBeChecked();
+  expect(screen.getByRole("button",{name:"Start setup"})).toBeDisabled();
+  await userEvent.click(screen.getByRole("checkbox"));
+  await userEvent.click(screen.getByRole("button",{name:"Start setup"}));
+  const payload=c.write.mock.calls[0][1];
+  expect(payload).toMatchObject({action:"start_setup",confirm_cleanup:true});
+  expect(payload).not.toHaveProperty("confirm_setup");
+});
+
+// Failed read-only verification explains the exact same-child correction instead of resubmission.
+it("explains how to correct failed OCI handoff without another tenancy",async()=>{
+  mount({...base,provider_mode:"oci",suggested_handoff:null,phase:"blocked",
+    state:"needs_attention",created_tenancy_ocid:handoff.tenancy_ocid,
+    issue_code:"OCI_HANDOFF_BLOCKED"});
+  expect(await screen.findByText(/check the user OCIDs, the app-provided public key/)).toBeVisible();
+  expect(screen.getByRole("button",{name:"Verify handoff"})).toBeEnabled();
+  expect(screen.queryByRole("button",{name:"Retry creation"})).toBeNull();
 });

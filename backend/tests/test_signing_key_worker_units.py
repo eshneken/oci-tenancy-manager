@@ -179,7 +179,12 @@ def test_current_dispatch_context(damage):
         identity_domain_binding_id=c.a.identity_domain_binding_id,
     )
     domain = dict(provider_ocid=c.a.domain_ocid)
-    binding = dict(revision=1, automation_binding_id=c.a.subject_binding_id)
+    binding = dict(
+        revision=1,
+        automation_binding_id=c.a.subject_binding_id,
+        provider_mode="simulated",
+        contract_version="simulated-user-presence-1",
+    )
     if damage == "policy":
         c.config.execution_paused = True
     if damage == "source":
@@ -407,7 +412,13 @@ def test_begin_recovers_sealed_checkpoint(tampered):
         checked_at=c.clock(),
     ).model_dump(mode="json")
     c.step["last_outcome"] = data
-    evidence = dict(data=data, data_hash="f" * 64 if tampered else canonical_hash(data))
+    evidence = dict(
+        data=data,
+        data_hash="f" * 64 if tampered else canonical_hash(data),
+        actor_subject="otm-worker:signing-key",
+        actor_snapshot={"kind": "worker", "subject": "signing-key"},
+        operation_id=c.identifier,
+    )
     c.connection.execute.side_effect = [
         result(c.step),
         result(evidence),
@@ -612,7 +623,14 @@ def test_setup_parent_authority_boundary(mode):
         result(dict(data=data, data_hash=canonical_hash(data))),
         result(user),
         result(dict(provider_ocid=c.a.domain_ocid)),
-        result(dict(revision=1, automation_binding_id=c.a.subject_binding_id)),
+        result(
+            dict(
+                revision=1,
+                automation_binding_id=c.a.subject_binding_id,
+                provider_mode="simulated",
+                contract_version="simulated-user-presence-1",
+            )
+        ),
         result(None if mode == "missing_parent" else dict(id=c.source_id)),
     ]
     owner, revision = uuid4(), uuid4()

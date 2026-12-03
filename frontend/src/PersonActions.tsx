@@ -36,6 +36,7 @@ const labels: Record<Action, string> = {
   cancel_simulation: "Cancel local simulation",
 };
 const guidance: Record<string, string> = {
+  OCI_NAME_CHECK_UNAVAILABLE: "OCI name availability could not be checked. No creation request was sent. Try again.",
   RECOVERY_PASSWORD_ROTATION_REQUIRED:"Termination is blocked while recovery access or password reconciliation is outstanding. Review Administrator access on the tenancy and its password operation before retrying.",
   DESTRUCTIVE_CONFIRMATION_REQUIRED: "Review the action and acknowledge its consequences before continuing.",
   SIMULATION_ALREADY_FINISHED:
@@ -47,11 +48,11 @@ const guidance: Record<string, string> = {
   ORGANIZATION_REVIEW_CHANGED:
     "This review has changed or is already closed. Refresh the list.",
   VALID_CREATE_NAME_REQUIRED:
-    "Enter a tenancy name using only lowercase letters and numbers.",
+    "Enter a lowercase tenancy name using letters, numbers and internal dashes.",
   PARENT_SUBSCRIBED_REGION_REQUIRED:
     "Choose a home region from the parent subscription list. Reload the preview if the list changed.",
   DISTINCT_TENANCY_NAME_REQUIRED:
-    "That tenancy name is already registered in OTM. Choose another name and try again; your other choices are kept.",
+    "That tenancy name is taken. Choose another name and try again; your other choices are kept.",
   TENANCY_ALREADY_REGISTERED: "That tenancy is already registered.",
   SIMULATED_CHILD_REQUIRED:
     "For local testing, use an OCID beginning ocid1.tenancy.oc1..otmsim. The parent cannot be imported as a child.",
@@ -59,6 +60,8 @@ const guidance: Record<string, string> = {
     "Import requires an exact simulated tenancy OCID.",
   PUBLISHED_BASELINE_REQUIRED:
     "Publish a baseline in Configuration before creating or importing a tenancy.",
+  BASELINE_OCI_UNSUPPORTED:
+    "The published baseline contains settings this OCI provider cannot apply. Review the baseline before creating a tenancy.",
   EMAIL_ROUTE_BLOCKED: "Configure an approved delivery contact or a non-production test destination before provisioning.",
   EMAIL_CONTEXT_CHANGED: "Email routing changed. Reload this preview before starting the operation.",
   ACCOUNTABILITY_MAPPING_REQUIRED:
@@ -90,6 +93,7 @@ export async function refreshOrganization(
       "organization-mapping",
       "organization-reviews",
       "tenancies",
+      "oci-discovery",
       "operations",
       "audit-history",
       "person-workflow",
@@ -109,6 +113,7 @@ export function PersonActions({
   reviewId = null,
   initialAction,
   tenancyId,
+  creationCorrection,
   expired,
   navigate,
   onClose,
@@ -117,6 +122,7 @@ export function PersonActions({
   reviewId?: string | null;
   initialAction?: Action;
   tenancyId?: string;
+  creationCorrection?: {name: string; home_region: string; tenancy_kind: "individual"|"shared"};
   expired: () => void;
   navigate: (path: string) => void;
   onClose: () => void;
@@ -127,9 +133,9 @@ export function PersonActions({
   const controller = useRef<AbortController | null>(null);
   const requestKey = useRef(crypto.randomUUID());
   const [action, setAction] = useState<Action | "">(initialAction ?? "");
-  const [name, setName] = useState("");
-  const [region, setRegion] = useState("");
-  const [kind, setKind] = useState<"individual" | "shared">("individual");
+  const [name, setName] = useState(creationCorrection?.name ?? "");
+  const [region, setRegion] = useState(creationCorrection?.home_region ?? "");
+  const [kind, setKind] = useState<"individual" | "shared">(creationCorrection?.tenancy_kind ?? "individual");
   const [importOcid, setImportOcid] = useState(
     "ocid1.tenancy.oc1..otmsim" + crypto.randomUUID().replaceAll("-", ""),
   );
@@ -173,16 +179,99 @@ export function PersonActions({
     setViewBaseline(false);
     if(history.state?.otmBaselinePreview===personId) history.back();
   }
-  const [error, setError] = useState("");
+  const [error, setError] = useState(creationCorrection ? guidance.DISTINCT_TENANCY_NAME_REQUIRED : "");
   const [receipt, setReceipt] = useState<ActionReceipt | null>(null);
+  const [creationUnconfirmed, setCreationUnconfirmed] = useState(false);
+  const [creating, setCreating] = useState<{receipt: ActionReceipt & {operation_id: string}; name: string} | null>(null);
+  const [rejectedName, setRejectedName] = useState<string | null>(creationCorrection?.name ?? null);
+  const preserveCreate = useRef(false);
+  const settlingCreate = useRef<string | null>(null);
+  const activeCreate = useRef<string | null>(null);
+  const live = useRef(true);
   const preview = useQuery({
     queryKey: ["person-workflow", personId, reviewId],
     queryFn: ({ signal }) => api.personWorkflow(personId, reviewId, signal),
     retry: false,
-    enabled: receipt === null,
+    enabled: receipt === null && creating === null,
     refetchOnWindowFocus: false,
   });
   const data = preview.data;
+  const createProgress = useQuery({
+    queryKey: ["operations", "detail", creating?.receipt.operation_id],
+    queryFn: ({signal}) => api.operation(creating!.receipt.operation_id, signal),
+    enabled: creating !== null,
+    retry: false,
+    refetchInterval: 1000,
+    refetchOnWindowFocus: false,
+  });
+  useEffect(() => {
+    if (!creating || activeCreate.current !== creating.receipt.operation_id) return;
+    if (createProgress.error) {
+      if (createProgress.error instanceof ApiError && [401,403].includes(createProgress.error.status)) {
+        expired();
+        return;
+      }
+      // A failed progress read cannot authorize another create; retain the accepted receipt.
+      activeCreate.current = null;
+      setCreationUnconfirmed(true);
+      setReceipt(creating.receipt);
+      setCreating(null);
+      return;
+    }
+    const progress = createProgress.data;
+    if (!progress) return;
+    if (!progress.operation || progress.operation.id !== creating.receipt.operation_id || !Array.isArray(progress.steps)) {
+      activeCreate.current = null;
+      setCreationUnconfirmed(true);
+      setReceipt(creating.receipt); setCreating(null); return;
+    }
+    const code = progress.steps.find(step => step.step_key === "oci:create_child")?.safe_code;
+    if (code === "OCI_CREATE_NAME_TAKEN" && progress.operation.state === "failed" &&
+      progress.operation.id === creating.receipt.operation_id &&
+      progress.creation_correction?.person_id === personId &&
+      progress.creation_correction.name === creating.name) {
+      if (settlingCreate.current === creating.receipt.operation_id) return;
+      settlingCreate.current = creating.receipt.operation_id;
+      preserveCreate.current = true;
+      // Refresh the released reservation/context before a new name can create a fresh request.
+      async function correctName() {
+        try {
+          await refreshOrganization(client);
+          const refreshed = await preview.refetch();
+          if (refreshed.isError) throw refreshed.error;
+        } catch {
+          if (live.current && activeCreate.current === creating!.receipt.operation_id) {activeCreate.current=null; setCreationUnconfirmed(true); setReceipt(creating!.receipt); setCreating(null);}
+          return;
+        }
+        if (!live.current || activeCreate.current !== creating!.receipt.operation_id) return;
+        activeCreate.current = null;
+        setRejectedName(creating!.name);
+        setError(guidance.DISTINCT_TENANCY_NAME_REQUIRED);
+        setReceipt(null);
+        setCreating(null);
+      }
+      void correctName();
+    } else if (code === "OCI_CREATE_ACCEPTED" || code === "OCI_CREATE_VERIFIED" ||
+      ["failed","cancelled","needs_attention"].includes(progress.operation.state)) {
+      // Uncertain outcomes retain their operation link and never turn into name-edit permission.
+      activeCreate.current = null;
+      setCreationUnconfirmed(code !== "OCI_CREATE_ACCEPTED" && code !== "OCI_CREATE_VERIFIED");
+      setReceipt(creating.receipt);
+      setCreating(null);
+    }
+  }, [creating, createProgress.data, createProgress.error, client, expired, preview.refetch, personId]);
+  useEffect(() => {
+    if (!creating) return;
+    // A stalled browser read must release the modal without authorizing another external create.
+    const timer = window.setTimeout(() => {
+      if (activeCreate.current !== creating.receipt.operation_id) return;
+      activeCreate.current = null;
+      setCreationUnconfirmed(true);
+      setReceipt(creating.receipt);
+      setCreating(null);
+    }, 60000);
+    return () => window.clearTimeout(timer);
+  }, [creating]);
   const selectedDetail = useQuery({
     queryKey: ["tenancies", "parents", selectedTenancy],
     queryFn: ({ signal }) => api.tenancy(selectedTenancy, signal),
@@ -191,8 +280,9 @@ export function PersonActions({
     refetchOnWindowFocus: false,
   });
   useEffect(() => {
+    live.current = true;
     dialog.current?.showModal();
-    return () => controller.current?.abort();
+    return () => {live.current = false; activeCreate.current=null; controller.current?.abort();};
   }, []);
   useEffect(() => {
     if ([preview.error, selectedDetail.error].some(
@@ -202,11 +292,9 @@ export function PersonActions({
   useEffect(() => {
     if (!data) return;
     // General entry requires a choice; only explicit eligible task links may preselect.
-    setAction(
-      initialAction && data.actions.includes(initialAction)
-        ? initialAction
-        : "",
-    );
+    setAction(previous => (creating || preserveCreate.current) && previous === "create_tenancy" &&
+      (creating || data.actions.includes("create_tenancy")) ? previous :
+      initialAction && data.actions.includes(initialAction) ? initialAction : "");
     setCompartment(data.person.email.split("@")[0].replaceAll(".", "-"));
     setPlan(
       Object.fromEntries(
@@ -261,11 +349,13 @@ export function PersonActions({
   useEffect(() => { setConsent(null); setConfirmShared(false); }, [consentContext]);
   const provisioning = action === "create_tenancy" || action === "import_tenancy";
   const controls = action !== "" && Boolean(data?.actions.includes(action)) && (!provisioning || Boolean(data?.current_baseline));
+  const duplicateNameError = action === "create_tenancy" &&
+    error === guidance.DISTINCT_TENANCY_NAME_REQUIRED;
 
   const validCreation =
     action !== "create_tenancy" ||
-    (/^[a-z0-9]{1,200}$/.test(name) &&
-      Boolean(
+    (name !== rejectedName && /^[a-z](?:[a-z0-9-]{0,198}[a-z0-9])?$/.test(name) &&
+      name.length <= (data?.provider_mode === "oci" ? 50 : 200) && Boolean(
         data?.creation_regions?.some((item) => item.identifier === region),
       ));
 
@@ -273,19 +363,19 @@ export function PersonActions({
   useEffect(() => {
     if (!busy && error === guidance.DISTINCT_TENANCY_NAME_REQUIRED)
       nameInput.current?.focus();
-  }, [busy, error]);
+  }, [busy, error, data]);
 
   useEffect(() => { setFormerOwner(""); }, [selectedTenancy]);
 
   // Any edit starts a different bounded request; unchanged retries preserve the original identity.
-  function edited() {
+  function edited(clearName = false) {
     requestKey.current = crypto.randomUUID();
-    setError("");
+    if (clearName || error !== guidance.DISTINCT_TENANCY_NAME_REQUIRED) setError("");
   }
 
   // Close through the browser so focus returns to the employee/review/tenancy trigger.
   function close() {
-    if (!busy) {
+    if (!busy && (!creating || receipt !== null)) {
       dialog.current?.close();
       onClose();
     }
@@ -356,7 +446,7 @@ export function PersonActions({
 
   // An accepted workflow is tracked elsewhere; only application-only receipts claim immediate completion.
   async function submit() {
-    if (!data || !controls || !validTransfer || !validPlan || busy || preview.isError || preview.isFetching
+    if (!data || !controls || !validCreation || !validTransfer || !validPlan || busy || creating || preview.isError || preview.isFetching
       || (destructive && !acknowledged)
       || (managerWarning && !confirmManager) || (sharedWarning && !confirmShared)
       || (action === "offboard_person" && data.associations.length === 0 && !confirmEmpty)) return;
@@ -374,20 +464,34 @@ export function PersonActions({
     try {
       const saved = await api.organizationAction(body, signal);
       if (signal.aborted) return;
-      // Finish dependent refreshes before the success dialog offers onward navigation.
-      await refreshOrganization(client);
-      if (!signal.aborted) setReceipt(saved);
+      if (saved.provider_mode === "oci" && action === "create_tenancy" && saved.operation_id) {
+        settlingCreate.current = null;
+        activeCreate.current = saved.operation_id;
+        setCreationUnconfirmed(false);
+        setCreating({receipt: {...saved, operation_id: saved.operation_id}, name});
+        if (saved.name_availability_checked === true) setReceipt(saved);
+        // Polling now owns settlement; a slow cache refresh cannot keep the receipt controls locked.
+        setBusy(false);
+        void refreshOrganization(client).catch(()=>undefined);
+      } else {
+        // Finish dependent refreshes before the success dialog offers onward navigation.
+        await refreshOrganization(client);
+        if (!signal.aborted) setReceipt(saved);
+      }
     } catch (failure) {
       if (signal.aborted) return;
       if (failure instanceof ApiError && [401, 403].includes(failure.status))
         expired();
-      else
+      else {
+        if (failure instanceof WorkflowError && failure.code === "DISTINCT_TENANCY_NAME_REQUIRED")
+          setRejectedName(name);
         setError(
           failure instanceof WorkflowError
             ? (guidance[failure.code] ??
                 "This action is no longer available with the displayed preview. Reload the preview and review your choices.")
             : "The action could not be confirmed. Retry with unchanged choices to reuse this request, or refresh the list before starting a new action.",
         );
+      }
     } finally {
       if (!signal.aborted) setBusy(false);
     }
@@ -416,19 +520,19 @@ export function PersonActions({
           </p>
           <div className="workflow-result" role="status">
             <h3>
-              {receipt.state === "cancelled"
+              {creationUnconfirmed ? "Creation could not be confirmed" : receipt.state === "cancelled"
                 ? "Simulation cancelled"
                 : receipt.operation_id
                   ? "Operation accepted"
                   : "Decision saved"}
             </h3>
-            <p>
+            {!creationUnconfirmed && <p>
               {receipt.state === "cancelled"
                 ? "No further local execution will run. Unresolved organization work is available for review again."
                 : receipt.operation_id
                   ? "The review handoff is complete. Tenancy and access changes remain pending until the worker verifies them."
                   : "The organization decision has been recorded."}
-            </p>
+            </p>}
             {receipt.operation_id && (
               <a
                 href={operationHref(receipt.operation_id)}
@@ -550,12 +654,12 @@ export function PersonActions({
                     <label>
                       Action
                       <Select
-                        disabled={busy}
+                        disabled={busy || Boolean(creating)}
                         value={action}
                         required
                         onChange={(event) => {
                           setAction(event.target.value as Action);
-                          edited();
+                          edited(true);
                           setConfirmManager(false);
                           setConfirmShared(false);
                         }}
@@ -571,7 +675,7 @@ export function PersonActions({
                     {(action === "create_tenancy" ||
                       action === "import_tenancy") && (
                       <div className="workflow-fields">
-                        <p className="notice full-field">{data.current_baseline ? <>Selected baseline: <a ref={baselineLink} href={baselineHref(data.current_baseline.id,location.pathname)} onClick={event=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.button){event.preventDefault();history.pushState({otmBaselinePreview:personId},"",location.href);setViewBaseline(true);}}}>Version {data.current_baseline.version_number}</a> · simulated. This version stays with the operation.</> : <>No published baseline. <a href="/configuration" onClick={event=>{followLink(event,"/configuration",navigate);if(event.defaultPrevented) close();}}>Publish a baseline</a> before creating or importing a tenancy.</>}</p>
+                        <p className="notice full-field">{data.current_baseline ? <>Selected baseline: <a ref={baselineLink} href={baselineHref(data.current_baseline.id,location.pathname)} onClick={event=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.button){event.preventDefault();history.pushState({otmBaselinePreview:personId},"",location.href);setViewBaseline(true);}}}>Version {data.current_baseline.version_number}</a>{data.current_baseline.publication_mode === "simulated" && " · simulated"}. This version stays with the operation.</> : <>No published baseline. <a href="/configuration" onClick={event=>{followLink(event,"/configuration",navigate);if(event.defaultPrevented) close();}}>Publish a baseline</a> before creating or importing a tenancy.</>}</p>
                         <EmailContactSummary contacts={data.email_contacts} activation={action==="create_tenancy"}/>
                         {action === "create_tenancy" && (
                           <>
@@ -580,15 +684,16 @@ export function PersonActions({
                               <input
                                 required
                                 ref={nameInput}
-                                pattern="[a-z0-9]+"
-                                maxLength={200}
+                                pattern="[a-z]([a-z0-9\-]*[a-z0-9])?"
+                                maxLength={data.provider_mode === "oci" ? 50 : 200}
                                 value={name}
-                                disabled={busy}
+                                disabled={busy || Boolean(creating)}
                                 onChange={(event) => {
                                   setName(event.target.value);
-                                  edited();
+                                  edited(true);
                                 }}
-                                aria-describedby="create-name-help"
+                                aria-invalid={(action === "create_tenancy" && name === rejectedName) || undefined}
+                                aria-describedby={duplicateNameError ? "create-name-help create-name-error" : "create-name-help"}
                               />
                             </label>
                             <label>
@@ -596,7 +701,7 @@ export function PersonActions({
                               <Select
                                 required
                                 value={region}
-                                disabled={busy}
+                                disabled={busy || Boolean(creating)}
                                 onChange={(event) => {
                                   setRegion(event.target.value);
                                   edited();
@@ -608,7 +713,7 @@ export function PersonActions({
                                     key={item.identifier}
                                     value={item.identifier}
                                   >
-                                    {item.name} · {item.identifier}
+                                    {item.identifier}
                                   </option>
                                 ))}
                               </Select>
@@ -617,10 +722,11 @@ export function PersonActions({
                               className="field-help full-field"
                               id="create-name-help"
                             >
-                              Use lowercase letters and numbers. OCI checks
-                              global name availability. Region choices simulate
-                              the parent's subscriptions in this local
-                              environment.
+                              Start with a lowercase letter; use letters, numbers and internal dashes.
+                              Up to {data.provider_mode === "oci" ? 50 : 200} characters. OCI checks
+                              global name availability. {data.provider_mode === "oci"
+                                ? "Region choices are the parent tenancy's subscribed regions."
+                                : "Region choices simulate the parent's subscriptions in this local environment."}
                             </p>
                           </>
                         )}
@@ -628,7 +734,7 @@ export function PersonActions({
                           Tenancy type
                           <Select
                             value={kind}
-                            disabled={busy}
+                            disabled={busy || Boolean(creating)}
                             onChange={(event) => {
                               setKind(
                                 event.target.value as "individual" | "shared",
@@ -647,7 +753,7 @@ export function PersonActions({
                               required
                               maxLength={256}
                               value={importOcid}
-                              disabled={busy}
+                              disabled={busy || Boolean(creating)}
                               onChange={(event) => {
                                 setImportOcid(event.target.value);
                                 edited();
@@ -663,7 +769,7 @@ export function PersonActions({
                           Shared tenancy
                           <Select
                             required
-                            disabled={busy}
+                            disabled={busy || Boolean(creating)}
                             value={selectedTenancy}
                             onChange={(event) => {
                               setSelectedTenancy(event.target.value);
@@ -694,7 +800,7 @@ export function PersonActions({
                             </button>
                           </div>
                         ) : null}
-                        <label>Compartment assignment<Select value={compartmentMode} disabled={busy} onChange={event=>{setCompartmentMode(event.target.value as "create"|"existing");setParent("");edited();}}><option value="create">Create a compartment under an existing parent</option><option value="existing">Use an existing compartment</option></Select></label>
+                        <label>Compartment assignment<Select value={compartmentMode} disabled={busy || Boolean(creating)} onChange={event=>{setCompartmentMode(event.target.value as "create"|"existing");setParent("");edited();}}><option value="create">Create a compartment under an existing parent</option><option value="existing">Use an existing compartment</option></Select></label>
                         <label>
                           {compartmentMode==="create"?"Existing parent compartment":"Existing compartment"}
                           <Select
@@ -729,7 +835,7 @@ export function PersonActions({
                             required
                             maxLength={100}
                             value={compartment}
-                            disabled={busy}
+                            disabled={busy || Boolean(creating)}
                             onChange={(event) => {
                               setCompartment(event.target.value);
                               edited();
@@ -748,7 +854,7 @@ export function PersonActions({
                         Tenancy
                         <Select
                           required
-                          disabled={busy}
+                          disabled={busy || Boolean(creating)}
                           value={selectedTenancy}
                           onChange={(event) => {
                             setSelectedTenancy(event.target.value);
@@ -781,7 +887,7 @@ export function PersonActions({
                         New owner
                         <Select
                           required
-                          disabled={busy}
+                          disabled={busy || Boolean(creating)}
                           value={recipient}
                           onChange={(event) => {
                             setRecipient(event.target.value);
@@ -797,7 +903,7 @@ export function PersonActions({
                         </Select>
                       </label>
                       <label>Former owner
-                        <Select required disabled={busy} value={formerOwner} onChange={event => {setFormerOwner(event.target.value as "keep_member"|"remove");edited();}}>
+                        <Select required disabled={busy || Boolean(creating)} value={formerOwner} onChange={event => {setFormerOwner(event.target.value as "keep_member"|"remove");edited();}}>
                           <option value="">Choose what happens to the former owner</option>
                           {target?.tenancy_kind === "shared" && <option value="keep_member">Keep as a member — retain existing access</option>}
                           <option value="remove">Remove from tenancy — delete their recorded user</option>
@@ -819,7 +925,7 @@ export function PersonActions({
                               {"Action for " + a.tenancy_name}
                               <Select
                                 required
-                                disabled={busy}
+                                disabled={busy || Boolean(creating)}
                                 value={plan[a.id]?.action ?? ""}
                                 onChange={(event) => {
                                   setPlan({
@@ -858,7 +964,7 @@ export function PersonActions({
                                 {"New owner for " + a.tenancy_name}
                                 <Select
                                   required
-                                  disabled={busy}
+                                  disabled={busy || Boolean(creating)}
                                   value={plan[a.id].recipient}
                                   onChange={(event) => {
                                     setPlan({
@@ -883,7 +989,7 @@ export function PersonActions({
                               </label>
                               <p className="notice">{ownerPromotionNotice}</p>
                               <label>{"Former owner for " + a.tenancy_name}
-                                <Select required disabled={busy} value={plan[a.id].formerOwner} onChange={event=>{setPlan({...plan,[a.id]:{...plan[a.id],formerOwner:event.target.value as "keep_member"|"remove"}});edited();}}>
+                                <Select required disabled={busy || Boolean(creating)} value={plan[a.id].formerOwner} onChange={event=>{setPlan({...plan,[a.id]:{...plan[a.id],formerOwner:event.target.value as "keep_member"|"remove"}});edited();}}>
                                   <option value="remove">Remove from tenancy — delete their recorded user</option>
                                   {a.tenancy_kind === "shared" && <option value="keep_member">Keep as a member — retain existing access</option>}
                                 </Select>
@@ -905,7 +1011,7 @@ export function PersonActions({
                             <input
                               type="checkbox"
                               required
-                              disabled={busy}
+                              disabled={busy || Boolean(creating)}
                               checked={confirmEmpty}
                               onChange={(event) => {
                                 setConfirmEmpty(event.target.checked);
@@ -940,7 +1046,7 @@ export function PersonActions({
                           Matching identity
                           <Select
                             required
-                            disabled={busy}
+                            disabled={busy || Boolean(creating)}
                             value={partner}
                             onChange={(event) => {
                               setPartner(event.target.value);
@@ -1009,7 +1115,7 @@ export function PersonActions({
                         <input
                           type="checkbox"
                           required
-                          disabled={busy}
+                          disabled={busy || Boolean(creating)}
                           checked={confirmManager}
                           onChange={(event) => {
                             setConfirmManager(event.target.checked);
@@ -1027,7 +1133,7 @@ export function PersonActions({
                         <input
                           type="checkbox"
                           required
-                          disabled={busy}
+                          disabled={busy || Boolean(creating)}
                           checked={confirmShared}
                           onChange={(event) => {
                             setConfirmShared(event.target.checked);
@@ -1057,15 +1163,15 @@ export function PersonActions({
                       </div>
                     )}
                     {error && (
-                      <div className="alert" role="alert">
+                      <div className="alert" role="alert" id="create-name-error">
                         <p>{error}</p>
                         <button
                           type="button"
                           className="button secondary"
-                          disabled={busy}
-                          onClick={() => void reload()}
+                          disabled={busy || Boolean(creating)}
+                          onClick={duplicateNameError ? () => {setError(""); nameInput.current?.focus();} : () => void reload()}
                         >
-                          Reload preview
+                          {duplicateNameError ? "Close" : "Reload preview"}
                         </button>
                       </div>
                     )}
@@ -1073,19 +1179,19 @@ export function PersonActions({
                       <button
                         type="button"
                         className="button secondary"
-                        disabled={busy}
+                        disabled={busy || Boolean(creating)}
                         onClick={close}
                       >
                         Cancel
                       </button>
                       <button
                         className={destructive ? "button danger" : "button primary"}
-                        disabled={busy || !controls || !validCreation || !validTransfer || !validPlan || preview.isFetching
+                        disabled={busy || Boolean(creating) || !controls || !validCreation || !validTransfer || !validPlan || preview.isFetching
                           || (destructive && !acknowledged)
                           || (managerWarning && !confirmManager) || (sharedWarning && !confirmShared)
                           || (action === "offboard_person" && data.associations.length === 0 && !confirmEmpty)}
                       >
-                        {busy
+                        {creating ? "Requesting tenancy…" : busy
                           ? "Saving…"
                           : action
                             ? action === "keep_without_tenancy" ? "Keep in organization" : labels[action]

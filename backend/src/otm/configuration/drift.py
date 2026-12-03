@@ -11,6 +11,7 @@ from otm.configuration.drift_contracts import ConfigurationCheckIntent
 from otm.configuration.drift_records import check_history
 from otm.configuration.drift_views import check_summary, drift_directory
 from otm.configuration.rollout_contracts import ConfigurationOperationTarget
+from otm.configuration.service import require_published_baseline
 from otm.operations.contracts import IntentEventData, canonical_hash
 from otm.storage.admission import RequestConflict
 from otm.storage.organization import OrganizationConflict
@@ -202,6 +203,7 @@ class ConfigurationChecks:
         digest = canonical_hash({"kind": "configuration_check", **command.model_dump(mode="json")})
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             previous = (
                 connection.execute(
                     select(operation).where(

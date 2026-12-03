@@ -166,6 +166,10 @@ def test_stored_integrity_and_query_selection(cost_case):
 # atomicity.
 def test_admission_receipts_join_and_fixed_conflicts(cost_case):
     c = cost_case
+    # This managed installation has a publication; keep later scalar conflict scenarios intact.
+    c.connection.scalar.side_effect = lambda query: (
+        True if "otm_baseline_version" in str(query) else c.connection.scalar.return_value
+    )
     command = CostRefreshRequest(client_request_key=uuid4(), tenancy_id=c.row["id"])
     c.connection.scalar.return_value = None
     c.connection.execute.return_value.mappings.return_value.one_or_none.return_value = None

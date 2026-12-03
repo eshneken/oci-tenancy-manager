@@ -266,6 +266,8 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
                 "e2e/auth.spec.ts",
                 "e2e/corporate-sign-in.spec.ts",
                 "e2e/administrator-onboarding.spec.ts",
+                "e2e/oci-discovery.spec.ts",
+                "e2e/oci-onboarding.spec.ts",
             ],
             cwd=PROJECT / "frontend",
             env=environment,

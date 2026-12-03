@@ -11,6 +11,19 @@ variable "identity_app_management_environments" {
   }
 }
 
+# Root policy writes are opt-in because OCI cannot constrain the statements in the policy body.
+variable "runtime_application_policy_management_environments" {
+  description = "Approved protected workflows that may get, create, and update their exact tenancy-root runtime application policy."
+  type        = set(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = length(setsubtract(var.runtime_application_policy_management_environments, toset(local.identity_policy_environments))) == 0
+    error_message = "Only the bootstrap owner can delegate management of an environment's runtime application policy."
+  }
+}
+
 # Only existing development adoption adds a native group-OCID read.
 variable "development_group_adoption_ocid" {
   description = "Operator-verified native OCID of the adopted development Atlas group."
@@ -92,6 +105,10 @@ locals {
     var.environment == "development" ? ["development", "staging"] :
     var.environment == "production" ? ["production"] : []
   )
+  runtime_application_policy_scopes = {
+    for environment in local.identity_policy_environments :
+    environment => "${local.workflow_subjects[environment]}, target.compartment.id = '${var.tenancy_ocid}', target.policy.name = '${environment == "development" ? "otm-development-localapp" : "otm-${environment}-application"}'"
+  }
 
   # Native CreateGroup and GetGroup support target.group.name. A collection read does not.
   group_targets = {
@@ -115,7 +132,7 @@ locals {
 }
 
 # The domain owner's bootstrap attaches the sole native identity policy to the tenancy root.
-# Each statement pairs one workflow with only its environment's group names.
+# Each statement pairs one workflow with its approved identity and runtime application policy targets.
 resource "oci_identity_policy" "github_identity" {
   count          = length(local.identity_policy_environments) == 0 ? 0 : 1
   compartment_id = var.tenancy_ocid
@@ -134,7 +151,14 @@ resource "oci_identity_policy" "github_identity" {
       for environment in local.identity_policy_environments :
       "Allow ${local.workflow_grantees[environment]} to manage domains in tenancy where all {${local.workflow_subjects[environment]}, target.domain.name = '${local.identity_domain_name}', target.domain.id = '${var.identity_domain_ocid}'}"
       if contains(var.identity_app_management_environments, environment)
-    ]
+    ],
+    flatten([
+      for environment in local.identity_policy_environments : [
+        "Allow ${local.workflow_grantees[environment]} to inspect policies in tenancy where all {${local.runtime_application_policy_scopes[environment]}, request.operation = 'GetPolicy', request.permission = 'POLICY_READ'}",
+        "Allow ${local.workflow_grantees[environment]} to manage policies in tenancy where all {${local.runtime_application_policy_scopes[environment]}, any {all {request.operation = 'CreatePolicy', request.permission = 'POLICY_CREATE'}, all {request.operation = 'UpdatePolicy', request.permission = 'POLICY_UPDATE'}}}",
+      ]
+      if contains(var.runtime_application_policy_management_environments, environment)
+    ])
   )
   depends_on = [data.oci_identity_domain.selected]
 

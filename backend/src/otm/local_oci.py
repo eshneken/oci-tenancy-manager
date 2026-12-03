@@ -65,3 +65,24 @@ def probe_tenancy(settings, frontend):
         return client.get_tenancy(policy.tenancy_ocid).data.id == policy.tenancy_ocid
     except Exception:
         return False
+
+
+# Construct read-only SDK discovery lazily so failed discovery cannot block recovery sign-in.
+def configured_discovery(settings, clock, *, identity=None):
+    from otm.providers.discovery_oci import OciDiscovery
+
+    identity = platform_identity(settings) if identity is None else identity
+    options = dict(
+        signer=identity.signer,
+        retry_strategy=oci.retry.NoneRetryStrategy(),
+        timeout=(3, 8),
+        log_requests=False,
+    )
+    return OciDiscovery(
+        oci.identity.IdentityClient(dict(identity.client_config), **options),
+        oci.tenant_manager_control_plane.OrganizationClient(
+            dict(identity.client_config), **options
+        ),
+        settings.oci.tenancy_ocid,
+        clock,
+    )

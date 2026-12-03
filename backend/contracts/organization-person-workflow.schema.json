@@ -366,7 +366,10 @@
         "publication_mode": {
           "anyOf": [
             {
-              "const": "simulated",
+              "enum": [
+                "simulated",
+                "oci"
+              ],
               "type": "string"
             },
             {
@@ -1575,7 +1578,10 @@
           "type": "string"
         },
         "provider_mode": {
-          "const": "simulated",
+          "enum": [
+            "simulated",
+            "oci"
+          ],
           "title": "Provider Mode",
           "type": "string"
         },
@@ -1808,7 +1814,8 @@
     "provider_mode": {
       "enum": [
         "simulated",
-        "unavailable"
+        "unavailable",
+        "oci"
       ],
       "title": "Provider Mode",
       "type": "string"

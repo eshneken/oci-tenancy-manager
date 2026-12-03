@@ -56,6 +56,7 @@ class InspectionEnqueuer:
         *,
         delay_seconds=0,
         scheduled_rotation=False,
+        deduplicate=False,
     ) -> None:
         if scheduled_rotation and self.task != SIGNING_KEY_TASK:
             raise ValueError("SIGNING_ROTATION_SCHEDULE_REQUIRED")
@@ -63,7 +64,8 @@ class InspectionEnqueuer:
         # Prefer builtins, then migration-owned objects; explicitly put temp relations last.
         # Runtime roles must not have CREATE on public (qualified during deployment).
         connection.exec_driver_sql("SET LOCAL search_path = pg_catalog, public, pg_temp")
-        self._app.configure_task(
+        queueing_lock = self.task + ":" + str(operation_id)
+        deferred = self._app.configure_task(
             self.task,
             allow_unknown=True,
             queue=self.queue,
@@ -76,6 +78,23 @@ class InspectionEnqueuer:
                 else {}
             ),
             lock="operation:" + str(operation_id),
+            **({"queueing_lock": queueing_lock} if deduplicate else {}),
             # None means immediately eligible; host-derived zero ETAs can be ahead of DB time.
             schedule_in={"seconds": delay_seconds} if delay_seconds else None,
-        ).defer(operation_id=str(operation_id))
+        )
+        if not deduplicate:
+            deferred.defer(operation_id=str(operation_id))
+            return
+        # The native unique todo lock suppresses duplicate deliveries; a savepoint preserves the
+        # surrounding admission/result transaction when another delivery is already waiting.
+        try:
+            with connection.begin_nested():
+                deferred.defer(operation_id=str(operation_id))
+        except procrastinate.exceptions.AlreadyEnqueued as exc:
+            cause = exc.__cause__
+            if (
+                not isinstance(cause, procrastinate.exceptions.UniqueViolation)
+                or cause.constraint_name != "procrastinate_jobs_queueing_lock_idx_v1"
+                or cause.queueing_lock != queueing_lock
+            ):
+                raise

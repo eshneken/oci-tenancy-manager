@@ -382,3 +382,17 @@ The planner, metadata simulator and executor interfaces are implemented and test
 adapter, worker/reservation composition, TOML binding, notifications and hosted CronJob remain pending.
 Only registered permanent child automation/recovery secrets qualify; bootstrap/platform lifecycles
 remain separate. No saved-app update or live OCI mutation accompanies this source simplification.
+
+## Readable names for new OCI Vault secrets
+
+New temporary bootstrap allocations use `otm-bootstrap-key-<tenancy-label>-<suffix>`, for example
+`otm-bootstrap-key-exampletenancy-123456789abc`. Naming version 2 takes the first 12 lowercase hex
+characters of the attempt's credential UUID. A fresh attempt receives its own name. Permanent
+credentials retain `otm-automation-key-<tenancy-label>` and `otm-recovery-password-<tenancy-label>`.
+Freeze the initial tenancy label at creation. Rotations add versions under the original name and
+OCID. Immutable Vault, secret and credential bindings and ownership markers govern every operation.
+
+Hold name collisions for review. Preserve exact names, identities, ownership markers and serialized
+hashes for existing bindings, including older readable and legacy opaque names. Live qualification
+of the new bootstrap name format remains pending.
+[Secret inventory and compatibility](../reference/secret-lifecycle.md#stable-names-exact-bindings)

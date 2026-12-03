@@ -180,6 +180,14 @@ operation_step = Table(
         "(step_key='inspect_target' AND command_kind='inspect_tenancy') "
         "OR (command_kind='organization_action' AND (step_key='apply_lifecycle' "
         "OR step_key ~ '^(remove_member_groups|delete_member_user):[0-9a-f-]{36}$')) "
+        "OR (command_kind='oci_onboarding' AND (step_key IN "
+        "('oci:create_child','oci:prepare_bootstrap','oci:prepare_automation',"
+        "'oci:prepare_recovery','oci:observe_child','oci:verify_handoff') OR step_key ~ "
+        "'^oci:(user:(automation|recovery|owner)|access:(automation|recovery|owner):"
+        "(group|role|key)|baseline:[a-f0-9]{64}|verify_recovery|set_recovery_password|"
+        "retire:(bootstrap_key|bootstrap_user|activation_user|bootstrap_secret)|"
+        "console:(group|group_ownership|perimeter|subject|network|"
+        "allow_conditions|deny_conditions|allow|deny|policy))$')) "
         "OR (command_kind='onboarding' AND step_key IN ('handoff','inspect_bootstrap',"
         "'establish_automation','verify_automation','configure_required','verify_required',"
         "'retire_temporary','configure_baseline','verify_configured_access',"
@@ -207,7 +215,8 @@ operation_step = Table(
         "ation_check','cost_collection','required_user_check') AND effect_knowledge='none') OR "
         "(command_kind IN ('organization_action','onboarding','configuration_update') "
         "AND effect_knowledge IN ('none','known')) OR "
-        "(command_kind IN ('recovery_network_repair','recovery_password','signing_key') "
+        "(command_kind IN ('recovery_network_repair','recovery_password','signing_key',"
+        "'oci_onboarding') "
         "AND effect_knowledge IN ('none','known','unknown'))",
         name="ck_inspection_read_only",
     ),
@@ -679,7 +688,8 @@ tenancy = Table(
         name="ck_tenancy_status",
     ),
     CheckConstraint(
-        "provider_mode='simulated' AND tenancy_ocid<>parent_tenancy_ocid AND revision>=1",
+        "provider_mode IN ('simulated','oci') "
+        "AND tenancy_ocid<>parent_tenancy_ocid AND revision>=1",
         name="ck_tenancy_qualification",
     ),
 )
@@ -810,7 +820,7 @@ baseline_version = Table(
     CheckConstraint(
         "(published_at IS NULL AND publication_mode IS NULL AND published_by_name IS NULL) OR "
         "(published_at IS NOT NULL AND publication_mode IS NOT NULL "
-        "AND publication_mode='simulated' "
+        "AND publication_mode IN ('simulated','oci') "
         "AND published_by_name IS NOT NULL)",
         name="ck_baseline_qualification",
     ),
@@ -1462,7 +1472,9 @@ user_presence_connection = Table(
         name="fk_presence_connection_retirement",
     ),
     CheckConstraint(
-        "revision=1 AND provider_mode='simulated' AND contract_version='simulated-user-presence-1'",
+        "revision=1 AND ((provider_mode='simulated' AND "
+        "contract_version='simulated-user-presence-1') OR "
+        "(provider_mode='oci' AND contract_version='oci-managed-connection-1'))",
         name="ck_presence_connection_version",
     ),
     CheckConstraint(

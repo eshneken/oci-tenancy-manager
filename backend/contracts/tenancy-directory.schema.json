@@ -769,7 +769,10 @@
           "type": "string"
         },
         "provider_mode": {
-          "const": "simulated",
+          "enum": [
+            "simulated",
+            "oci"
+          ],
           "title": "Provider Mode",
           "type": "string"
         },
@@ -965,6 +968,23 @@
     "pending_count": {
       "title": "Pending Count",
       "type": "integer"
+    },
+    "provider_mode": {
+      "anyOf": [
+        {
+          "enum": [
+            "simulated",
+            "oci",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Provider Mode"
     },
     "shared_count": {
       "title": "Shared Count",

@@ -1,6 +1,6 @@
 # The operator must explicitly authorize a hosted policy writer in bootstrap.
 variable "allow_runtime_policy_writes" {
-  description = "Allow this hosted workflow to create and update only its three named reader policies. OCI cannot enforce the contents of the submitted statements."
+  description = "Allow this hosted workflow to create and update only its named database-provisioning reader policy. OCI cannot enforce the contents of the submitted statements."
   type        = bool
   default     = false
   nullable    = false
@@ -17,14 +17,8 @@ locals {
   # Authorize the protected environment workflow independently of its backend and domain grants.
   hosted_scope          = "in compartment otm-${var.environment} where all {${local.workflow_subject}"
   database_admin_secret = "target.secret.name = 'otm-${var.environment}-database-admin'"
-  application_policy_names = [
-    "otm-${var.environment}-database-provisioning-read",
-    "otm-${var.environment}-api-vault-read",
-    "otm-${var.environment}-worker-vault-read",
-  ]
-  application_policy_targets = join(", ", [for name in local.application_policy_names : "target.policy.name = '${name}'"])
-  # OCI name-based location includes descendants. Match the exact compartment for IAM operations.
-  application_policy_scope = var.storage_policy == null ? null : "${local.hosted_scope}, target.compartment.id = '${var.storage_policy.compartment_ocid}', any {${local.application_policy_targets}}"
+  # OCI name-based location includes descendants. Pin the exact compartment for IAM operations.
+  database_policy_scope = var.storage_policy == null ? null : "${local.hosted_scope}, target.compartment.id = '${var.storage_policy.compartment_ocid}', target.policy.name = 'otm-${var.environment}-database-provisioning-read'"
 
   # Group the exact networking operations by purpose so each OCI statement remains readable.
   hosted_network_operation_groups = [
@@ -56,8 +50,8 @@ locals {
   ]
 }
 
-# Refresh the three reader policies by default. Opting into writes allows the workflow
-# to set the statement bodies of those policies, including privileges within the compartment.
+# Refresh the database-provisioning reader policy by default. Opting into writes lets the
+# workflow set its statement bodies, including privileges within the compartment.
 resource "oci_identity_policy" "workflow_platform" {
   count          = var.environment == "development" || var.storage_policy == null ? 0 : 1
   compartment_id = var.storage_policy.compartment_ocid
@@ -99,10 +93,10 @@ resource "oci_identity_policy" "workflow_platform" {
     # Qualify the service-linked authorization in staging before allowing PostgreSQL creation.
     "Allow ${local.workflow_grantee} to read secret-bundles ${local.hosted_scope}, ${local.database_admin_secret}, request.operation = 'CreateDbSystem'}",
 
-    "Allow ${local.workflow_grantee} to inspect policies ${local.application_policy_scope}, request.operation = 'GetPolicy'}",
+    "Allow ${local.workflow_grantee} to inspect policies ${local.database_policy_scope}, request.operation = 'GetPolicy'}",
     ], var.allow_runtime_policy_writes ? [
-    "Allow ${local.workflow_grantee} to manage policies ${local.application_policy_scope}, request.operation = 'CreatePolicy', request.permission = 'POLICY_CREATE'}",
-    "Allow ${local.workflow_grantee} to manage policies ${local.application_policy_scope}, request.operation = 'UpdatePolicy', request.permission = 'POLICY_UPDATE'}",
+    "Allow ${local.workflow_grantee} to manage policies ${local.database_policy_scope}, request.operation = 'CreatePolicy', request.permission = 'POLICY_CREATE'}",
+    "Allow ${local.workflow_grantee} to manage policies ${local.database_policy_scope}, request.operation = 'UpdatePolicy', request.permission = 'POLICY_UPDATE'}",
   ] : [])
 
   lifecycle {

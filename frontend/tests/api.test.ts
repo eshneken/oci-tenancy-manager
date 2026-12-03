@@ -406,3 +406,16 @@ it("keeps recovery access transport private and recognizes the closed terminatio
  fetch.mockResolvedValue({ok:false,status:409,json:async()=>({code:"RECOVERY_PASSWORD_ROTATION_REQUIRED"})});
  await expect(api.administratorAccess("unit/id")).rejects.toMatchObject({code:"RECOVERY_PASSWORD_ROTATION_REQUIRED"});
 });
+
+// Discovery metadata and selected child reads use fixed same-origin GET paths and abort signals.
+it("keeps OCI discovery transport private and encodes child targets",async()=>{
+  const fetch=vi.fn().mockResolvedValue({ok:true,status:200,json:async()=>({})});
+  vi.stubGlobal("fetch",fetch);
+  const signal=new AbortController().signal;
+  await api.ociDiscoveryStatus(signal);
+  expect(fetch).toHaveBeenLastCalledWith("/api/oci/discovery/status",expect.objectContaining({method:"GET",signal,cache:"no-store",credentials:"same-origin"}));
+  await api.ociDiscovery(signal);
+  expect(fetch).toHaveBeenLastCalledWith("/api/oci/discovery",expect.objectContaining({method:"GET",signal,cache:"no-store"}));
+  await api.ociCompartments("synthetic/child",signal);
+  expect(fetch).toHaveBeenLastCalledWith("/api/oci/discovery/synthetic%2Fchild/compartments",expect.objectContaining({method:"GET",signal,cache:"no-store"}));
+});

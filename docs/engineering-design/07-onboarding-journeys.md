@@ -62,8 +62,8 @@ not create additional lifecycle email workflows.
 | C4 Provider request | Operation progress shows provider request/pending state, not a falsely active tenancy | Parent facade creates/reconciles the child. Persist attempts and known correlation/OCID; uncertain outcomes do not cause blind duplicate creation |
 | C5 Activation | Manual checklist: administrator activates in OCI, sets password/MFA and creates temporary API user with displayed public key | Persist waiting condition without occupying worker or holding a long database transaction. Private key stays in Vault; no password/MFA/activation-link collection |
 | C6 Handoff | Supply/confirm tenancy OCID, bootstrap user OCID and create-only activation administrator user OCID; name is discovered. Request additional nonsecret region/domain context only if needed | Fresh entitlement and context checks; verify key/identity, actual parent, actual metadata, existing operation binding and required grants. A wrong/different target does not resume automatically |
-| C7 Configure | Read-only progress for permanent automation, recovery, owner and remaining baseline | Create permanent automation and verify using its own signer; apply dependency-ordered managed objects, preserving unrelated objects. Each item has verification/evidence |
-| C8 Verify and retire | Show mandatory checks and any remaining human enrollment/recovery steps | Confirm alternative administration and recovery, then permanent automation retires initial child-local admin and temporary API key/user; verify cleanup. No self-deletion or last-admin violation |
+| C7 Configure | Read-only progress for permanent automation, recovery, owner and remaining baseline | Use bootstrap to create permanent automation, recovery and owner access and apply dependency-ordered managed objects, preserving unrelated objects. Each item has verification/evidence |
+| C8 Verify and retire | Show mandatory checks and any remaining human enrollment/recovery steps | Independently verify permanent automation access to the completed setup (including quota and budget), confirm alternative administration and recovery, then permanent automation retires initial child-local admin and temporary API key/user; verify cleanup. No self-deletion or last-admin violation |
 | C9 Complete | Managed tenancy detail and operation history; owner sign-in status follows D20 | Atomic local publication after verified outcomes; record active association and verified configuration. A failed/unknown mandatory check cannot become success |
 
 Freeze the chosen baseline version, overlay revision and effective intent at acceptance (D1/D9).
@@ -83,9 +83,18 @@ changed human identity blocks cleanup; neither email matching nor a name is a de
 
 ### Naming and handoff
 
-Store requested and observed names separately. Local validation checks syntax, not global
-availability. A definitive OCI name rejection enables corrected-name submission with an appended
-attempt record. A timeout after creation enters reconciliation before another create call.
+Store requested and observed names separately. The laptop checks local syntax and registry conflicts,
+then checks the candidate through the Oracle signup preflight. A duplicate from either check keeps
+the form open. An unavailable or unexpected preflight result blocks new admission. When the check
+reports availability and Atlas admits the request, **Operation accepted** links to the new queued
+operation immediately. Availability is advisory. The worker still submits and tracks the OCI
+request independently.
+
+A definitive OCI rejection closes the original operation with its audit intact. The same form
+allows a different name for a fresh operation. Uncertain outcomes show **Creation could not be
+confirmed** with a link to the original operation for reconciliation. A confirmed duplicate also
+exposes **Change tenancy name** on that operation. It reopens the same form with the original name,
+region and tenancy type and requires a different name for a fresh operation.
 At handoff, retrieve actual name/home region through the facade, and prove parent membership through
 the parent context. Preserve both original request and final facts. Show a changed name as discovered
 metadata, not as a tenancy replacement. Changing the supplied OCID requires explicit reconciliation
@@ -216,7 +225,7 @@ and the prototype's Clean workspace feature are excluded.
 |---|---|
 | Create accepted, response lost, same request retried | One operation and one accepted review transition; recover operation ID without another create |
 | Create timed out after OCI effect | Unknown state, correlated discovery and no automatic second tenancy |
-| Name rejected, corrected, actual name different at handoff | Immutable attempts, verified actual display, same target binding and no duplicate create |
+| Name rejected, corrected, actual name different at handoff | Original failed operation and custody retained, fresh corrected operation, verified actual display and immutable child binding |
 | Wrong/different/already-bound OCID | No configuration write; explicit conflict/reconciliation and audit |
 | Bootstrap read works but domain-user creation forbidden | Needs attention before retiring initial administration; no false privilege check |
 | Permanent automation probe fails | Temporary access retained, explicit partial result; retry reconciles created identity/key |
@@ -252,10 +261,13 @@ credentials or OCI objects are produced. The existing C05/C06 verification and c
 The import modal chooses the target once; setup carries its OCID read-only, requests only bootstrap
 user OCID and rejects forged retargeting. Create still collects child identity at handoff. Local
 registry-name rejection keeps the creation form and other choices intact; no operation exists until
-admission succeeds. For the future OCI adapter, a definitive no-effect name rejection must allow a
-new name on the same paused operation, retaining audit and owner/type/region. An uncertain response
-requires reconciliation before a changed request. [Current behavior, tests and live-adapter gaps](../reference/tenancy-onboarding.md#import-target-continuity-and-name-conflict-coverage-2-november-2026)
-are explicitly separated; asynchronous OCI name correction is not implemented by today's simulator.
+admission succeeds. A definitive asynchronous OCI duplicate closes the original operation and retains
+its audit. A new intent authorizes retirement of only the original operation's verified unused
+bootstrap secret. Older or ambiguous attempts retain custody for review. After refreshing its
+preview, the same form preserves the owner, tenancy type and home region for an explicit submission
+with a different name. The corrected request starts a new operation. An uncertain response retains
+the original operation for reconciliation.
+See [current behavior and pending live qualification](../reference/tenancy-onboarding.md#import-target-continuity-and-name-conflict-coverage-2-november-2026).
 
 
 ## Local create/import and shared-access refinement — 3 November 2026

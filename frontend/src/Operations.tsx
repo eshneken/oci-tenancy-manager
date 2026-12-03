@@ -7,9 +7,10 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
 import { Onboarding } from "./Onboarding";
+import { PersonActions } from "./PersonActions";
 import { SimulationInspection } from "./SimulationInspection";
 import { followLink } from "./navigation";
-import type { OperationQuery, OperationSummary } from "./contracts";
+import type { CreationCorrection, OperationQuery, OperationSummary } from "./contracts";
 type OperationFilters = Required<OperationQuery>;
 type OperationState = OperationSummary["state"];
 
@@ -69,7 +70,29 @@ function stamp(value: string | null) {
 
 // Translate persisted stage tokens without inventing progress or completion percentages.
 function stageLabel(value: string) {
+  if (value.startsWith("oci:baseline:")) return "Apply pinned configuration baseline";
+  if (value.startsWith("oci:console:")) return "Configure recovery Console access";
+  const access=value.match(/^oci:access:(automation|recovery|owner):(group|role|key)$/);
+  if (access) return `${{automation:"Automation",recovery:"Recovery",owner:"Owner"}[access[1] as "automation"|"recovery"|"owner"]}: ${{group:"assign administrator group",role:"assign domain role",key:"upload public API key"}[access[2] as "group"|"role"|"key"]}`;
+  const user=value.match(/^oci:user:(automation|recovery|owner)$/);
+  if(user) return `Create ${user[1]} user`;
+  const ociSteps:Record<string,string>={"oci:create_child":"Create and observe OCI child","oci:prepare_bootstrap":"Prepare temporary Vault credential","oci:prepare_automation":"Prepare permanent Vault credential","oci:prepare_recovery":"Prepare recovery Vault credential","oci:observe_child":"Observe OCI creation","oci:verify_handoff":"Verify exact child handoff","oci:verify_recovery":"Authenticate recovery password","oci:set_recovery_password":"Install recovery password"};
+  if(value.startsWith("oci:")) return ociSteps[value] ?? "Verify OCI setup step";
   return ({configuration_check_complete:"Configuration check complete",check_assigned_configuration:"Check assigned configuration"} as Record<string,string>)[value] ?? value.replaceAll("_", " ");
+}
+
+// This recorded OCI qualification hold offers no operator action; genuine failures retain theirs.
+function finalizationPending(operation: OperationSummary) {
+  return operation.provider_mode === "oci" && operation.guided_onboarding === true
+    && ["needs_attention","waiting"].includes(operation.state)
+    && operation.stage === "Verify child recovery before retiring temporary access";
+}
+
+// An eligible final review has an explicit supported action and uses a neutral status.
+function finalizationReady(operation: OperationSummary) {
+  return operation.provider_mode === "oci" && operation.guided_onboarding === true
+    && ["needs_attention","waiting"].includes(operation.state)
+    && operation.stage === "Review finalization and retire temporary access";
 }
 
 // A blocked local workflow retains pending obligations; a pure inspection has no repair action.
@@ -81,6 +104,8 @@ function simulationIssue(operation: OperationSummary) {
 }
 // Keep raw state filters stable while making the current simulated outcome understandable.
 function stateLabel(operation: OperationSummary) {
+  if(finalizationReady(operation)) return "Ready to finalize";
+  if(finalizationPending(operation)) return "Awaiting finalization";
   return simulationIssue(operation)
     ? operation.kind === "configuration_check" ? "Check incomplete" : operation.kind !== "inspect_import"
       ? "Workflow blocked"
@@ -191,10 +216,10 @@ function OperationList({
             Review recorded workflows, inspections and their outcomes.
           </p>
         </div>
-        <SimulationInspection expired={expired} navigate={navigate} />
+        {result.data?.items.every(item=>item.provider_mode !== "oci") && <SimulationInspection expired={expired} navigate={navigate} />}
       </div>
       <p className="notice">
-        <strong>Simulated provider.</strong> {simulationNotice}
+        {data?.items.length && data.items.every(item=>item.provider_mode !== "oci") ? <><strong>Simulated provider.</strong> {simulationNotice}</> : <><strong>Provider outcomes.</strong> Each operation records its provider and verified results.</>}
       </p>
       <section className="table-panel" aria-label="Operations directory">
         <div className="table-toolbar operations-toolbar">
@@ -293,7 +318,7 @@ function OperationList({
               >
                 <table className="operations-table">
                   <caption className="sr-only">
-                    Recorded operations with simulated provider outcomes
+                    Recorded operations and provider outcomes
                   </caption>
                   <thead>
                     <tr>
@@ -346,7 +371,7 @@ function OperationList({
                             {operation.title ?? (operation.kind === "configuration_check" ? "Configuration check" : "Import inspection")}
                             <span className="technical-id">{operation.id}</span>
                           </a>
-                          <span className="badge simulated">Simulated</span>
+                          <span className={"badge " + (operation.provider_mode === "oci" ? "" : "simulated")}>{operation.provider_mode === "oci" ? "OCI" : "Simulated"}</span>
                         </td>
                         <td className="technical-id">
                           {operation.target_label ??
@@ -355,7 +380,7 @@ function OperationList({
                         <td>
                           <span
                             className={
-                              "badge operation-state " + operation.state
+                              "badge operation-state " + (finalizationPending(operation) || finalizationReady(operation) ? "waiting" : operation.state)
                             }
                           >
                             {stateLabel(operation)}
@@ -374,7 +399,7 @@ function OperationList({
                             </p>
                           )}
                         </td>
-                        <td>{stageLabel(operation.stage)}</td>
+                        <td>{finalizationPending(operation) ? "Finalization pending" : stageLabel(operation.stage)}</td>
                         <td>
                           <time dateTime={operation.accepted_at}>
                             {stamp(operation.accepted_at)}
@@ -528,6 +553,9 @@ function OperationDetail({
   expired: () => void;
   navigate: (path: string) => void;
 }) {
+  const [correctingName,setCorrectingName] = useState<CreationCorrection|null>(null);
+  const correctionTrigger = useRef<HTMLButtonElement>(null);
+  const operationHeading = useRef<HTMLHeadingElement>(null);
   const result = useQuery({
     queryKey: ["operations", "detail", operationId],
     queryFn: ({ signal }) => api.operation(operationId, signal),
@@ -543,6 +571,7 @@ function OperationDetail({
   useReadDenial(result.error, expired);
   const detail = result.data;
   const operation = detail?.operation;
+  const nameRejected = operation?.state === "failed" && detail?.steps.some(step=>step.step_key==="oci:create_child"&&step.safe_code==="OCI_CREATE_NAME_TAKEN");
   const userChecks=detail?.events.find(event=>event.user_checks?.length)?.user_checks??[];
   const keyInventory=detail?.events.find(event=>event.automation_keys)?.automation_keys;
   // Deep links wait for recorded results; never fetch current tenancy facts as historical evidence.
@@ -595,10 +624,10 @@ function OperationDetail({
       <div className="page-heading">
         <div>
           <span className="eyebrow">RECORDED OPERATION</span>
-          <h1 tabIndex={-1}>
+          <h1 ref={operationHeading} tabIndex={-1}>
             {notFound
               ? "Operation not found"
-              : (operation?.title ?? (operation?.kind === "configuration_check" ? "Configuration check" : "Import inspection"))}
+              : (operation?.title ?? (operation ? (operation.kind === "configuration_check" ? "Configuration check" : operation.kind === "inspect_import" ? "Import inspection" : kinds[operation.kind]) : "Operation"))}
           </h1>
           <p className="technical-id">{operationId}</p>
         </div>
@@ -623,14 +652,14 @@ function OperationDetail({
       ) : (
         operation && (
           <>
-            <p className="notice">
+            {operation.provider_mode !== "oci" && <p className="notice">
               <strong>Simulated provider.</strong> {simulationNotice}
-            </p>
+            </p>}
             <div className="operation-status">
-              <span className={"badge operation-state " + operation.state}>
+              <span className={"badge operation-state " + (finalizationPending(operation) || finalizationReady(operation) ? "waiting" : operation.state)}>
                 {stateLabel(operation)}
               </span>
-              <span>Stage: {stageLabel(operation.stage)}</span>
+              <span>Stage: {finalizationPending(operation) ? "Finalization pending" : stageLabel(operation.stage)}</span>
               {operation.scheduled_for&&<span title="Earliest scheduled start. Existing work or recovery access may delay execution.">Scheduled start (UTC): <time dateTime={operation.scheduled_for}>{stamp(operation.scheduled_for)}</time></span>}
             </div>
             {operation.scheduled_for&&<p className="muted">This operation is waiting for its scheduled start. Tenancy provider work is not paused while it waits.</p>}
@@ -646,7 +675,7 @@ function OperationDetail({
             )}
             {operation.state === "succeeded" && (
               <p className="notice">
-                {operation.kind === "signing_key" ? "Signing credential operation verified in local simulation. Preparation establishes the managed signer; rotation completes only after replacement verification and old-key retirement. No OCI keys were changed." : operation.kind === "recovery_password" ? "Recovery password operation verified in local simulation. Review the recorded outcome above." : operation.kind === "recovery_network_repair" ? "Approved recovery networks verified in simulation. Review the separately dated user checks; no OCI resources or credentials were changed." : operation.kind === "required_user_check" ? "Simulated user check completed. Review the tenancy for presence, automation and recovery administrator assignments and recovery-policy results; completion does not establish recovery readiness. Password readiness and all effective permissions were not checked." : operation.kind === "cost_collection" ? "Cost collection completed in local simulation. Review each tenancy for partial or unqualified source data; no OCI resources were changed." : operation.kind === "configuration_check" ? "Read-only configuration check completed. Review its results for differences or categories that could not be verified; completion does not mean the configuration matches." : operation.kind === "configuration_update" ? "Baseline update verified in local simulation; no OCI resources were changed." : operation.kind === "organization_action"
+                {operation.provider_mode === "oci" ? "OCI workflow completed. Verification results are recorded below." : operation.kind === "signing_key" ? "Signing credential operation verified in local simulation. Preparation establishes the managed signer; rotation completes only after replacement verification and old-key retirement. No OCI keys were changed." : operation.kind === "recovery_password" ? "Recovery password operation verified in local simulation. Review the recorded outcome above." : operation.kind === "recovery_network_repair" ? "Approved recovery networks verified in simulation. Review the separately dated user checks; no OCI resources or credentials were changed." : operation.kind === "required_user_check" ? "Simulated user check completed. Review the tenancy for presence, automation and recovery administrator assignments and recovery-policy results; completion does not establish recovery readiness. Password readiness and all effective permissions were not checked." : operation.kind === "cost_collection" ? "Cost collection completed in local simulation. Review each tenancy for partial or unqualified source data; no OCI resources were changed." : operation.kind === "configuration_check" ? "Read-only configuration check completed. Review its results for differences or categories that could not be verified; completion does not mean the configuration matches." : operation.kind === "configuration_update" ? "Baseline update verified in local simulation; no OCI resources were changed." : operation.kind === "organization_action"
                   ? "Local lifecycle simulation completed. Registry changes are verified; no OCI resources were changed."
                   : "Inspection completed successfully. This tenancy has not been adopted by this inspection."}
                 {!["configuration_check","recovery_password"].includes(operation.kind) && operation.result_tenancy_id && (
@@ -671,8 +700,10 @@ function OperationDetail({
             {operation.kind === "configuration_check" && <p><a href={"/configuration/drift"+(operation.result_tenancy_id?"/"+operation.result_tenancy_id+"?returnTo="+encodeURIComponent(operationHref(operationId)):"?tab=checks")} onClick={event=>followLink(event,"/configuration/drift"+(operation.result_tenancy_id?"/"+operation.result_tenancy_id+"?returnTo="+encodeURIComponent(operationHref(operationId)):"?tab=checks"),navigate)}>View configuration checks</a></p>}
             {operation.kind === "signing_key" && operation.result_tenancy_id && operation.state!=="succeeded" && <p><a href={"/tenancies/"+operation.result_tenancy_id} onClick={event=>followLink(event,"/tenancies/"+operation.result_tenancy_id,navigate)}>Review tenancy signing keys</a></p>}
             {operation.kind === "configuration_update" && <p><a href={"/configuration?update="+operationId} onClick={event=>followLink(event,"/configuration?update="+operationId,navigate)}>Open baseline update</a></p>}
-            {operation.guided_onboarding && <Responsibility key={"responsibility-"+operationId} operation={operation} expired={expired}/>}
-            {operation.guided_onboarding && (
+            {detail.creation_correction && <p><button ref={correctionTrigger} type="button" className="button secondary" onClick={()=>setCorrectingName(detail.creation_correction!)}>Change tenancy name</button></p>}
+            {correctingName && <PersonActions personId={correctingName.person_id} initialAction="create_tenancy" creationCorrection={correctingName} expired={expired} navigate={navigate} onClose={()=>{setCorrectingName(null);(correctionTrigger.current??operationHeading.current)?.focus();}}/>}
+            {operation.guided_onboarding && !nameRejected && <Responsibility key={"responsibility-"+operationId} operation={operation} expired={expired}/>}
+            {operation.guided_onboarding && !nameRejected && (
               <Onboarding
                 key={operationId}
                 operationId={operationId}
@@ -725,7 +756,7 @@ function OperationDetail({
                 </div>
                 <div>
                   <dt>Provider</dt>
-                  <dd>Simulated</dd>
+                  <dd>{operation.provider_mode === "oci" ? "OCI" : "Simulated"}</dd>
                 </div>
               </dl>
               <section
@@ -745,16 +776,16 @@ function OperationDetail({
                               : stageLabel(step.step_key)}
                         </h3>
                         <p>
-                          <span className={"badge " + step.state}>
-                            {step.state === "verified"
+                          <span className={"badge " + (step.safe_code === "OCI_SETUP_NOT_REQUIRED" ? "cancelled" : step.state)}>
+                            {step.safe_code === "OCI_SETUP_NOT_REQUIRED" ? "Not required" : step.state === "verified"
                               ? ["configuration_check", "cost_collection", "required_user_check"].includes(operation.kind) ? "Completed" : "Verified"
                               : step.state === "needs_attention"
-                                ? "Simulation issue"
+                                ? operation.provider_mode === "oci" ? "Needs attention" : "Simulation issue"
                                 : "Running"}
                           </span>{" "}
                           <span>Attempt {step.attempt_number}</span>
                         </p>
-                        <p>{["configuration_check", "cost_collection", "required_user_check"].includes(operation.kind) ? "Completed" : "Verified"}: {stamp(step.verified_at)}</p>
+                        {step.safe_code !== "OCI_SETUP_NOT_REQUIRED" && <p>{["configuration_check", "cost_collection", "required_user_check"].includes(operation.kind) ? "Completed" : "Verified"}: {stamp(step.verified_at)}</p>}
                         {step.safe_code && (
                           <p>
                             Outcome code: <code>{step.safe_code}</code>

@@ -246,11 +246,13 @@ def test_worker_never_consumes_foreign_queue(runtime, monkeypatch):
 
 # The broad lifecycle regression retains its existing real-process browser coverage.
 def test_browser_submission_and_live_worker(runtime, browser_mail):
-    run_browser_runtime(runtime, "e2e/simulation.spec.ts")
+    run_browser_runtime(runtime, "e2e/simulation.spec.ts", responsive_polling=True)
 
 
 # Share real HTTPS/worker startup between broad flows and focused independently seeded scenarios.
-def run_browser_runtime(c, script, extra=None):
+def run_browser_runtime(c, script, extra=None, *, responsive_polling=False):
+    if responsive_polling and script != "e2e/simulation.spec.ts":
+        raise ValueError("RESPONSIVE_POLLING_REQUIRES_SIMULATION_JOURNEY")
     import socket
 
     import httpx
@@ -295,6 +297,20 @@ def run_browser_runtime(c, script, extra=None):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    worker_code = "from otm.local_worker import run_worker; run_worker()"
+    if responsive_polling:
+        # Accelerate only idle polling, keeping actual worker handlers, queues and transactions.
+        # Default cadence and independent Mailpit qualification remain unmodified.
+        worker_code = (
+            "from unittest.mock import patch\n"
+            "import procrastinate\n"
+            "from otm.local_worker import run_worker\n"
+            "original = procrastinate.App.run_worker\n"
+            "with patch.object(procrastinate.App, 'run_worker', "
+            "lambda app, **options: original(app, "
+            "**{**options, 'fetch_job_polling_interval': 0.05})):\n"
+            "    run_worker()\n"
+        )
     worker = None
     worker_log = None
     try:
@@ -313,7 +329,7 @@ def run_browser_runtime(c, script, extra=None):
             [
                 str(PROJECT / "backend/.venv/bin/python"),
                 "-c",
-                "from otm.local_worker import run_worker; run_worker()",
+                worker_code,
             ],
             env=worker_env,
             stdout=worker_log,

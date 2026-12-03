@@ -80,14 +80,13 @@ run "defaults_do_not_grant_laptop_permissions" {
       length(oci_identity_user.local_app) == 0 &&
       length(oci_identity_group.local_app_writer) == 0 &&
       length(oci_identity_user_group_membership.local_app) == 0 &&
-      length(oci_identity_api_key.local_app) == 0 &&
-      length(oci_identity_policy.local_app) == 0
+      length(oci_identity_api_key.local_app) == 0
     )
-    error_message = "A bootstrap creates the development signer, attachment, key, and policy only when requested."
+    error_message = "A bootstrap creates the development signer, attachment, and key only when requested."
   }
 }
 
-run "laptop_signer_preserves_the_approved_policy" {
+run "laptop_signer_preserves_its_group_and_key" {
   command = plan
 
   variables {
@@ -111,34 +110,6 @@ run "laptop_signer_preserves_the_approved_policy" {
     error_message = "The bootstrap must attach the named signer to its own root group and upload only its public key."
   }
 
-  assert {
-    condition = (
-      oci_identity_policy.local_app[0].name == "otm-development-localapp" &&
-      oci_identity_policy.local_app[0].compartment_id == var.target.tenancy_ocid &&
-      toset(oci_identity_policy.local_app[0].statements) == toset([
-        "Allow group Default/otm-development-localapp to use groups in tenancy",
-        "Allow group Default/otm-development-localapp to use users in tenancy",
-      ])
-    )
-    error_message = "Preserve the two approved membership permissions on the verified signer group."
-  }
-}
-
-run "user_creation_requires_an_explicit_opt_in" {
-  command = plan
-  variables {
-    local_app_iam = {
-      domain_ocid            = "ocid1.domain.oc1..synthetic"
-      signing_public_key_pem = "-----BEGIN PUBLIC KEY-----\nU1lOVEhFVElD\n-----END PUBLIC KEY-----"
-      create_federated_users = true
-    }
-  }
-  assert {
-    condition = one([for statement in oci_identity_policy.local_app[0].statements :
-      statement if strcontains(statement, "to manage users")
-    ]) == "Allow group Default/otm-development-localapp to manage users in tenancy where all {target.resource.domain.name = 'Default', request.operation = 'CreateUser'}"
-    error_message = "The extra user grant must be limited to the one domain and the create operation."
-  }
 }
 
 run "reject_private_key_material" {

@@ -61,3 +61,13 @@ def test_cost_http_boundaries(session_case):
 
     with pytest.raises(SessionFailure):
         guarded(Mock(side_effect=SessionFailure(401, "AUTHENTICATION_REQUIRED")))
+
+
+# A missing baseline is an actionable prerequisite conflict, not a transient provider outage.
+def test_cost_baseline_conflict():
+    from otm.storage.organization import OrganizationConflict
+
+    call = Mock(side_effect=OrganizationConflict("PUBLISHED_BASELINE_REQUIRED"))
+    response = guarded(call)
+    assert response.status_code == 409
+    assert response.body == b'{"code":"PUBLISHED_BASELINE_REQUIRED"}'

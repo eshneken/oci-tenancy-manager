@@ -153,7 +153,8 @@ assignment group, app grants, policies and rules. Preserve existing groups and a
 qualifying their Terraform adoption. Atlas manages individual membership and database grants.
 
 Bootstrap source declares the compartment, bucket, GitHub exchange client/trust, scoped IAM
-and shared non-production domain settings. The optional `local_app_iam` adds laptop enrollment IAM.
+and shared non-production domain settings. The optional `local_app_iam` owns the laptop signer,
+group, membership and public signing key.
 Development bootstrap owns the shared non-production
 [`otm-github-identity` policy](../docs/how-to/terraform-state-bootstrap.md#domain-owned-github-identity-policy);
 its development and staging statements keep separate workflow and group bindings.
@@ -167,9 +168,22 @@ Fresh-group reads remain unqualified. The protected workflow then completed
 The replacement passed the 8445 native-session sign-in test. The protected follow-up with the
 named workflow subject proposed zero resource actions.
 
+## Runtime application IAM
+
+Each infrastructure root owns one tenancy-root runtime IAM policy. Development adopted its
+existing `otm-development-localapp` policy into infrastructure state and combined enrollment
+and Organizations discovery permissions. Staging and production declare
+`otm-staging-application` and `otm-production-application`. Their Organizations grants target
+only the exact OKE API workload. Bootstrap can delegate operations on the exact runtime policy
+to the protected workflow. Hosted deployment and workload access require separate qualification.
+[Runtime policy delegation](../docs/how-to/terraform-state-bootstrap.md#runtime-application-policy-delegation)
+
 ## Hosted workload Vault reads
 
-`modules/workload-vault-access/` supplies read-only policies for exact API/worker workload identities, bound to each environment cluster/namespace/service account/application Vault. Each composed hosted root derives the application Vault OCID from its own custody module. No node/migration grants or secret writes are added. [Handoff and qualification](../docs/how-to/oke-workload-identity.md) remain distinct from a live apply.
+`modules/workload-vault-access/` supplies the hosted runtime policy. Its separate API and
+worker Vault statements bind each environment's cluster, namespace, service account and exact
+application Vault. Each composed root gets that Vault OCID from its own custody module.
+[Workload handoff and qualification](../docs/how-to/oke-workload-identity.md)
 
 
 ## Hosted administrator enrollment

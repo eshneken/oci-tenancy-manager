@@ -140,7 +140,7 @@ class SimulatedSigningKeys:
             version=version, provider_key_id=row.provider_key_id, uploaded_at=row.created_at
         )
 
-    # A resumed rotation reads the original pair instead of assigning a new timestamp/version.
+    # Stage an operation-bound pair; its existing record keeps the original version and timestamp.
     def stage(self, old, context):
         self.scope(old.version.target, context)
         version = self.allocate(
@@ -150,6 +150,20 @@ class SimulatedSigningKeys:
             context.operation_id,
         )
         SigningKeyReplacement(context=context, old=old, candidate=version)
+        return version
+
+    # After possible egress, absence holds the attempt; this path never allocates another pair.
+    def reconcile_stage(self, old, context):
+        self.scope(old.version.target, context)
+        name = old.version.credential_id.hex + "-" + context.operation_id.hex + ".json"
+        with self.records.locked(name) as directory:
+            try:
+                value = self.records.read(directory, name)
+            except FileNotFoundError:
+                return None
+        version = SigningKeyVersion.model_validate_json(json.dumps(value["version"]))
+        SigningKeyReplacement(context=context, old=old, candidate=version)
+        self.material(version)
         return version
 
     # Exact immutable references select files; no CURRENT/LATEST or caller path is accepted.

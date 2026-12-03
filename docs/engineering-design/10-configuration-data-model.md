@@ -99,7 +99,7 @@ user-supplied code. JSONB is for bounded versioned documents, not unconstrained 
 
 The authoring values are now named database columns. JSONB is used only for a **typed list** where
 OCI accepts a list, not as an opaque all-purpose configuration field. Tag default rows in the list
-explicitly specify the key and static string value; namespace is a separate fixed column.
+specify the key and authored string value. The namespace is a separate fixed column.
 
 | UI field | Baseline column | Tenancy override column | Expected value |
 |---|---|---|---|
@@ -108,7 +108,7 @@ explicitly specify the key and static string value; namespace is a separate fixe
 | Monthly budget | `monthly_budget_amount` | `monthly_budget_override_amount` | `COALESCE(override, baseline)` exact amount |
 | Currency / monthly / no alerts | `budget_currency`, `budget_period`; no-alert invariant | None | Fixed qualified context; expected alert list is empty |
 | OTM namespace | `tag_namespace` | None | `OTM` |
-| Defined tag key/static value rows | `tag_defaults` | None | Create definition per key and root default with that value |
+| Defined tag key/value rows | `tag_defaults` | None | Create one definition per key and a root default with the authored value |
 
 For example, one `otm_baseline_version` row stores the following values directly:
 
@@ -123,9 +123,14 @@ For example, one `otm_baseline_version` row stores the following values directly
 | `tag_defaults` | `[{"key":"Environment","value":"Engineering"},{"key":"ManagedBy","value":"OTM"}]` |
 
 Each policy/quota array element is **one complete statement**. Each tag element is one defined-tag
-key plus its static root-default value. There is no separate row per policy statement and no free-form
+key plus its root-default value. There is no separate row per policy statement and no free-form
 configuration blob to interpret. The sample statements are illustrative, not OCI grammar or permission
 qualification. Amounts shown here are decimal database values, not binary floating-point values.
+
+The user's December 2026 decision supersedes static-only OCI defaults. Atlas accepts literal text
+and exactly `${iam.principal.name}`, `${iam.principal.type}` and `${oci.datetime}` in a defined-tag
+default value. OCI resolves those tokens when applying the tag. Atlas retains and compares the
+authored template without evaluation and rejects other or malformed `${...}` expressions. [Oracle tag variable reference](https://docs.oracle.com/en-us/iaas/Content/Tagging/Tasks/usingtagvariables.htm)
 
 A shared tenancy assigned this baseline can have one `otm_tenancy_configuration` row containing:
 
@@ -156,7 +161,7 @@ hashing; the provider adapter receives the reviewed versioned envelope.
 | `budget/main` | Budget `provider_ocid` | Read amount, period, root owner/target and complete alert-rule state |
 | `tags/namespace` | Namespace `provider_ocid` | Read namespace name/state/root |
 | `tags/key/environment` | Tag definition `provider_ocid` | Read definition under bound namespace |
-| `tags/default/environment` | Tag default `provider_ocid` | Read root default, referenced definition and static value |
+| `tags/default/environment` | Tag default `provider_ocid` | Read the root default, referenced definition and authored value, including any approved variable tokens |
 
 Every binding has a tenancy FK, logical key, provider kind and generation; definition/default rows
 retain parent binding FKs. A policy override updates the same policy OCID. A verified missing object
@@ -195,7 +200,8 @@ The organization LOB/designee `configuration_id` retains its separate meaning.
 
 These baseline columns contain one complete authored policy statement array and one complete quota statement array,
 one root monthly budget amount and qualified currency context with no alert rules, and OTM defined
-tag keys/static values/default intent. No tag override, arbitrary handlers or user/group editor.
+tag keys, authored default values and default intent. No tag override, arbitrary handlers or
+user/group editor.
 Definitions/defaults are distinct provider objects even though the authoring document groups them.
 Structural schema/decimal validation is not proof of OCI grammar, permissions or access safety.
 

@@ -1,13 +1,27 @@
 # Documentation
 
+- [Vault retirement readback correction](how-to/real-oci-test-manifest.md#vault-retirement-readback-correction--2-december-2026) — synthetic and live disposable-secret qualification of automatic reads without repeated scheduling.
+
+- [Second-child completion and owner restoration](how-to/real-oci-test-manifest.md#second-child-finalization-and-owner-restoration--2-december-2026) — verified cleanup, preserved history, timing fixes and pending fresh-flow qualification.
+
+- [Bootstrap credential order qualification](how-to/real-oci-test-manifest.md#bootstrap-credential-order-qualification--2-december-2026) — full setup with bootstrap, permanent verification before retirement, and preserved live review state. [Bounded finalization verification](reference/tenancy-onboarding.md#bounded-finalization-verification) separates baseline observation from current access readiness.
+
+- [Bootstrap through full setup](reference/tenancy-onboarding.md#bootstrap-through-full-setup--2-december-2026) — bootstrap writes all initial child setup; permanent access verifies before temporary retirement.
+
+- [Approved quota recovery qualification](how-to/real-oci-test-manifest.md#approved-quota-retry-and-finalization-review--2-december-2026) — original token and audit preservation, finalization review, and the unresolved authentication cause.
+
+- [OCI creation read retry audit](reference/oci-read-retry-audit.md) — shared retry ownership, exact guards, cache invalidation and intentional exceptions.
+
 - [Temporary frontend dependency exception](reference/frontend-security-exception.md) — exact advisory acceptance approved for merging; existing update watch and all other security gates remain in force.
 
 Use this index for the current application. Historical checkpoints explain past decisions; they
 are not competing implementation instructions or proof of real OCI behavior.
 
-**Current local environment — 9 November 2026:** use only [Atlas on localhost:8443](https://localhost:8443).
-The [former8444 instance is retired](how-to/parallel-local-instance.md); no additional local instances
-are requested. Interactive recovery-network repair testing is [deferred until real OCI](reference/recovery-network-repair.md#manual-local-checkpoint-runbook).
+**Current local environments — 30 November 2026:** the saved
+[review simulator on8443](https://localhost:8443) is preserved separately from the explicitly approved
+[OCI laptop development instance on8445](how-to/laptop-oci-development.md).
+The [former8444 instance is retired](how-to/parallel-local-instance.md).
+Interactive recovery-network repair testing is [deferred until real OCI](reference/recovery-network-repair.md#manual-local-checkpoint-runbook).
 Earlier dated preservation receipts remain historical evidence.
 
 - [Refresh all tenancy data: fleet scope, progress and replay limits](reference/fleet-refresh.md) — targeted local qualification PASS; saved publication PASS.
@@ -66,6 +80,20 @@ Earlier dated preservation receipts remain historical evidence.
 | Confirmed missing required-user notices | [Incident/routing model and full field dictionary](reference/required-user-alerts.md), [qualified checkpoint](history/required-user-alerts-checkpoint-2026-11-07.md) |
 | Local build cadence | [Targeted UI checks, full milestone/PR gates and the 15-minute budget](engineering-test-plan.md#current-local-cadence-and-integration-budget--9-november-2026) |
 | Prior checkpoints | [Dated history](history/README.md) |
+
+OCI creation implementation and pending live boundary: [users, Vault and pinned baseline](reference/tenancy-onboarding.md#oci-creation-implementation-boundary--30-november-2026), with an [explicit IAM qualification proposal](how-to/laptop-oci-development.md#creation-workflow-iam-qualification-proposal).
+[Recovery password and ordered setup follow-up](reference/tenancy-onboarding.md#recovery-password-and-orchestration-qualification-follow-up) records the actual Default-domain canary results and held deployment boundary.
+Conditional policy/user writes, worker-only pending registration and billing confirmation: [source qualification](reference/tenancy-onboarding.md#conditional-writes-and-pending-registry-source-follow-up).
+Recovery predicate grammar, permanent-signer audit gate and held worker/transport composition: [qualification boundary](reference/tenancy-onboarding.md#recovery-signon-grammar-qualification).
+
+- [First manual child checkpoint](how-to/laptop-oci-development.md#optional-laptop-creation-composition) — earlier 8445 source through creation and read-only handoff. Its first operation stopped before OCI egress. [Installed preflight follow-up](how-to/real-oci-test-manifest.md#creation-preflight-follow-up)
+- [First-child operator recovery procedure](how-to/laptop-oci-development.md#first-child-operator-recovery-procedure) — approved one-time V1 check and undisclosed V2 replacement. Integration and live execution pending.
+- [Existing-child setup qualification](how-to/laptop-oci-development.md#existing-child-setup-qualification) — receipt-bound eligibility, fresh handoff and conditional cleanup consent on 8445.
+- [Per-operation setup and Vault custody follow-up](how-to/real-oci-test-manifest.md#per-operation-setup-and-vault-custody-follow-up) — observed throttling, installed allowlist removal and bounded readback.
+- [Recovery group ownership qualification](how-to/real-oci-test-manifest.md#recovery-group-ownership-qualification) — verified zero-owner readback and the new journaled setup step.
+- [Repaired child finalization](how-to/real-oci-test-manifest.md#repaired-child-finalization-and-matched-8445-installation) — verified cleanup, atomic activation and the matched local installation after recovery.
+- [Clean laptop creation qualification](how-to/real-oci-test-manifest.md#clean-laptop-creation-qualification--2-december-2026-et) — user-initiated creation in Phoenix reached Active with 43 verified steps and no holds or repairs.
+- [Development IAM and disposable Vault qualification](how-to/laptop-oci-development.md#development-iam-and-vault-qualification--30-november-2026) — policy-only apply, zero-change plan, scheduled test-secret deletion and remaining creation gates.
 
 ## Source of truth
 
@@ -220,7 +248,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 
 - [Create/import public bootstrap key and candidate-password refinement](reference/tenancy-onboarding.md#public-bootstrap-handoff--12-november-2026) — current bundle targeted qualification PASS; saved publication PASS.
 
-- [Secret inventory, naming and version cleanup](reference/secret-lifecycle.md) — approved keep-five policy, protected exceptions and tested metadata executor; OCI/worker/settings/CronJob integration pending.
+- [Secret inventory, naming and version cleanup](reference/secret-lifecycle.md) — bootstrap attempt suffix, stable permanent names, exact legacy bindings and the keep-five policy. Live qualification of the new bootstrap naming remains pending.
 
 - [Hosted Kubernetes workload bundle](how-to/kubernetes-workloads.md) — disabled API/worker/migration manifests, immutable settings, credential references and strict schema checks; hosted runtime/activation pending.
 
@@ -232,7 +260,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 - [OCI Vault retrieval and OKE identity](reference/vault-retrieval.md) — implemented read-only boundary; IAM/projection source is implemented; live deployment/networking/service wiring remain pending.
 
 
-- [Laptop OCI development](how-to/laptop-oci-development.md) — explicit named API-key identity, local database and separate development/staging custody; no real tenancy required for source tests.
+- [Laptop OCI development](how-to/laptop-oci-development.md) — explicit named API-key identity, parent-tenancy drift and the real-creation implementation boundary, local database and separate development/staging custody; no real tenancy required for source tests.
 
 
 - [Hosted workload identity and Vault IAM](how-to/oke-workload-identity.md) — exact workload-read policies and explicit role-only token/CA projections; networking/activation remain pending.
@@ -254,3 +282,26 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
   trust/IAM/state/storage/apply qualification remains Pending.
 
 [Recovery access audit](reference/audit-history.md#recovery-access-audit) covers password requests and their rotation links.
+
+- [Bounded finalization verification](reference/tenancy-onboarding.md#bounded-finalization-verification) — baseline once per run, access refresh, uncached cleanup readbacks and measured qualification.
+
+- [Completed first-child finalization](how-to/real-oci-test-manifest.md#completed-first-child-finalization--1-december-2026) — verified cleanup, one-off approval scope and remaining provider qualification.
+
+
+Current onboarding implementation notes include the normal temporary-user deletion request and
+intent-pinned owner email/capability profile in [tenancy onboarding](reference/tenancy-onboarding.md#owner-identity-and-oracle-welcome-notifications).
+The [historical follow-up](how-to/real-oci-test-manifest.md#general-retirement-and-owner-profile-follow-up--1-december-2026)
+records the owner-profile change before isolated welcome delivery and clean laptop creation were qualified.
+
+The [development welcome-email qualification](how-to/real-oci-test-manifest.md#development-welcome-delivery-and-cleanup--2-december-2026)
+records confirmed pilot delivery, exact test-user deletion and the next operator-driven creation checkpoint.
+
+[Asynchronous creation polling](reference/tenancy-onboarding.md#asynchronous-creation-polling) describes transient observation retries and verified handoff recovery.
+
+The [second creation checkpoint](how-to/real-oci-test-manifest.md#second-creation-observation-and-handoff-recovery--2-december-2026) records the verified child, observation recovery and remaining handoff.
+
+[Setup propagation backoff](reference/tenancy-onboarding.md#propagation-backoff-during-child-setup) documents visibility retries without mutation replay.
+
+The [handoff backoff checkpoint](how-to/real-oci-test-manifest.md#handoff-propagation-backoff-checkpoint--2-december-2026) records the read-only retry qualification before setup starts.
+
+- [Duplicate-name fallback checkpoint](how-to/real-oci-test-manifest.md#duplicate-name-fallback-checkpoint--2-december-2026) — targeted 8445 qualification, laptop signup preflight and pending live qualification of duplicate responses and automatic bootstrap cleanup.

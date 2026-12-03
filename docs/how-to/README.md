@@ -1,5 +1,20 @@
 # How-to and review procedures
 
+- [Vault retirement readback correction](real-oci-test-manifest.md#vault-retirement-readback-correction--2-december-2026) — verified live scheduling propagation and retained acknowledgement qualification.
+- [Second-child completion and owner restoration](real-oci-test-manifest.md#second-child-finalization-and-owner-restoration--2-december-2026) — verified cleanup, preserved history and pending fresh-flow qualification.
+- [Bootstrap credential order qualification](real-oci-test-manifest.md#bootstrap-credential-order-qualification--2-december-2026) — full setup with bootstrap, permanent verification before retirement, and preserved live review state. [Bounded verification](../reference/tenancy-onboarding.md#bounded-finalization-verification) documents the separate baseline and access windows.
+
+- [Approved quota recovery qualification](real-oci-test-manifest.md#approved-quota-retry-and-finalization-review--2-december-2026) — original token and audit preservation, finalization review, and the unresolved authentication cause.
+
+- [First manual child checkpoint](laptop-oci-development.md#optional-laptop-creation-composition) — earlier 8445 installation with a pinned signer and dedicated worker through verified handoff.
+- [First-child operator recovery procedure](laptop-oci-development.md#first-child-operator-recovery-procedure) — one-time Vault Console checks, undisclosed password replacement and retirement prerequisites. Pending integration and live execution.
+- [Existing-child setup qualification](laptop-oci-development.md#existing-child-setup-qualification) — receipt-bound eligibility and fresh handoff on 8445.
+- [Per-operation setup and Vault custody follow-up](real-oci-test-manifest.md#per-operation-setup-and-vault-custody-follow-up) — observed Vault throttling and the installed readback changes.
+- [Recovery group ownership qualification](real-oci-test-manifest.md#recovery-group-ownership-qualification) — verified zero-owner behavior and the new setup recipe.
+- [Repaired child finalization](real-oci-test-manifest.md#repaired-child-finalization-and-matched-8445-installation) — verified cleanup, activation and the matched 8445 installation after recovery.
+- [Clean laptop creation qualification](real-oci-test-manifest.md#clean-laptop-creation-qualification--2-december-2026-et) — 43 verified steps and Active registration in Phoenix.
+- [Development IAM and disposable Vault qualification](laptop-oci-development.md#development-iam-and-vault-qualification--30-november-2026) — observed live scope and held GitHub input synchronization.
+
 Use a deliberate local installation and preserve saved user data. Tests that mutate state use
 isolated synthetic fixtures; private enrollment factors do not belong in reports or chat.
 
@@ -8,7 +23,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Real OCI manual test manifest](real-oci-test-manifest.md) — maintain pending live-only cases for every slice
 - [Pending shared-import adoption qualification](real-oci-test-manifest.md#shared-import-existing-user-adoption) — exact existing users, multiple/shared scopes, full lifecycle and read-only drift
 - [Hosted administrator runbooks](hosted-administration.md) — design-stage application, infrastructure, combined/settings updates and backup/restore procedures; implementation and staging walkthrough required before live use
-- [Terraform state bootstrap](terraform-state-bootstrap.md) — operator setup, [exchange rollover](terraform-state-bootstrap.md#github-exchange-client-rollout), [GitHub identity policy ownership](terraform-state-bootstrap.md#domain-owned-github-identity-policy), [named development workflow subject](terraform-state-bootstrap.md#named-development-workflow-subject), and [hosted reader-policy permissions](terraform-state-bootstrap.md#hosted-reader-policy-writes)
+- [Terraform state bootstrap](terraform-state-bootstrap.md) — operator setup, [exchange rollover](terraform-state-bootstrap.md#github-exchange-client-rollout), [GitHub identity policy ownership](terraform-state-bootstrap.md#domain-owned-github-identity-policy), [named development workflow subject](terraform-state-bootstrap.md#named-development-workflow-subject), [runtime application policy delegation](terraform-state-bootstrap.md#runtime-application-policy-delegation), and [hosted reader-policy permissions](terraform-state-bootstrap.md#hosted-reader-policy-writes)
 - [Network foundation](network-foundation.md) — subnet/routing/NSG source, private shared-input rendering and platform initialization; OKE/managed PostgreSQL and optional [held Caddy ingress](caddy-ingress.md) source; live qualification pending
 - [Enhanced OKE and worker bootstrap](oke-foundation.md) — source-restricted public API, private ARM node/pod bindings, sensitive cloud-init input and pending Falcon ARM64 qualification
 - [OKE traffic matrix](oke-network-traffic.md) — explicit control/CNI/DNS/egress rules, optional Caddy backend/health rules and pending job-specific admission
@@ -63,7 +78,7 @@ includes replacement verification, identity retention/removal and manual resourc
 - [Schema-changing release maintenance](hosted-administration.md#schema-changing-application-release) — approved V1 drain/migrate/start/reopen procedure; unchanged-schema releases roll normally.
 
 
-- [Laptop OCI development](laptop-oci-development.md) — named API-key profiles, Terraform bootstrap, and [bounded browser-client activation](laptop-oci-development.md#development-atlas-browser-client-activation).
+- [Laptop OCI development](laptop-oci-development.md) — named API-key profiles, parent-tenancy drift, the real-creation implementation boundary, Terraform bootstrap, and [bounded browser-client activation](laptop-oci-development.md#development-atlas-browser-client-activation).
 
 
 - [Hosted workload identity and Vault IAM](oke-workload-identity.md) — security-root Vault handoff, cluster-bound policies, projected tokens and remaining live checks.
@@ -78,3 +93,20 @@ includes replacement verification, identity retention/removal and manual resourc
 - [Review and apply an infrastructure plan](infrastructure-plans.md), including [one infrastructure plan per environment](infrastructure-plans.md#one-infrastructure-plan-and-apply-per-environment) — separate environment setup,
   private inputs, held plan/apply workflows, manual staging-test confirmation and single-attempt
   failure/recovery procedure; live OCI qualification remains Pending.
+
+Creation workflow: [proposed application IAM](laptop-oci-development.md#creation-workflow-iam-qualification-proposal) and [pending live qualification](real-oci-test-manifest.md#oci-creation-users-vault-and-baseline).
+
+- [Finalization request reduction](real-oci-test-manifest.md#finalization-request-reduction) — rehearsal counts and live qualification status.
+
+- [Completed first-child finalization](real-oci-test-manifest.md#completed-first-child-finalization--1-december-2026) — actual completion and request measurements, with remaining qualification kept explicit.
+
+[General retirement and owner-profile follow-up](real-oci-test-manifest.md#general-retirement-and-owner-profile-follow-up--1-december-2026) records the current owner-profile and temporary-user cleanup qualification.
+
+[Development welcome delivery and cleanup](real-oci-test-manifest.md#development-welcome-delivery-and-cleanup--2-december-2026)
+records the completed isolated email test and the next-child setup checkpoint.
+
+[Second creation observation and handoff recovery](real-oci-test-manifest.md#second-creation-observation-and-handoff-recovery--2-december-2026) records the asynchronous creation fix and pending setup checkpoint.
+
+[Handoff propagation backoff checkpoint](real-oci-test-manifest.md#handoff-propagation-backoff-checkpoint--2-december-2026) records verification, retry qualification and the pending setup confirmation.
+
+- [Duplicate-name fallback checkpoint](real-oci-test-manifest.md#duplicate-name-fallback-checkpoint--2-december-2026) — targeted 8445 qualification, laptop signup preflight and pending live qualification of duplicate responses and automatic bootstrap cleanup.

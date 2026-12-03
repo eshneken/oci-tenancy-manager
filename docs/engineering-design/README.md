@@ -48,7 +48,7 @@ integration remains separately qualified.
 | [07: create, import and onboarding operations](07-onboarding-journeys.md) |
 | [08: OCI SDK call design and qualification](08-oci-sdk-call-design.md) |
 | [09: facade messages and durable onboarding execution](09-execution-contracts.md) |
-| [10: proposed configuration data model and screen contracts](10-configuration-data-model.md) |
+| [10: proposed configuration data model and screen contracts](10-configuration-data-model.md), including [OCI tag defaults](10-configuration-data-model.md#explicit-configuration-values-and-created-object-identities) |
 | [11: unified proposed production data model and UI field guide](11-production-data-model.md) |
 | [12: required access, observations and bounded repair](12-access-health-and-repair.md) |
 | [13: administrator password access and independent recovery](13-local-support-and-emergency-access.md) |
@@ -60,7 +60,7 @@ integration remains separately qualified.
 | [19: application administrators and local recovery sign-in](19-administrator-provisioning.md) |
 | [Organization mapping settings](20-organization-mapping-settings.md) |
 | [21: environment email routing and release guards](21-environment-email-policy.md) |
-| [22: recovery console CIDR boundary and 30-day API-key rotation](22-credential-security-lifecycles.md) |
+| [22: recovery console CIDR boundary and 30-day API-key rotation](22-credential-security-lifecycles.md), including [new OCI secret names](22-credential-security-lifecycles.md#readable-names-for-new-oci-vault-secrets) |
 | [23: proposed managed signing-key rotation execution and accounting](23-signing-key-rotation.md) |
 | [24: isolated staging/production and build-once promotion](24-environments-and-promotion.md) |
 | [26: Atlas administrator sign-in, federation and Terraform ownership](26-administrator-sso.md) |

@@ -296,6 +296,10 @@ def test_root_and_joined_admission(access_case, joined):
 )
 def test_disclose_order_and_denials(access_case, fault):
     c = access_case
+    # Existing custody scenarios assume a published baseline; retain other scalar lookup behavior.
+    c.connection.scalar.side_effect = lambda query: (
+        True if "otm_baseline_version" in str(query) else None
+    )
     command = RecoveryPasswordRequest(
         client_request_key=uuid4(), preview_hash="a" * 64, acknowledged=True
     )

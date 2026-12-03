@@ -47,6 +47,14 @@ class OciVaultReader:
                 or metadata.lifecycle_state != "ACTIVE"
             ):
                 raise ValueError("VAULT_SCOPE_MISMATCH")
+            return self._read_bundle(secret_ocid, version_number)
+        except Exception:
+            raise VaultUnavailable("VAULT_SECRET_UNAVAILABLE") from None
+
+    # Called only after this reader or the writer verifies exact secret metadata in this attempt.
+    # Bundle identity, immutable version and payload validation remain mandatory on every read.
+    def _read_bundle(self, secret_ocid, version_number):
+        try:
             selection = (
                 {"stage": "CURRENT"}
                 if version_number is None
