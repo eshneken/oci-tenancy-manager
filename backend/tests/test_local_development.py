@@ -268,3 +268,16 @@ def test_setup_and_start_explicit_oci_installation(tmp_path, local_state, monkey
         assert local.main(["start", "--directory", str(root)]) == 0
         assert "otm.local_server:create_local_oci_application" in launch.call_args.args[1]
         assert "8445" in launch.call_args.args[1]
+
+
+# The official OCI API/worker child process imports the SDK with header replay disabled.
+def test_oci_launcher_sets_single_send_transport(tmp_path, local_state, monkeypatch):
+    monkeypatch.setenv("OCI_HEADER_PARSING_ERROR_MAX_RETRIES", "3")
+    state = local_state.model_copy(
+        update={"provider_mode": "oci", "worker_password": local_state.api_password}
+    )
+    assert local.environment(tmp_path, state)["OCI_HEADER_PARSING_ERROR_MAX_RETRIES"] == "0"
+    values = local.environment(tmp_path, state, worker=True)
+    assert values["OCI_HEADER_PARSING_ERROR_MAX_RETRIES"] == "0"
+    assert "OTM_MFA_SECRET_DIRECTORY" not in values
+    assert "otm_local_worker" in values["OTM_DATABASE_URL"]

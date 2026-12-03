@@ -224,6 +224,7 @@ def test_attention_count_has_independent_scoped_predicate(directory_case):
     assert c.row["workspace_id"] in predicate.params.values()
     assert ["waiting", "needs_attention"] in predicate.params.values()
     assert "organization_action" in predicate.params.values()
+    assert "oci_qualification" in predicate.params.values()
     assert ["onboarding_handoff", "onboarding_review"] in predicate.params.values()
     assert "pending_operation_id" in str(predicate) and "EXISTS" in str(predicate)
     assert "missing" not in predicate.params.values()
@@ -310,3 +311,64 @@ def test_kind_filter_is_bound_and_does_not_narrow_attention(directory_case, kind
     c.store.directory(c.row["workspace_id"], OperationQuery())
     unfiltered = c.connection.scalar.call_args_list[0].args[0].compile(dialect=postgresql.dialect())
     assert str(attention) == str(unfiltered) and attention.params == unfiltered.params
+
+
+# Unsupported historical formats cannot break detail reads or contribute trusted outcome claims.
+@pytest.mark.parametrize("version", ["oci-operator-recovery-1", "oci-future-9"])
+def test_unknown_onboarding_event_is_generic_and_redacted(directory_case, version):
+    data = {
+        "contract_version": version,
+        "safe_code": "UNTRUSTED_SUCCESS",
+        "previous_attempt_id": str(uuid4()),
+        "rejection_event_digest": "a" * 64,
+        "private_payload": "synthetic-private",
+    }
+    row = dict(
+        actor_subject="otm-worker:oci-onboarding",
+        actor_snapshot={"kind": "worker", "subject": "oci-onboarding"},
+        kind="onboarding_outcome",
+        contract_version=version,
+        at=NOW,
+        data=data,
+        data_hash=canonical_hash(data),
+    )
+    event = directory_case.store.event(row)
+    assert event.safe_code is None and event.summary == "Historical onboarding record"
+    assert "synthetic-private" not in event.model_dump_json()
+    assert "previous_attempt_id" not in event.model_dump_json()
+    with pytest.raises(ValueError):
+        directory_case.store.event({**row, "data_hash": "bad"})
+    with pytest.raises(ValueError):
+        directory_case.store.event({**row, "actor_subject": "otm-worker:organization"})
+
+
+# The exact qualified legacy operation becomes actionable; other engineering holds retain their
+# neutral projection, and this display binding cannot authorize an onboarding command.
+@pytest.mark.parametrize("qualified", [False, True])
+def test_qualified_finalization_status_and_count_use_same_operation(directory_case, qualified):
+    from test_creation_dispatch import creation_case
+
+    c = directory_case
+    source = creation_case()
+    data = IntentEventData(intent=source.intent, actor=source.actor).model_dump(mode="json")
+    c.row.update(
+        workspace_id=source.intent.workspace_id,
+        initiating_actor_subject=source.actor.key,
+        intent_data=data,
+        intent_hash=canonical_hash(data),
+        state="needs_attention",
+        kind="organization_action",
+        wait_reason="oci_pilot",
+        stage="Verify child recovery before retiring temporary access",
+    )
+    ready = (c.row["id"],) if qualified else ()
+    c.store.finalization_review = Mock(return_value=ready)
+    summary = c.store.summary(c.row, ready)
+    assert summary.stage == (
+        "Review finalization and retire temporary access" if qualified else c.row["stage"]
+    )
+    c.connection.scalar.return_value = 1
+    c.connection.execute.return_value.mappings.return_value.all.return_value = [c.row]
+    result = c.store.directory(c.row["workspace_id"], OperationQuery())
+    assert result.attention_count == (2 if qualified else 1)
+    c.store.finalization_review.assert_called_once()

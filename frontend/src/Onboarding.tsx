@@ -39,7 +39,7 @@ export function Onboarding({
     // Password preparation is a machine wait; human handoff/review and terminal states stop polling.
     refetchInterval: (query) =>
       (["queued", "running"].includes(query.state.data?.state ?? "")
-        || query.state.data?.state === "waiting" && query.state.data.phase === "configuring")
+        || query.state.data?.state === "waiting" && (query.state.data.phase === "configuring" || query.state.data.machine_wait))
         ? 1500
         : false,
   });
@@ -56,7 +56,8 @@ export function Onboarding({
   const [error, setError] = useState("");
   const key = useRef(crypto.randomUUID());
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  const retryCommand = useRef<OnboardingCommand | null>(null);
+  useEffect(() => { setBusy(false); return () => controller.current?.abort(); }, [operationId]);
   useEffect(() => {
     if (
       result.error instanceof ApiError &&
@@ -68,7 +69,7 @@ export function Onboarding({
     if (!data) return;
     setHandoff(
       data.submitted_handoff ?? {
-        tenancy_ocid: data.origin === "import" ? data.suggested_handoff.tenancy_ocid : "",
+        tenancy_ocid: data.origin === "import" ? data.suggested_handoff?.tenancy_ocid ?? "" : data.created_tenancy_ocid ?? "",
         bootstrap_user_ocid: "",
         activation_user_ocid: null,
       },
@@ -76,7 +77,18 @@ export function Onboarding({
     setConfirmed(false);
     setImportMembers({});setImportConfirmed(false);
     key.current = crypto.randomUUID();
-  }, [operationId, data?.revision]);
+    retryCommand.current = null;
+  }, [operationId, Boolean(data), data?.created_tenancy_ocid,
+      data?.suggested_handoff?.tenancy_ocid, data?.submitted_handoff?.tenancy_ocid,
+      data?.submitted_handoff?.bootstrap_user_ocid, data?.submitted_handoff?.activation_user_ocid]);
+
+  // A changed review target requires fresh consent; ordinary polling preserves unsent handoff IDs.
+  useEffect(() => {
+    setConfirmed(false); setImportConfirmed(false); setImportMembers({});
+  }, [operationId, data?.phase, data?.baseline?.id, data?.discovery?.tenancy_ocid,
+      data?.discovery?.bootstrap_user_ocid, data?.discovery?.activation_user_ocid,
+      data?.import_review?.inventory_hash, data?.provider_mode,
+      data?.available_actions.includes("start_setup"), data?.available_actions.includes("finalize_setup")]);
 
   // Phase transitions refresh the related record once; polling the same phase does not fan out reads.
   useEffect(() => {
@@ -91,40 +103,46 @@ export function Onboarding({
   // A changed form starts a new command; an unchanged transport retry reuses its request key.
   function edited() {
     key.current = crypto.randomUUID();
+    retryCommand.current = null;
     setError("");
   }
 
   // Server revision and available actions guard double clicks and stale handoff/cleanup previews.
   async function submit(action: OnboardingCommand["action"]) {
     if (!data) return;
-    if(action === "start_setup" && (!confirmed || data.import_review && !adoptionChoice(data.import_review,importMembers,importConfirmed))) return;
+    if(["start_setup","finalize_setup"].includes(action) && (!confirmed || data.import_review && !adoptionChoice(data.import_review,importMembers,importConfirmed))) return;
     setBusy(true);
     setError("");
     controller.current = new AbortController();
     const signal = controller.current.signal;
     try {
-      await api.onboardingAction(
-        operationId,
-        {
+      if (retryCommand.current && retryCommand.current.action !== action) {
+        key.current = crypto.randomUUID(); retryCommand.current = null;
+      }
+      const command: OnboardingCommand = retryCommand.current ?? {
           client_request_key: key.current,
           revision: data.revision,
           action,
           ...(action === "verify_handoff"
             ? { handoff: data.origin === "import"
-                ? { ...handoff, tenancy_ocid: data.suggested_handoff.tenancy_ocid, activation_user_ocid: null }
+                ? { ...handoff, tenancy_ocid: data.suggested_handoff?.tenancy_ocid ?? "", activation_user_ocid: null }
                 : handoff }
-            : action === "start_setup" ? { confirm_cleanup: confirmed,
+            : ["start_setup","finalize_setup"].includes(action) ? {confirm_cleanup: confirmed,
                 ...(data.import_review?{import_adoption:adoptionChoice(data.import_review,importMembers,importConfirmed)!}:{})
               } : {}),
-        },
-        signal,
-      );
+        };
+      retryCommand.current = command;
+      await api.onboardingAction(operationId, command, signal);
       if (signal.aborted) return;
+      retryCommand.current = null; key.current = crypto.randomUUID();
       await result.refetch();
       await refreshOrganization(client);
     } catch (failure) {
       if (signal.aborted) return;
-      if (failure instanceof ApiError && [401, 403].includes(failure.status))
+      if (failure instanceof ApiError && failure.status === 409) {
+        retryCommand.current = null; key.current = crypto.randomUUID();
+        setError(data.import_review ? "Setup changed. If existing access changed, choose Refresh existing users, then review the mappings and both confirmations again." : "Setup changed. Refresh setup, review the current details, then retry. Your entered user OCIDs are preserved.");
+      } else if (failure instanceof ApiError && [401, 403].includes(failure.status))
         expired();
       else
         setError(
@@ -144,14 +162,27 @@ export function Onboarding({
         <p role="alert">Unable to load tenancy setup.</p>
         <button
           className="button secondary"
-          onClick={() => void result.refetch()}
+          onClick={() => { edited(); void result.refetch(); }}
         >
           Refresh setup
         </button>
       </section>
     );
+  const simulated = data.provider_mode !== "oci";
+  const targetTenancy = data.origin === "import" ? data.suggested_handoff?.tenancy_ocid ?? ""
+    : !simulated ? data.created_tenancy_ocid ?? "" : handoff.tenancy_ocid;
+  const fixedTenancy = data.origin === "import" || !simulated;
   const verifying = data.available_actions.includes("verify_handoff");
-  const reviewing = data.available_actions.includes("start_setup");
+  const finalizing = data.available_actions.includes("finalize_setup");
+  const reviewing = data.available_actions.includes("start_setup") || finalizing;
+  const preflightHeld = !simulated && data.issue_code === "OCI_CREATION_PREFLIGHT_BLOCKED";
+  const finalizationPending = !simulated && data.issue_code === "OCI_RECOVERY_PILOT_REQUIRED"
+    && data.available_actions.length === 0;
+  const finalizationReview = !simulated && data.issue_code === "OCI_FINALIZATION_REVIEW_REQUIRED";
+  const requestedFacts = <dl className="operation-facts">
+    <div><dt>Requested tenancy name</dt><dd>{data.requested_name ?? "Not recorded"}</dd></div>
+    <div><dt>Requested home region</dt><dd>{data.requested_home_region ?? "Not recorded"}</dd></div>
+  </dl>;
   return (
     <section
       className="operation-panel onboarding-panel"
@@ -163,7 +194,7 @@ export function Onboarding({
             {data.origin === "create" ? "NEW TENANCY" : "IMPORT TENANCY"}
           </span>
           <h2 id="onboarding-title" aria-live="polite" aria-atomic="true">
-            {phaseLabels[data.phase]}
+            {preflightHeld ? "Creation needs attention" : finalizing ? "Ready to finalize setup" : finalizationPending || finalizationReview ? "Awaiting finalization" : data.issue_code === "OCI_SETUP_QUALIFICATION_REQUIRED" ? "Setup paused" : !simulated && data.phase === "complete" ? "Setup verified" : phaseLabels[data.phase]}
           </h2>
           <p>
             Owner: {data.owner_name} · Initiated by:{" "}
@@ -173,16 +204,17 @@ export function Onboarding({
         <button
           className="button secondary"
           disabled={busy || result.isFetching}
-          onClick={() => void result.refetch()}
+          onClick={() => { edited(); void result.refetch(); }}
         >
           Refresh setup
         </button>
       </div>
-      <p className="notice">{data.baseline ? <>Selected baseline: <a href={baselineHref(data.baseline.id,location.pathname+(location.pathname.startsWith("/operations/")?location.search:""))} onClick={event=>followLink(event,baselineHref(data.baseline!.id,location.pathname+(location.pathname.startsWith("/operations/")?location.search:"")),navigate)}>Version {data.baseline.version_number}</a> · simulated. Retained through activation and retries.</> : "This older operation has no selected baseline. No version has been attached retroactively."}</p>
-      <p className="notice">
-        <strong>Local simulation.</strong> Bootstrap keys are prepared locally. OCI activation,
-        accounts and configuration changes are simulated. Use simulated handoff for this local review.
-      </p>
+      <p className="notice">{data.baseline ? <>Selected baseline: <a href={baselineHref(data.baseline.id,location.pathname+(location.pathname.startsWith("/operations/")?location.search:""))} onClick={event=>followLink(event,baselineHref(data.baseline!.id,location.pathname+(location.pathname.startsWith("/operations/")?location.search:"")),navigate)}>Version {data.baseline.version_number}</a> · {simulated ? "simulated" : "OCI baseline"}. Retained through activation and retries.</> : "This older operation has no selected baseline. No version has been attached retroactively."}</p>
+      {simulated && <p className="notice"><strong>Local simulation.</strong> Bootstrap keys are prepared locally. OCI activation,
+        accounts and configuration changes are simulated. Use simulated handoff for this local review.</p>}
+      {data.machine_wait && <p role="status">Waiting for OCI creation and Atlas registration. This page refreshes automatically. Do not submit another creation request.</p>}
+      {!preflightHeld && data.available_actions.includes("retry_oci") && <button className="button secondary" disabled={busy}
+        onClick={() => void submit("retry_oci")}>{busy ? "Submitting…" : "Retry current step"}</button>}
       <details className="operator-instructions onboarding-contacts">
         <summary>Delivery and administrator contacts</summary>
         <div className="operator-instructions-body">
@@ -190,22 +222,28 @@ export function Onboarding({
             <div><dt>{data.origin === "create" ? "Activation delivery" : "Bootstrap contact"}</dt><dd>{data.email_contacts?.activation.effective_email ?? data.administrator_email ?? "Not configured"}</dd></div>
             <div><dt>Original administrator contact</dt><dd>{data.administrator_email ?? "Not configured"}</dd></div>
           </dl>
+          {!simulated && <dl className="operation-facts"><div><dt>OCI account contact</dt><dd>{data.oracle_account_contact ?? "Not configured"}</dd></div></dl>}
           <EmailContactSummary contacts={data.email_contacts} activation={data.origin==="create"}/>
         </div>
       </details>
-      {data.can_act === false && (
+      {data.can_act === false && data.issue_code !== "OCI_SETUP_QUALIFICATION_REQUIRED" && !finalizationPending && (
         <p className="notice">
           The responsible administrator must complete the next setup action.
         </p>
       )}
-      {data.issue_code && (
-        <p className="alert" role="alert">
-          A required check did not pass. Temporary-account cleanup is not
-          verified. Review the failed check below; previous verified steps are
-          preserved.
+      {data.issue_code && data.issue_code !== "OCI_SETUP_QUALIFICATION_REQUIRED" && (
+        <p className={data.issue_code === "OCI_SETUP_QUALIFICATION_REQUIRED" || finalizationPending || finalizationReview || finalizing ? "notice" : "alert"} role={data.issue_code === "OCI_SETUP_QUALIFICATION_REQUIRED" || finalizationPending || finalizationReview || finalizing ? "status" : "alert"}>
+          {finalizing ? <>Review the exact temporary accounts below and finalize setup.</> : finalizationReview ? <>The responsible administrator must review finalization before temporary access can be retired.</> : data.issue_code === "OCI_CREATION_PREFLIGHT_BLOCKED" ? <>Creation stopped before preparing a Vault credential or sending a tenancy request. Retry creation resumes this same request using its saved name, home region and baseline, and can create real OCI resources.</> : data.issue_code === "OCI_RECOVERY_PILOT_REQUIRED" ? <>Setup is paused before finalization. No action is available on this page yet. Temporary access is preserved. This tenancy remains pending.</> : data.issue_code === "OCI_HANDOFF_BLOCKED" ? <>Bootstrap access could not be verified. In this child’s Default domain, check the user OCIDs, the app-provided public key, Administrators membership and the Identity Domain Administrator role. Correct the setup, then verify this same handoff again. No new tenancy will be created.</> : simulated ? <>A required check did not pass. Temporary-account cleanup is not verified. Review the failed check below; previous verified steps are preserved.</>
+            : <>A required check needs attention. Previous verified steps are preserved. Retrying the current step does not submit another child creation request.</>}
         </p>
       )}
-      {verifying && (
+      {preflightHeld && <>
+        <p>Configured parent <code className="technical-id">{data.expected_parent_tenancy_ocid}</code></p>
+        {requestedFacts}
+        {data.available_actions.includes("retry_creation") && <button className="button primary" disabled={busy}
+          onClick={() => void submit("retry_creation")}>{busy ? "Submitting…" : "Retry creation"}</button>}
+      </>}
+      {data.issue_code !== "OCI_CREATION_PREFLIGHT_BLOCKED" && (verifying || !simulated && !data.discovery && ["preparing", "handoff", "blocked"].includes(data.phase)) && (
         <>
           <p>
             Configured parent{" "}
@@ -213,18 +251,7 @@ export function Onboarding({
               {data.expected_parent_tenancy_ocid}
             </code>
           </p>
-          {data.origin === "create" && (
-            <dl className="operation-facts">
-              <div>
-                <dt>Requested tenancy name</dt>
-                <dd>{data.requested_name ?? "Not recorded"}</dd>
-              </div>
-              <div>
-                <dt>Requested home region</dt>
-                <dd>{data.requested_home_region ?? "Not recorded"}</dd>
-              </div>
-            </dl>
-          )}
+          {data.origin === "create" && requestedFacts}
           <BootstrapHandoff username={data.bootstrap_username} publicKey={data.public_key ?? null}
             canGenerate={data.can_act !== false && data.available_actions.includes("prepare_bootstrap_key")}
             busy={busy} generate={() => void submit("prepare_bootstrap_key")}/>
@@ -232,9 +259,8 @@ export function Onboarding({
             <summary>OCI administrator checklist</summary>
             <div className="operator-instructions-body">
               <p className="muted">
-                For this local simulation, select “Use simulated handoff” below.
-                The checklist describes the OCI
-                handoff for the live integration.
+                {simulated ? <>For this local simulation, select “Use simulated handoff” below. The checklist describes the OCI handoff for the live integration.</>
+                  : <>Once OCI has activated the child, complete these steps in the exact child tenancy shown here. Keep the temporary accounts until replacement access is verified and cleanup is confirmed.</>}
               </p>
               <ol className="onboarding-instructions">
                 <li>
@@ -269,7 +295,7 @@ export function Onboarding({
                   )}
                 </li>
                 <li>
-                  <strong>{data.origin === "import" ? "Confirm the selected child tenancy." : "Copy the child tenancy OCID."}</strong> In the child's
+                  <strong>{!simulated ? "Compare the exact child tenancy OCID." : data.origin === "import" ? "Confirm the selected child tenancy." : "Copy the child tenancy OCID."}</strong> In the child's
                   profile menu, select Tenancy, then copy the OCID under Tenancy
                   Information. A work-request ID is not a tenancy OCID.{" "}
                   <a href="https://docs.oracle.com/en-us/iaas/Content/GSG/Tasks/contactingsupport_topic-Locating_Oracle_Cloud_Infrastructure_IDs.htm" target="_blank" rel="noopener noreferrer">Find the tenancy OCID</a>.
@@ -303,7 +329,7 @@ export function Onboarding({
                 </li>
                 <li>
                   <strong>Return here and verify.</strong> Paste the matching OCIDs
-                  below and select Verify handoff. For import, the tenancy OCID is
+                  below and select Verify handoff. {!simulated && <>The child tenancy is fixed by this request; paste only the two user OCIDs. </>}For import, the tenancy OCID is
                   carried over from your original selection and cannot be edited here.
                   Keep the temporary accounts until
                   setup verifies replacement access and presents the cleanup review.
@@ -312,16 +338,18 @@ export function Onboarding({
               </ol>
             </div>
           </details>
-          <button
+          {!simulated && !verifying && targetTenancy && <p>Verified child <code className="technical-id">{targetTenancy}</code></p>}
+          {verifying && <>
+          {simulated && data.suggested_handoff && <button
             className="button secondary"
             disabled={busy}
             onClick={() => {
-              setHandoff(data.suggested_handoff);
+              if (data.suggested_handoff) setHandoff(data.suggested_handoff);
               edited();
             }}
           >
             Use simulated handoff
-          </button>
+          </button>}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -331,11 +359,18 @@ export function Onboarding({
             <div className="workflow-fields">
               <label className="full-field">
                 Tenancy OCID
-                <input
+                {!simulated ? <textarea
+                  className="verified-tenancy-ocid"
+                  aria-label="Tenancy OCID"
+                  value={targetTenancy}
+                  readOnly
+                  rows={2}
+                  aria-describedby="fixed-target-help"
+                /> : <input
                   required
-                  value={data.origin === "import" ? data.suggested_handoff.tenancy_ocid : handoff.tenancy_ocid}
-                  readOnly={data.origin === "import"}
-                  aria-describedby={data.origin === "import" ? "import-target-help" : undefined}
+                  value={targetTenancy}
+                  readOnly={fixedTenancy}
+                  aria-describedby={fixedTenancy ? "fixed-target-help" : undefined}
                   maxLength={256}
                   disabled={busy}
                   onChange={(event) => {
@@ -345,13 +380,12 @@ export function Onboarding({
                     });
                     edited();
                   }}
-                />
+                />}
               </label>
-              {data.origin === "import" && (
-                <p id="import-target-help" className="muted full-field">
-                  Selected when this import started. Only the bootstrap user OCID is needed below.
-                </p>
-              )}
+              {fixedTenancy && <p id="fixed-target-help" className="muted full-field">
+                {data.origin === "import" ? "Selected when this import started. Only the bootstrap user OCID is needed below."
+                  : "Verified from this creation request. Enter only the matching child-local user OCIDs below."}
+              </p>}
               <label className="full-field">
                 Bootstrap user OCID
                 <input
@@ -391,47 +425,37 @@ export function Onboarding({
               {busy ? "Submitting…" : "Verify handoff"}
             </button>
           </form>
+          </>}
         </>
       )}
       {reviewing && data.discovery && (
         <>
-          <dl className="operation-facts">
+          <dl className="operation-facts onboarding-review-facts">
             <div>
-              <dt>Discovered tenancy</dt>
-              <dd>
-                {data.discovery.name}
-                <span className="technical-id">
-                  {data.discovery.tenancy_ocid}
-                </span>
-              </dd>
+              <dt>Tenancy name</dt>
+              <dd>{data.discovery.name}</dd>
+            </div>
+            <div>
+              <dt>Tenancy OCID</dt>
+              <dd className="technical-id">{data.discovery.tenancy_ocid}</dd>
             </div>
             <div>
               <dt>Home region</dt>
               <dd>{data.discovery.home_region}</dd>
             </div>
-            <div>
-              <dt>Parent tenancy</dt>
-              <dd className="technical-id">
-                {data.discovery.parent_tenancy_ocid}
-              </dd>
-            </div>
-            <div>
-              <dt>Identity domain</dt>
-              <dd className="technical-id">{data.discovery.domain_ocid}</dd>
-            </div>
           </dl>
           <h3>Temporary access to retire</h3>
           <p>
             After permanent automation and owner/recovery access are verified,
-            setup will remove:
+            setup will remove these accounts as the final step:
           </p>
           <ul className="onboarding-targets">
             <li>
-              Bootstrap user <code>{data.discovery.bootstrap_user_ocid}</code>
+              <strong>Bootstrap user</strong>{" "}<code>{data.discovery.bootstrap_user_ocid}</code>
             </li>
             {data.origin === "create" && (
               <li>
-                Activation administrator{" "}
+                <strong>Activation administrator</strong>{" "}
                 <code>{data.discovery.activation_user_ocid}</code>
               </li>
             )}
@@ -456,13 +480,13 @@ export function Onboarding({
             </span>
           </label>
           <button
-            className="button primary"
+            className={finalizing ? "button danger" : "button primary"}
             disabled={!confirmed || busy || Boolean(data.import_review&&!adoptionChoice(data.import_review,importMembers,importConfirmed))}
-            onClick={() => void submit("start_setup")}
+            onClick={() => void submit(finalizing ? "finalize_setup" : "start_setup")}
           >
             {busy
               ? "Submitting…"
-              : data.phase === "blocked"
+              : finalizing ? "Finalize setup" : data.phase === "blocked"
                 ? "Retry setup"
                 : "Start setup"}
           </button>
@@ -476,8 +500,7 @@ export function Onboarding({
       )}
       {data.phase === "complete" && (
         <p role="status">
-          All local setup and temporary-account cleanup checks passed. Owner
-          first sign-in remains unconfirmed.{" "}
+          {simulated ? "All local setup and temporary-account cleanup checks passed." : "All recorded OCI setup and temporary-account cleanup checks passed."} Owner first sign-in remains unconfirmed.{" "}
           {showTenancyLink && (
             <a
               href={"/tenancies/" + data.tenancy_id}
@@ -491,14 +514,14 @@ export function Onboarding({
         </p>
       )}
       {data.phase === "cancelled" && (
-        <p>This local setup was cancelled. No OCI resources were changed.</p>
+        <p>{simulated ? "This local setup was cancelled. No OCI resources were changed." : "This setup was cancelled. Review the OCI resources and operation history before taking further action."}</p>
       )}
       {error && (
         <p className="alert" role="alert">
           {error}
         </p>
       )}
-      <h3>Setup checks · simulated</h3>
+      <h3>Setup checks{simulated ? " · simulated" : " · OCI"}</h3>
       <ol className="onboarding-checks">
         {data.checks.map((check) => (
           <li key={check.key}>

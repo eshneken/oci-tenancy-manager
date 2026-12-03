@@ -35,6 +35,20 @@
     "0030-tenancy-ocid-search.sql": "dada0b2e52c6af1ab1b99cad5a65c53b0bc8b4853755ed3c9f1dc4b5581013b4",
     "0031-corporate-sign-in.sql": "49cc71b64df9e210a7b56c13dee22fa1d3b8878c6501904f4abdc183c736ffc2",
     "0032-administrator-cleanup.sql": "e9285db0e9af6ec71a026021b14325a01b6ff3d3788d1396a6309fa7c54970be",
-    "0033-corporate-grant-audit.sql": "513384473e4de8424a443bb8d232ba9cc5167527185c4c0b20fd0a979bdb7620"
+    "0033-corporate-grant-audit.sql": "513384473e4de8424a443bb8d232ba9cc5167527185c4c0b20fd0a979bdb7620",
+    "0034-oci-baseline-publication.sql": "cf6494758599dc537f54a4e06d52cf6448d71bd64d0151ffac5d687989c2e3bd",
+    "0035-oci-creation-step.sql": "cc9a402031b58744d58ab9025a53135c9630ec61d411b9b61901f0995ef5730d",
+    "0036-oci-bootstrap-custody.sql": "6f91813e24a937a5f3a22b72683878e8a94c01b8ed6aa7829cdae46455737143",
+    "0037-oci-child-setup.sql": "e51e19656f7ec7e0d14f3f33ca581535c8112eb355a13e506aa1b57bb1149ae1",
+    "0038-oci-child-observation.sql": "cc4e5507bce5dd0be3ff3dbdc4461c07aa94967426d8c38d7aa2eaec241719cf",
+    "0039-oci-recovery-console.sql": "de6b4ca70d0608492d55002f708633bcc45e0ad0895ce7630067c8e6f75bd2d3",
+    "0040-oci-pending-registry.sql": "084882af2320e12f4cf5daba83aeb530de0b9c27ee3b647d0f898391d13191f2",
+    "0041-oci-worker-evidence.sql": "91effa997dd4f039b69b8a6ce12c3be4c9ee6143bdbbf372e631e63b66535244",
+    "0042-oci-recovery-password-install.sql": "cfefe18cee26b14f62230090acbdff44607ae97ed4e8ca4df30cc5011b8f6589",
+    "0043-oci-temporary-retirement.sql": "1b4f135bfea24527c497b1fb17fd11705906296a5384acf1e4745888cdfbc992",
+    "0044-oci-managed-connection.sql": "27d25fed9fd8e6ab10d5ffc816f36753dbfeeaf31d99b1fb757c430adb23487b",
+    "0045-oci-credential-worker-evidence.sql": "ff5477ddc1081202d566f3b2f129e4d80aaf6e6b6e0e319f1139593fd94b6365",
+    "0046-oci-management-guards.sql": "91fd6abdd280535097954202130950b83973231dd41cbc70e38f45f2f716c67d",
+    "0047-oci-console-group-ownership.sql": "b07e0087da72aeffeea9b954c47f33e69c3ea9f854de5740451ce827f8dfd80f"
   }
 }

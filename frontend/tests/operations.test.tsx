@@ -100,6 +100,26 @@ function readPage(query: OperationQuery) {
 }
 
 describe("Recorded operations list", () => {
+  // Pending finalization is neutral in both surfaces; another real OCI blocker remains an error.
+  it("distinguishes a nonactionable OCI finalization hold from a failed check", async () => {
+    const held:OperationSummary={...row,kind:"organization_action",provider_mode:"oci",
+      state:"needs_attention",guided_onboarding:true,
+      stage:"Verify child recovery before retiring temporary access"};
+    const blocked:OperationSummary={...held,id:"22222222-2222-4222-8222-222222222222",
+      stage:"oci:access:owner:role"};
+    vi.spyOn(api,"operations").mockResolvedValue({...directory,items:[held,blocked],total:2,pages:1});
+    const view=mount(<Operations operationId={null} navigate={vi.fn()} expired={vi.fn()}/>);
+    expect(await screen.findByText("Awaiting finalization")).toHaveClass("waiting");
+    expect(screen.getByText("Finalization pending")).toBeVisible();
+    expect(screen.getByText("Needs attention",{selector:"span"})).toHaveClass("needs_attention");
+    expect(screen.queryByText(held.stage)).not.toBeInTheDocument();
+    view.unmount();
+    vi.spyOn(api,"operation").mockResolvedValue({...detail,operation:held});
+    vi.spyOn(api,"onboarding").mockRejectedValue(new ApiError(503));
+    mount(<Operations operationId={id} navigate={vi.fn()} expired={vi.fn()}/>);
+    expect(await screen.findByText("Awaiting finalization")).toHaveClass("waiting");
+    expect(screen.getByText("Stage: Finalization pending")).toBeVisible();
+  });
   // Search, state, ordering and numbered paging remain server-owned and independent.
   it("reads and changes filters, sorts, row counts and pages without dispatching work", async () => {
     const read = vi.spyOn(api, "operations").mockImplementation(readPage);
@@ -364,6 +384,11 @@ describe("Recorded operation detail", () => {
           ? "This operation is not available"
           : "Unable to load this operation",
       );
+      if (status === 404) expect(screen.getByRole("heading",{name:"Operation not found"})).toBeVisible();
+      if (status !== 404) {
+        expect(screen.getByRole("heading", {name:"Operation"})).toBeVisible();
+        expect(screen.queryByRole("heading", {name:"Import inspection"})).toBeNull();
+      }
       if (status === 401 || status === 403)
         await waitFor(() => expect(expired).toHaveBeenCalled());
       else expect(expired).not.toHaveBeenCalled();
@@ -662,4 +687,58 @@ it("explains that signing-key attention requires reviewing the original rotation
   mount(<Operations operationId={null} expired={vi.fn()} navigate={vi.fn()}/>);
   expect(await screen.findByText(/Key rotation is unresolved/)).toBeVisible();
   expect(screen.queryByText(/No action is required/)).not.toBeInTheDocument();
+});
+
+// Real OCI outcomes must never inherit simulation's no-cloud-change assurance.
+it("identifies OCI operation details without a simulated provider notice", async()=>{
+ vi.spyOn(api,"operation").mockResolvedValue({...detail,operation:{...row,provider_mode:"oci",kind:"organization_action",stage:"Prepare OCI bootstrap credential",guided_onboarding:true}});
+ mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
+ await screen.findByText("Stage: Prepare OCI bootstrap credential");
+ expect(screen.queryByText("OCI provider.")).toBeNull();
+ expect(screen.queryByText("Simulated provider.")).toBeNull();
+ await userEvent.click(screen.getByText("Operation details and history",{exact:true}));
+ expect(screen.getByText("OCI",{exact:true})).toBeVisible();
+});
+
+// OCI history must keep real effects distinct from simulated success and failure descriptions.
+it.each([["succeeded","OCI_SETUP_UNCERTAIN"],["needs_attention","OCI_SETUP_UNCERTAIN"],["needs_attention","OCI_SETUP_NOT_REQUIRED"]] as const)("describes OCI %s/%s timelines without simulation claims",async (state,safe_code)=>{
+ vi.spyOn(api,"operation").mockResolvedValue({...detail,operation:{...row,provider_mode:"oci",kind:"organization_action",state,stage:"oci:baseline:"+"a".repeat(64)},steps:[{step_key:"oci:verify_recovery",state:"needs_attention",attempt_number:1,verified_at:null,safe_code}]});
+ mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
+ await screen.findByText("Stage: Apply pinned configuration baseline");
+ if(state==="succeeded")expect(screen.getByText(/OCI workflow completed/)).toBeVisible();
+ expect(screen.queryByText(/Local lifecycle simulation completed/)).toBeNull();
+ const history=screen.queryByText("Operation details and history",{exact:true});
+ if(history)await userEvent.click(history);
+ expect(screen.getByRole("heading",{name:"Authenticate recovery password"})).toBeVisible();
+ expect(screen.queryByText("Simulation issue",{exact:true})).toBeNull();
+ expect(within(screen.getByRole("region",{name:"Steps and verification"})).getByText(safe_code==="OCI_SETUP_NOT_REQUIRED"?"Not required":"Needs attention",{exact:true})).toBeVisible();
+ if(safe_code==="OCI_SETUP_NOT_REQUIRED")expect(within(screen.getByRole("region",{name:"Steps and verification"})).queryByText(/^Verified:/)).toBeNull();
+ expect(screen.getByText("Stage: Apply pinned configuration baseline")).toBeVisible();
+});
+
+// A confirmed rejection reopens the same form with fresh admission and preserves the failed operation.
+it("reopens a confirmed duplicate from its operation page",async()=>{
+ const correction={person_id:id,name:"takenchild",home_region:"us-phoenix-1",tenancy_kind:"shared" as const};
+ vi.spyOn(api,"operation").mockResolvedValue({...detail,operation:{...row,kind:"organization_action",provider_mode:"oci",guided_onboarding:true,state:"failed"},creation_correction:correction,steps:[{step_key:"oci:create_child",safe_code:"OCI_CREATE_NAME_TAKEN",state:"needs_attention",attempt_number:1,verified_at:null}]});
+ vi.spyOn(api,"personWorkflow").mockResolvedValue({person:{id,name:"Synthetic employee",email:"employee@example.test"},context:{applied_version_id:id,proposed_version_id:id,configuration_id:id,registry_revision:1},provider_mode:"oci",current_baseline:{id,version_number:1,edit_revision:1,created_by:"test",created_at:row.accepted_at,published_by:"test",published_by_name:"Synthetic administrator",published_at:row.accepted_at,publication_mode:"oci",content_hash:"a".repeat(64),content:{policy_statements:["Allow example"],quota_statements:["set example quota"],monthly_budget_amount:"250",budget_currency:"USD"}},creation_regions:[{identifier:"us-phoenix-1",name:"Phoenix"}],review:null,source_present:true,is_manager:false,directory_status:"included",pending_operation_id:null,actions:["create_tenancy"],associations:[],shared_tenancies:[],transfer_recipients:[],merge_partners:[]});
+ const submit=vi.spyOn(api,"organizationAction");
+ mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
+ const trigger=await screen.findByRole("button",{name:"Change tenancy name"});
+ await userEvent.click(trigger);
+ const name=await screen.findByLabelText("Requested tenancy name");
+ expect(name).toHaveValue("takenchild");await waitFor(()=>expect(name).toHaveFocus());
+ expect(screen.getByLabelText("Home region")).toHaveValue("us-phoenix-1");
+ expect(screen.getByLabelText("Tenancy type")).toHaveValue("shared");
+ expect(screen.getByRole("button",{name:"Create tenancy"})).toBeDisabled();
+ await userEvent.click(screen.getByRole("button",{name:"Close"}));
+ expect(screen.getByRole("dialog")).toHaveAttribute("open");
+ await userEvent.clear(name);await userEvent.type(name,"differentchild");
+ expect(screen.getByRole("button",{name:"Create tenancy"})).toBeEnabled();
+ submit.mockResolvedValue({operation_id:null,state:"succeeded",provider_mode:"application",accepted_at:row.accepted_at});
+ await userEvent.click(screen.getByRole("button",{name:"Create tenancy"}));
+ await screen.findByText("Decision saved");
+ expect(submit).toHaveBeenCalledTimes(1);
+ expect(submit.mock.calls[0][0]).toMatchObject({name:"differentchild",home_region:"us-phoenix-1",tenancy_kind:"shared"});
+ await userEvent.click(screen.getByRole("button",{name:"Done"}));
+ expect(trigger).toHaveFocus();
 });

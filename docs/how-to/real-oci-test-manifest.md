@@ -91,7 +91,7 @@ linked local runbooks are preparation and comparison material, not live qualific
 
 | Area | Live administrator steps and expected outcome | Preparation | Status |
 | --- | --- | --- | --- |
-| Create and activate child | Start creation under the approved parent; exercise an unavailable tenancy name and correct it without losing the operation. Complete actual activation/bootstrap handoff. Verify returned child OCID, name, home region and parent before setup; verify baseline and replacement access before exact temporary-account retirement. | [Onboarding](../reference/tenancy-onboarding.md) | Pending |
+| Create and activate child | Under the approved parent, verify actual child OCID, name, home region and parent through handoff. Verify baseline and replacement access before exact temporary-account retirement. A confirmed no-child duplicate preserves the failed operation and allows a different name on the same form. Reconcile ambiguous outcomes first. | [Onboarding](../reference/tenancy-onboarding.md) | [Clean laptop run passed](#clean-laptop-creation-qualification--2-december-2026-et). Live create-time duplicate handling, automatic cleanup after rejection and hosted qualification remain Pending. |
 | Import child | Manually transfer a disposable child into the approved parent, then submit its exact OCID/bootstrap handoff. Reject a different parent or mismatched account; verify replacement setup and preserve unrelated administrators/resources. | [Tenancy refinements](tenancy-refinements-runbook.md) | Pending |
 | Shared access and ownership | Add a member with a new compartment, then another with an existing compartment. Verify exact users/groups/compartment assignments. Remove one user and verify identity/group cleanup while resources remain for owner cleanup. Transfer ownership and check associations/accountability without deleting another member. Verify removal/transfer never offboards the employee or settles an independent absence review, including their last association; require fresh destructive consent for each new reviewed plan. | [Tenancy refinements](tenancy-refinements-runbook.md) | Pending |
 | Initiate tenancy termination | On an approved disposable registered child, confirm the impact and initiate termination; verify OCI accepted it before releasing associations. Reject parent/unregistered targets. Exercise denied and ambiguous responses without falsely reporting success or blindly repeating an uncertain write. Every affected employee must retain their directory status and absence work, even when absent or losing their last association. Fresh full/partial employee returns must not recreate terminated infrastructure, identities or access. Final termination after the OCI hold is outside OTM scope. | [Deletion reference](../reference/tenancy-deletion.md) | Pending |
@@ -650,6 +650,17 @@ Pending: deploy explicit service-account token/CA mounts and workload IAM scoped
 
 The non-production tenancy and named profile support signed reads. Pending: qualify the dedicated development principal’s least-privilege Vault and parent authority, denial for staging Vault access, and revoked-key errors. Qualify all OCI-triggered activation/owner emails go to the configured test address. Confirm laptop/local database and hosted staging manage independent child inventories without sharing credentials or state. Review development custody plans privately and verify Vault/key guards and effective IAM. Full live service/launcher composition remains pending; synthetic profile tests do not prove live permissions. [Runbook and source boundary](laptop-oci-development.md).
 
+On 30 November 2026, the developer applied the root-level `otm-development-organization-discovery`
+policy through the shared development infrastructure Terraform state. The later consolidation
+adopted the existing `otm-development-localapp` policy by immutable OCID, preserved its three
+enrollment statements and added the two Organizations grants. After verifying the consolidated
+policy, the operator deleted the redundant discovery-only policy. The laptop signer then
+successfully queried OCI Organizations and tenancy inventory, observed five subscribed regions
+and returned zero child tenancies. The full bootstrap follow-up proposed zero changes and the
+development infrastructure follow-up had 14 managed no-ops. The GitHub delegation targets the
+consolidated policy. Staging and production have equivalent inventory source for their own OKE
+API identities and require independent live qualification. [Runtime policy ownership](terraform-state-bootstrap.md#runtime-application-policy-delegation)
+
 
 The development state-bucket bootstrap passed on 24 November 2026. Development custody still requires qualification of exact
 workflow claims for the protected `development` environment, private state and lock behavior,
@@ -674,6 +685,7 @@ smoke evidence for the development laptop. Identity details remain private.
 | --- | --- | --- |
 | New federated administrator | With an approved test identity absent from the domain, confirm the exact work login and both profile names, verify notification suppression, sign in through corporate federation, and verify no OCI resource permissions through the app group or automatic domain memberships. Remove and regrant the Atlas assignment while preserving the OCI account. | Pending in staging |
 | Hosted SSO and enrollment | Verify independent dev/staging clients, groups, redirects and Atlas grants, native-session denial, cross-replica callbacks, Vault credential rotation, independent recovery after restart, and exact membership changes with the OKE workload identity. Verify denial of unrelated writes and validate operation admission after revocation. | Pending in staging |
+| Parent Tenancy Info screen | Open Application settings on the development laptop, compare the configured parent, organization and subscribed regions with OCI, and verify explicit refresh. Compare unregistered-child drift with OCI and the Atlas registry; verify registered IDs are absent and a positive count appears in navigation. Automated fixtures cover both paginated panels, failed registry reads, responsive layouts and revoked sessions. Active-child compartment reads remain a separate provider qualification. | Pending operator screen acceptance and active-child read qualification |
 | Development Terraform bootstrap | Adopted 14 existing OCI and GitHub resources, including the local-app service account, group, membership and public API key, the issuer trust and shared domain setting, and existing GitHub environment resources. Terraform refreshed five sealed GitHub environment secrets and set workflow apply to false. The untargeted bootstrap plan from `master` returned exit code 0 across all 23 managed resources, with zero planned changes, zero pending imports and zero drift. The existing exchange client is verified by metadata and referenced by bootstrap. | Pass for the full existing development bootstrap |
 | Development Atlas browser client under local operator | Locked OCI provider 9.13.0 created an inactive, unassigned client, updated its description and produced a no-change refresh plan. Projected responses and inspected state/plans excluded credential fields with values. Cleanup verified. | Pass for local operator |
 | Development existing native group point read | Protected workflow plan used the exact group name and operator-verified native OCID in `inspect groups`. Ten creates and one no-op import were proposed, with no updates, deletes or Vault/key changes. Fresh-group read without the pin and SCIM writes remain pending. | Pass for existing group read and plan |
@@ -764,3 +776,969 @@ and the local operator's development browser-client test retain their separate e
 | Single apply attempt and failed-backend recovery | Prove conditional marker creation permits one consuming attempt per producer plan across reruns/concurrent jobs. Interrupt before/after provider mutation and during backend persistence; marker remains. Privately retain native errored.tfstate best effort; retention failure remains a failed apply. Investigate/reconcile manually, generate/review a fresh plan and never automatically replay, push state, force-unlock or clear the marker. | Pending |
 | Staging-first production and parity | Apply staging successfully, perform required tests and explicitly confirm them before protected production approval. Reject missing/false confirmation, failed/wrong staging run/component/source, changed whitelisted sizing/version/placement/ingress fields and mismatched qualified or applied ARM image. Review non-whitelisted environment differences independently; no automated staging-test proof is claimed. | Pending |
 | Apply identity lifetime and bounds | Qualify GitHub CLI 2.104.0+, own-environment backend/provider identity, 90-minute apply job, 120-minute issued session and shared 75-minute Terraform budget under representative latency. Expiry/interruption remains failed/uncertain with no refresh fallback or replay; plan bounds remain 30/60/20 minutes. | Pending |
+
+
+### Real tenancy creation boundary — implementation in progress
+
+The OCI creation adapter is covered with synthetic SDK tests only. The laptop UI and
+worker are not connected to it yet. Pending qualification includes durable request admission,
+unknown-outcome reconciliation, exact child-OCID binding and the existing activation/bootstrap
+journey. The operator retains the first create/import/delete execution and naming decisions.
+No live resources or activation emails were created by these tests. See the
+[laptop implementation boundary](laptop-oci-development.md#what-is-implemented-and-what-comes-next).
+
+
+On 30 November 2026, the parent-information and initial-baseline checkpoint passed 3,700 backend
+unit tests (95.2555% complete-source line coverage), 683 frontend unit tests (96.13%) and all
+490 disposable PostgreSQL/installer/browser integration checks. Independent security, inline
+documentation and responsive UI reviews were completed. Local development migration 0034 and
+the matched application update preserved business rows and left the saved review instance alone.
+Operator acceptance of empty baseline authoring/publication remains pending. Full live creation,
+child onboarding, Vault writes and applied-baseline proof remain pending; this is not a completed
+real-creation qualification. No live OCI create/import/delete operation was performed.
+
+## OCI creation, users, Vault and baseline
+
+Status: **The first manual child checkpoint is installed and enabled on 8445. Scoped setup remains
+pending qualification.** The installed checkpoint stops at verified handoff. The paired settings
+for the existing-child setup follow-up are documented below. The onboarding IAM input defaults to
+false. Development's
+separately approved IAM update is recorded below.
+Independent source review closed the marker-only identity adoption, stale email route,
+SDK client configuration, resource-path, retired-tag and tag-interpolation findings. This
+reviews the source only. Live permissions and the installed flow require separate qualification.
+The [source boundary](../reference/tenancy-onboarding.md#oci-creation-implementation-boundary--30-november-2026)
+distinguishes adapter tests from a usable creation workflow. The [permission proposal](laptop-oci-development.md#creation-workflow-iam-qualification-proposal)
+was approved and qualified for development as recorded below; additional live changes require approval.
+
+- Verify exact application-principal discovery, region, work-request and Vault/key permissions.
+  Assert denial for unrelated Vault/key targets; retain sanitized method/status evidence.
+- Establish an approved, reachable activation-delivery path before creating any child. The laptop
+  capture mailbox is not an external OCI email inbox; a `.test` address cannot qualify activation.
+  Do not substitute a real employee address or bypass the environment mail guard automatically.
+- Have the operator choose the globally unique name and explicitly step through one create.
+  Verify complete work-request/parent/organization/name/home-region binding, activation mail
+  redirection and absence of duplicate requests after delayed delivery or worker restart.
+- Prove bootstrap access belongs to the exact child/domain, then create the required accounts with
+  notification suppression and purpose-only capabilities. Qualify exact group/domain-role and public
+  key installation, independent permanent signer probes, and owner console setup. Do not infer
+  account identity from an email, name or writable marker.
+- Qualify Vault creation/reconciliation, immutable version retrieval, staged promotion with an
+  expected predecessor, and unknown-outcome recovery with synthetic material first. Verify private
+  material never enters DB, audit, jobs, API responses or provider request logs.
+- Apply the published baseline and independently read policy statements, quotas, billing currency,
+  monthly budget and non-retired tag definitions/defaults from the child. Prove unrelated resources
+  remain unchanged. A partial apply must remain incomplete and retain exact resource bindings.
+- Verify effective recovery-console source restrictions and MFA behavior independently of the
+  permanent automation signer. Retire only exact temporary bootstrap access after fresh automation,
+  recovery and baseline proofs and persisted operator consent. Keep independent recovery available.
+- Publish the registry/member association only from the qualified child identity and complete setup
+  evidence. Keep actual create/import/delete operator-stepped and the saved simulator untouched.
+
+### Development qualification — 30 November 2026
+
+| Check | Observed result | Remaining boundary |
+|---|---|---|
+| Approved development IAM | Existing application policy updated5→9 statements through consolidated infrastructure/shared state; complete follow-up plan zero-change | GitHub sealed-input synchronization held until matching source is published; apply disabled |
+| Application identity and parent reads | Non-admin application profile, parent GetTenancy, subscribed regions and organization discovery verified | No child operations performed |
+| Disposable application Vault | One synthetic secret created; exact version1 read; version2 PENDING retained version1 CURRENT; version2 promoted; old version1 preserved | Immediate readback transiently failed, including429; original mutations reconciled without resend |
+| Disposable-secret cleanup | Exact secret independently observed PENDING_DELETION for7 December2026 at18:49:29UTC | Scheduled deletion, not completed purge |
+| OCI activation and account contacts | Operator explicitly approved an external recipient; privately retained only | No activation message sent. The installed composition still needs the actual child test |
+| Work-request access | App ListWorkRequests404; operator200 with empty list | Exact GetWorkRequest requires a user-initiated request ID; no extra IAM granted |
+| Wrong-Vault denial | No comparison Vault available | Pending; do not claim verified isolation from an allowed-target success |
+| Durable bootstrap preparation | Source and disposable PostgreSQL exercise claim-before-write, uncertain readback/restart, ordered child claim, no-send failure and replay fences | Worker installed on 8445. Actual child flow remains pending |
+| Recovery SignOn predicate | Inactive, unassigned Console rule independently read back as exact group AND `client.ip eq #inIPRange("<perimeter-guid>")`; all seven disposable objects deleted and absent | Grammar only; active origin enforcement and default MFA semantics remain Pending |
+| Permanent signer source gate | Offline exact-key probe and authenticated audit gate; tests cover another operation’s locator, wrong clients, changed intent/approval, late cancellation, later failed probe and safe public history | Actual child authentication pending. Setup remains held on 8445 |
+| Single-send local transport | Pinned SDK and HTTP-session tests send once on malformed headers and 307/308. The installed laptop launcher supplies the zero-header-replay setting | Actual child writes and OKE 401 refresh qualification pending |
+| First manual child checkpoint | Installed and enabled on 8445 through operator create and read-only handoff verification, with bootstrap custody, work-request observation and pending registration in scope | Published OCI baseline v1 is available. The first operation stopped before OCI egress. Setup is hardcoded off. Temporary access stays in place and the child cannot become Active |
+| Recovery password and child policy | Default-domain canaries confirmed passwordless creation and separate password installation with scoped metadata readback. `PasswordAuthenticator` was denied by policy | At this checkpoint the child policy and D41 Budget reads, fixed setup, interactive D40 recovery, durable retirement, credential genesis and rotation, disclosure and atomic activation were pending |
+| Operator V1 recovery test | Approved one-time [first-child procedure](laptop-oci-development.md#first-child-operator-recovery-procedure). Source contracts bind the exact start, Console graph, timestamped reports and original four-hour deadline | Unmounted and outside the first manual child checkpoint. Keep temporary access and the password private. Verify allowed-source recovery, outside-source denial, continued MFA for another administrator and test-session closure when the pilot is enabled |
+| Undisclosed rotation candidate | Laptop source wires the OCI adapter to the existing Vault and target protocols. Operator approved successful scoped PUT and exact candidate and password-state readback as the rotation gate | Deployment, runtime qualification and conditional `CURRENT` promotion remain pending. Uncertain writes block promotion, resend and disclosure. Ordinary OCI password disclosure stays disabled until four-hour rotation is qualified |
+| Signing-key retirement replay | Offline rotation regression holds a dispatched old-key DELETE when inventory still lists it, with no resend. Later verified absence can reconcile | Live rotation and the separate first-child four-target retirement remain pending |
+
+Actual tenancy creation, import and deletion remain reserved for the operator. No full live
+onboarding result is claimed by these component qualifications. See the
+[implementation boundary](../reference/tenancy-onboarding.md#oci-creation-implementation-boundary--30-november-2026).
+
+### Installed 8445 first manual child checkpoint
+
+8445 received matched API source, frontend assets and native worker, and advanced to forward schema
+`0042_oci_recovery_install`. Migration and startup preserved public-table row hashes and the 8443
+listener. The 8445 queue had zero jobs and there were no nonterminal operations before enablement.
+Installation and enablement made no live OCI mutations.
+
+| Check | Result |
+| --- | --- |
+| Backend unit tests | 4,618 passed, 95.2088% complete-source coverage |
+| Frontend unit tests | 696 passed, 96.26% complete-source coverage |
+| Full disposable integration | 510 passed, zero failures, errors or skips |
+| Verified-handoff browser fixture rerun | One targeted case passed with the corrected verified-handoff state at 1280, 390 and 320 pixels |
+
+On 1 December 2026, a follow-up verified that OCI baseline v1 had been published on 30 November at
+16:23:33 UTC. The installation check incorrectly treated a null legacy workspace pointer as no
+publication. Current selection reads the latest published baseline directly. No new initial baseline
+publication is required.
+
+The checkpoint ends at **Setup paused** after read-only handoff verification. The V1
+operator procedure, undisclosed V2 replacement, credential genesis and rotation, retirement, normal
+password disclosure and Active publication remain pending. [Operator runbook](laptop-oci-development.md#optional-laptop-creation-composition)
+
+#### Organization directory hotfix on 1 December 2026
+
+The directory failure was separate from baseline selection. The mounted OCI workflow returned
+`provider_mode=oci`, which the directory response contract rejected. The hotfix admits `oci` in the
+closed Python contract and generated JSON Schema and TypeScript types. The authenticated HTTP and
+PostgreSQL regression changed from 503 before the fix to 200 afterward. It verifies that the
+published OCI recipe remains selected with a null legacy pointer and that the directory read makes
+no SDK calls or queue submissions.
+
+The fix is installed on 8445. A read through the running API role projected five directory entries
+with `provider_mode=oci`. Published baseline v1 remained byte-for-byte and model-equivalent. The
+business-row hashes and configuration bytes were preserved, and the 8443 listener was unchanged.
+The hotfix made no OCI mutations.
+
+Targeted validation passed with 4,618 backend unit tests and 95.2088% complete-source coverage,
+696 frontend unit tests and 96.26% coverage, and 21 PostgreSQL tests. The frontend build, inline
+documentation, Ruff, documentation, publication and secret checks passed. The full integration
+suite was not rerun for this targeted hotfix.
+
+#### Creation preflight follow-up
+
+The native creation job stopped on the old static-only tag validation before recording any steps.
+The operation had no external effect. It prepared no Vault secret and sent no child-create request.
+The approved change accepts the three documented OCI tag variables in literal default values and
+rejects unsupported historical recipes at admission before enqueue. Offline SDK tests verified that
+the authored variables reach the SDK unexpanded. Live child tag behavior remains pending. [Approved OCI tag variables](../reference/baseline-authoring.md#approved-oci-tag-variables)
+
+The installed code records preclaim validation failure as a durable hold. The responsible administrator may
+use **Retry creation** for the original operation only after current grant and pause checks and
+authenticated no-effect worker evidence. The command and audit step use `retry_creation`; the
+existing `retry_oci` remains reserved for reconciliation. Automatic redelivery cannot prepare a key
+while the hold remains in force. A claimed or uncertain create cannot use this retry path.
+Matched API source and frontend assets were installed on 8445 on 1 December 2026. The failed native
+job remains failed. An audited SQL-only call to `preflight_failure` moved the original operation from
+queued with zero steps and no effect to `needs_attention` with `oci_preflight`. It neither enqueued
+work nor sent an OCI request. The worker was healthy with zero runnable jobs. The original operation
+ID, baseline v1 templates, requested name and region, configuration and five directory entries were
+preserved. The 8443 listener was unchanged. No OCI mutation occurred.
+
+Targeted qualification passed with 4,654 backend unit tests and 95.2134% complete-source coverage,
+699 frontend unit tests and 96.27% coverage, and 23 PostgreSQL tests. Regression coverage includes
+preservation of the original intent and ID and rejection of `retry_oci` for the preflight hold. One
+browser fixture passed at 1280, 390 and 320 pixels, including the OCI baseline editor help.
+Independent security, UI and documentation reviews passed. This targeted qualification does not
+establish a new full integration or live creation result.
+
+At this checkpoint, the responsible administrator still needed to reload the original operation
+and choose **Retry creation** explicitly. Setup remained held at verified handoff.
+
+#### Existing-child setup qualification
+
+The scoped setup follow-up was installed on 8445 on 1 December 2026 at 11:29 a.m. EST. The private
+binding limits setup to the approved existing operation and its exact child OCID. Business-row
+hashes and the published baseline were preserved. The 8443 listener was unchanged. Installation
+made no OCI mutations, queued no jobs and created no tenancy. The onboarding view initially offered
+**Verify handoff** with no issue shown.
+
+Independent live reads verified the actual bootstrap public key, native **Administrators** membership,
+effective **Identity Domain Administrator** role, stock Console policy graph and reserved-name checks.
+Published baseline v1 has one policy statement, 24 quota statements and three tag defaults. Its USD
+currency matches the confirmed billing currency. At installation, user provisioning, permanent
+Vault credential creation and baseline writes were still unqualified on the actual child.
+
+The responsible administrator must first refresh **Verify handoff** from `oci_qualification`.
+Only fresh, audited handoff evidence can make that operation actionable in `onboarding_review`.
+The updated **Start setup** review records conditional consent to retire the exact listed temporary
+accounts after replacement access is verified. Earlier setup-only approvals remain valid for setup
+without cleanup consent. The runtime recovery-pilot hold keeps both temporary administrators in
+place. Retirement, credential genesis and Active publication remain outside the wired flow.
+
+The first live **Start setup** attempt reached automation user creation. OCI audit recorded one
+HTTP 400 for the missing structured SCIM `name`. Exact username and ownership-marker searches
+returned no users. Atlas recorded that attempt as uncertain and held it with no runnable setup
+work. No users or permanent Vault credentials were created and no baseline writes ran in that
+attempt. The corrected three-module API and worker update was installed on 8445 on 1 December
+2026 at 12:17 p.m. EST. It supplies the required name fields, bounds each given and family name
+to 150 characters, and can retain a bounded HTTP status and a SHA-256 digest of a bounded printable
+ASCII request ID. These optional facts preserve the shape of legacy evidence when omitted.
+Business-row hashes, the original uncertain attempt, configuration and the published baseline
+were preserved. Installation queued no work, made no OCI writes and left 8443 unchanged.
+After read-only settlement and separate operator approval, one audited successor created the
+automation user. Readback verified its native group membership and effective domain role. The two
+original audit records retained their hashes.
+
+OCI Vault accepted the automation secret create asynchronously. Exact cryptographic readback later
+verified the existing secret. No second secret create ran. Atlas initially held the operation at
+**Prepare OCI permanent credential** because it could not advance the operation after the read.
+The update installed on 8445 at 12:40 p.m. EST on 1 December 2026 used a fresh operation revision to
+resume by reading the existing credential. The operation detail request had also returned HTTP 500
+on a one-off historical audit format. The same update installed a generic reader that checks the
+record hash and worker provenance and uses a fixed label without displaying the payload or assigning
+an outcome. It preserved all audit records. The Operations page uses **Operation** while the type
+is unknown.
+
+Setup then verified the automation and recovery Vault secrets, independently authenticated the
+permanent automation key, and verified the recovery user, native group membership, effective domain
+role and password installation. OCI accepted the Console group create, but readback held on Oracle's
+documented group member metadata and the static membership extension that Oracle always returns.
+The narrow adapter update installed on 8445 at 12:55:59 p.m. EST on 1 December requires the exact
+static extension with no rule, checks the singleton user's SCIM value and type, and binds a returned
+member OCID to that recovery user. It accepts `dateAdded`, `membershipOcid` and `name` only within
+member records. Atlas verified the original group by read at 12:56:09 p.m. EST, issued no duplicate group
+create and queued the native worker to continue. Installation preserved the business rows,
+configuration and published baseline. The 8443 listener was unchanged.
+
+Atlas verified all eight Console objects and the conditionally updated sign-on policy. The rule
+readback fix limits read-only condition-group name handling to the allow and deny rules and keeps
+the exact reference ID and type checks. The policy fix keeps consent and justification in the
+frozen PATCH. Oracle treats both as write-only, so readback verifies the full rule graph, the
+preserved stock MFA rule configuration and the changed policy version. Atlas verified the original
+policy update by GET without a repeat PATCH.
+
+The original exact recovery `PasswordAuthenticator` request returned HTTP 401. Atlas retained
+`oci:verify_recovery` as unknown without a receipt. Oracle Domain Audit matched the exact
+automation actor, recovery account in `adminValuesAdded`, and dispatch-to-failure interval. The
+`admin.user.authentication.failure` event reported `error.common.signonPolicyAccessDeny` from
+an observed source within the approved CIDRs. A username request, one explicitly approved
+Console-context request, and an alternate HTTP Authenticator endpoint also returned HTTP 401.
+No broader IAM or sign-on permissions were applied. The machine checks did not establish a
+successful authentication or a common cause for all four responses. The operator reported
+positive recovery sign-in from an approved source, denial outside approved sources, and continued
+MFA for another administrator.
+
+The operator approved fixed setup based on the accepted scoped password installation and fresh
+readback, with the installed password unchanged and no supplemental Atlas manual-test audit event.
+The source checks the verified installation receipt, exact Vault `CURRENT` reference and pinned
+digest, exact active recovery user, explicit `mustChange=false` and `expired=false`, and the
+password-set timestamp within the original installation window. It repeats the read before owner
+provisioning and after baseline application. The original failures remain in audit history.
+`OCI_SETUP_NOT_REQUIRED` is a receipt-free disposition for only the obsolete automated check.
+Its terminal guard prevents later receipt or verification publication for that attempt. The
+installation-readback update was installed on 8445 at 1:35:35 p.m. EST on 1 December 2026.
+It preserved the original automated failures and marked the retired requirement **Not required**.
+The disposition records no successful authentication. The update preserved workspace rows,
+configuration, the published baseline and the 8443 listener.
+
+The native worker created the owner and verified the owner's native **Administrators** membership
+and effective Identity Domain Administrator role. It also verified the baseline policy, quota,
+budget and tag namespace. OCI accepted the first tag create, then readback failed locally because
+the typed SDK `get_tag` rejected the strict URL encoding keyword. The correction uses the same
+GET path, response model and path parameters through the SDK base client with strict encoding.
+A real SDK offline regression and a live GET qualified that read path. After the matched API,
+worker and assets were installed at 1:41:34 p.m. EST, the worker reconciled the existing tag by
+reading it without resending the create.
+
+The worker verified all ten baseline objects: one policy with one statement, one quota with
+24 statements, one budget, one tag namespace, three tags and three tag defaults. It reached the
+`oci_pilot` hold with no queued work. At 1:43:29 p.m. EST, independent GETs verified the exact
+owner GUID and grants, all ten baseline bindings, their values, ownership markers and scope, and
+the unchanged recovery installation against the exact Vault `CURRENT` reference. The bootstrap
+and activation accounts remained active. The native queue was idle and the child stayed pending
+in the Atlas registry. Retirement and Active publication remain pending.
+
+At 2:31:25 p.m. EST on 1 December 2026, a fresh read-only finalization preflight again
+verified the owner and grants, all ten exact baseline objects and the unchanged recovery
+installation against Vault `CURRENT`. The operator reported that the child Console checks
+were complete and requested finalization. This is operator qualification, not a successful
+machine password-authentication receipt. Both temporary administrators remain present.
+At that checkpoint, independent security review confirmed that retirement dispatch, existing-
+credential registration and atomic Active publication still needed wiring. The preflight made no
+OCI changes. Ordinary Atlas password disclosure and real credential rotation remain unqualified.
+
+The operator approved an isolated future-rotation qualification using one temporary child user
+without group assignments or resource grants. Both password PUTs succeeded with usable user-state
+readback. The responses supplied no usable password revision or modification timestamp. Oracle
+audit reported both successful changes. The exact canary was deleted and its absence was verified
+through native IAM and SCIM. The current child's recovery password, temporary administrators and
+pending registry remained unchanged.
+
+The operator explicitly approved the manual credential exposure for the current child's Console
+checks and directed Atlas to preserve its existing password. The operator accepted successful
+password PUT and exact subject, Vault candidate and password-state readback for future rotation
+after the machine login API remained blocked. The observed user
+revision and password timestamp bind the accepted installation evidence before conditional
+`CURRENT` promotion. Another OCI administrator's concurrent reset within an indistinguishable
+write window can still make that state ambiguous. The operator accepted this limit. An uncertain
+write holds the original operation and prevents PUT resend, promotion and candidate disclosure.
+
+The common readiness guard was corrected. Before the newer management runtime and signing
+adapter work, targeted validation passed 173 focused tests, 4,848 backend unit tests with
+95.2096% complete-source coverage, and 31 disposable PostgreSQL tests. The updated laptop source
+wires existing-credential registration, the management and rotation tasks, retirement and atomic
+Active publication. It has yet to be deployed to 8445. Migrations `0043_oci_retirement`,
+`0044_oci_management` and `0045_oci_credentials` remain unapplied there. No live retirement or
+activation has occurred. Ordinary OCI password disclosure and hosted qualification remain pending.
+
+### Next operator creation run
+
+Run this sequence only after the existing child's management and finalization checks pass.
+The operator chooses an unused synthetic owner and approves the exact globally unique tenancy
+name before submitting creation. Use an internal dash in that approved name to qualify the
+already supported input format. Do not preallocate additional names for negative tests.
+
+1. Confirm a published baseline, healthy organization view, usable parent discovery and subscribed
+   region selection. Review the pinned baseline, owner, exact name, region and approved Oracle
+   activation-contact route before submitting. Ordinary application email remains disabled.
+2. Submit once. Refresh or reopen the operation and verify one creation request/work request,
+   one activation email and one observed child. A duplicate click or worker restart must retain
+   the same operation, child, public key and original Vault secret.
+3. On that same child, verify that missing or incorrect bootstrap API key, missing native
+   Administrators membership and missing Identity Domain Administrator role each stop handoff.
+   Correct one condition at a time and recheck without another creation request. Cross-child
+   account identifiers must be rejected before any child write.
+4. Complete the correct handoff and review the exact temporary accounts scheduled for final
+   retirement. Follow the existing setup progress through permanent API-key authentication,
+   recovery installation and network policy, owner grants and every pinned baseline object.
+   Verify human-readable secret names include the approved tenancy label.
+5. Validate allowed and denied recovery Console access and preserved non-recovery MFA. Complete
+   the existing finalization flow. Verify the temporary key and both temporary accounts are gone,
+   only the original bootstrap secret has its deletion scheduled, permanent credentials remain
+   usable, and tenancy/owner/operation completion and credential registrations agree.
+6. Exercise the qualified management actions against the same child. Check signing-key
+   replacement and exact old-key absence; check recovery-password access and its original
+   four-hour rotation obligation only after real rotation verification is qualified. Reopening
+   a page must not recreate credentials or schedule duplicate rotations.
+7. Exercise known-name rejection before admission using the already registered name. For an approved
+   OCI-only duplicate qualification, record the exact no-acceptance response and verify the original
+   audit and custody binding are retained, the reservation is released and the same form shows
+   **That tenancy name is taken**. Select **Close** to dismiss the notice. Verify that focus returns
+   to the name, the form and its selections stay open, and the rejected name remains blocked. Confirm
+   that a different name needs an explicit fresh submission. On the laptop, verify that a successful
+   signup check followed by queue admission displays **Operation accepted**, with a link to that exact
+   operation while the browser tracks the OCI create result. Verify that a signup duplicate or an
+   unavailable response prevents a new admission.
+   Ambiguous outcomes display **Creation could not be confirmed** with the original operation link
+   for reconciliation. For a confirmed duplicate, verify **Change tenancy name** on the original
+   operation reopens the same form with frozen choices and requires a different name.
+   There is no automatic rename or resend. Do not create another child merely to prove a collision.
+   Import and tenancy deletion remain separate operator-controlled flows.
+
+Live cases remain Pending until the operator performs them. Automated synthetic/provider-failure
+coverage is evidence for guards and ordering, not proof that the next live run is issue-free.
+
+Targeted validation passed 4,798 backend unit tests with 95.1989% complete-source coverage,
+702 frontend unit tests with 96.27% coverage, 167 focused tests, and 27 disposable PostgreSQL
+tests. A Playwright fixture passed in 3.2 seconds at 1280, 390 and 320 pixels. Independent UI review
+confirmed the neutral **Not required** state. All 86 contract checks and design documentation
+checks passed. Full milestone integration was outside this targeted checkpoint.
+
+The latest update passed 4,780 backend unit tests with 95.1907% complete-source coverage,
+170 focused tests and 27 targeted disposable PostgreSQL tests in 17.28 seconds.
+
+The group-readback update passed 4,773 backend units with 95.1911% complete-source coverage and
+163 focused tests, including 93 adapter tests and the adjacent setup kernel. Independent security
+and documentation reviews had no blocking findings. With no UI changes in this update, the prior
+targeted checkpoint still applies for 701 frontend units with 96.27% coverage, 27 disposable
+PostgreSQL tests and one responsive Playwright fixture. The full setup milestone remains pending.
+
+The fix passed 4,743 backend unit tests with 95.1931% complete-source coverage and 26 targeted
+disposable PostgreSQL tests, including bounded HTTP 400 evidence and replay prevention. Ruff,
+inline documentation, design documentation and 86 contract checks passed. This update had no
+UI changes. The full setup milestone remains pending.
+
+Targeted checks passed with 4,722 backend unit tests and 95.1857% complete-source coverage,
+701 frontend unit tests and 96.27% coverage, and 26 disposable PostgreSQL tests covering rejection
+of changed IDs during requalification. One Playwright fixture passed the handoff, review and retry
+flow at 1280, 390 and 320 pixels. Ruff, inline documentation, design documentation and independent
+security, UI and documentation reviews passed. This was a targeted checkpoint. Full integration,
+complete child setup and hosted qualification remain pending.
+
+| Case | Expected outcome | Status |
+| --- | --- | --- |
+| Wrong or missing bootstrap key | Handoff holds. Attach the exact app-provided public PEM to the same bootstrap account and rerun **Verify handoff** on the same operation | Pending |
+| Missing native Administrators membership | Handoff holds. Restore the exact approved child group assignment to the same bootstrap user, then re-verify | Pending |
+| Missing effective Identity Domain Administrator role | Handoff holds. Restore the exact approved child role, then verify the user's effective `appRoles` entry. An empty Grants filter alone is inconclusive | Pending |
+| Corrected handoff and conditional cleanup consent | Fresh readback advances the exact operation to review. An unrelated operation or child stays held. The review records consent for the exact accounts. The recovery-pilot hold prevents deletion and a retry cannot duplicate creation | Pending |
+| Known or global name collision | Known collisions reject before admission. A confirmed no-child duplicate permits an explicit new operation after the name changes and preserves the original audit. For a new intent, qualify retirement of its exact unused bootstrap secret. Ambiguous outcomes retain custody and require reconciliation. Qualify the exact live OCI response and work-request evidence | Pending |
+| Dashed tenancy name | Source accepts lowercase names with internal dashes up to 50 characters. Qualify actual OCI creation and readback with an approved dashed name | Pending |
+
+
+OCI creation follow-up: [conditional writes and pending registry source evidence](../reference/tenancy-onboarding.md#conditional-writes-and-pending-registry-source-follow-up).
+The inactive policy and credential-disabled user canaries were deleted after conditional-write
+qualification. This does not mark the child creation, active recovery access, first-child cleanup or
+hosted tests complete. USD was operator-confirmed for this parent only; actual budget amount remains
+an administrator-authored baseline setting. The existing activation mailbox was explicitly approved for pilot Oracle account contacts.
+Keep the frozen Oracle route separate from captured Atlas mail; OCI does not accept the captured
+`.test` address. Verify notification suppression and correct routing in the actual child pilot.
+
+
+### Finalization request reduction
+
+The local candidate verifies the full pinned baseline once per uninterrupted confirmed cleanup run,
+coalesces identical verification reads and refreshes only access-critical evidence on expiry. No shared
+quota tracking is implemented. See the [verification contract](../reference/tenancy-onboarding.md#bounded-finalization-verification).
+
+Qualification on 1 December 2026 passed 235 focused unit cases and 20 disposable PostgreSQL cases.
+The complete-source backend unit coverage gate passed at 95.024%. A real-read rehearsal of all four
+cleanup steps completed with 148 modeled SDK requests, including 69 identity-domain requests. Of
+these, 132 were actual read requests and 16 were simulated effects or their readbacks. No cloud write
+was sent, and all local database changes were rolled back. These counts qualify the rehearsal, not
+actual cloud deletion acceptance. The complete integration suite then passed 549 cases with no failures,
+errors or skips, including database, native-worker, browser and installer coverage.
+
+The qualified update was installed on the OCI laptop instance with unchanged configuration, business
+rows, frontend assets and saved review instance. The real native cleanup run made 66 SDK requests in
+18.665 seconds: 64 GETs and two DELETEs, including 29 identity-domain requests. It verified the full
+baseline once, required no access refresh and performed no recovery-password write. The temporary
+API key deletion returned 204 and was independently verified. User deletion returned HTTP 400; the
+original failed attempt remains held without a receipt or automatic resend. A narrowly timed domain
+audit lookup confirmed the rejection was an existing Administrators-group reference. The exact user
+remains present; the activation administrator and bootstrap-secret deletion schedule are untouched.
+
+Completion and the actual full-flow request total remain pending. A separately reviewed recovery must
+retain the rejected attempt, correlate its provider audit event and revalidate exact account targets.
+Oracle documents `forceDelete` for removing a user and its references, but that operation has not been
+introduced or executed in this checkpoint. The real-read rehearsal total must not be presented as a
+completed live cleanup measurement.
+
+
+The subsequent approved force-delete checkpoint passed 5,091 backend unit tests at 95.0307%
+complete-source coverage and all 549 integration cases. Production preflight now checks exact
+references and complete credential inventories immediately before conditional temporary-user
+deletion. A disposable PostgreSQL operator-recovery rehearsal covered one audited successor,
+remaining cleanup, repeated completion reads and rejection of another successor. Native SDK tests
+qualified request serialization and single-send redirect/header failure behavior without network.
+
+Actual read-only checks passed for both temporary accounts. The protected rejection was correlated
+to the exact user, permanent signer, domain, child and original dispatch interval. The rejected
+attempt was preserved, and one approved successor was dispatched with `forceDelete=true` and a
+fresh user `If-Match`. The live run made 89 requests in 24.204 seconds, including 43 identity-domain
+requests, one baseline pass and one DELETE. OCI returned HTTP 400 during UsersGroup-entry cleanup
+with an invalid If-Match diagnostic. No accepted deletion receipt was published and no request was
+replayed. Both temporary users remain present with the reviewed references. The original recovery
+password, prior audit hashes, future signing obligation and saved review instance are preserved.
+
+Actual forced deletion, final activation and a completed live request total remain pending.
+Dropping the compare header has not been authorized or implemented. It must not be treated as an
+automatic fallback for a rejected conditional operation. No ordinary Atlas email was enabled.
+
+
+### Completed first-child finalization — 1 December 2026
+
+The child-creation operation reached **Succeeded**, with its Atlas registry and owner association both
+**Active**. All four retirement receipts are verified. Independent reads confirmed both exact
+temporary accounts absent, the original bootstrap secret in `PENDING_DELETION`, permanent signer
+and administrator access intact, the original recovery password still in Vault `CURRENT`, and the
+future signing-rotation obligation unchanged. All 165 audit records preceding the final read-only
+resume retain their original hashes, including rejected attempts and their approved successors.
+The API-role operation projection shows completion with zero attention items. The saved 8443 review
+instance and ordinary application-email settings were unchanged.
+
+The operator explicitly approved omitting `If-Match` for only these two temporary-user force
+deletions after exact reference checks. The private, single-run transport exception rejected all
+other mutations except scheduling deletion of the original bootstrap secret. It exited afterward;
+the installed path at that checkpoint still sent `If-Match`. This exception is not authorization for other
+children or hosted environments. General conditional cascading deletion remains a provider
+qualification follow-up before claiming a fresh uninterrupted creation flow is complete.
+
+The mutation run used 172 requests in 59.612 seconds, including 84 identity-domain requests,
+one full baseline pass, one access-only refresh, two user DELETEs and one secret-scheduling POST.
+OCI acknowledged the schedule but returned its timestamp truncated to milliseconds, causing the
+initial exact-microsecond comparison to hold. The fix accepts only the original requested instant
+or its exact millisecond truncation, while retaining secret ownership, original version and
+`PENDING_DELETION` checks. New plans freeze whole seconds; the existing request and receipt were
+not edited or rescheduled. The final reconciliation used 139 GETs, including 68 identity-domain requests, in 50.517 seconds
+and zero OCI writes. These recovery-phase measurements exclude diagnostic/independent-verification reads and
+earlier rejected attempts; they are not a clean first-pass creation benchmark. No shared quota
+tracking or fixed per-operation waiting was introduced.
+
+The timestamp correction passed 5,097 complete-source backend unit tests at 95.0309% coverage,
+238 affected tests and 20 disposable PostgreSQL finalization/receipt tests. Thirteen offline
+exception-scope tests and a disposable generation-three successor rehearsal also passed. The
+preceding force-delete/reference implementation passed all 549 full integration cases, including
+Playwright and installer checks. The subsequent timestamp-only correction used targeted
+integration qualification; the whole integration suite was not repeated for that correction.
+Independent security, design and documentation reviews recorded no remaining blocking finding
+for this approved child cleanup. Hosted tests, abnormal activation/handoff cases and a fresh
+uninterrupted creation remain pending.
+
+
+### General retirement and owner-profile follow-up — 1 December 2026
+
+The normal adapter now uses the qualified `forceDelete=true` request without `If-Match` for only
+the two handoff-bound temporary users. It retains fresh exact-user/reference/credential checks,
+latest consent, protected permanent identities, single-send transport, separate acknowledgement
+and absence receipts, and durable no-resend holds. Other conditional writes retain their guards.
+This supersedes the earlier note that only the private one-run exception omitted the header;
+the failed attempts and approved completion history are not edited or replayed.
+
+New owner requests use their original email login and all eight capabilities, and permit Oracle's
+create-time Welcome notification. Existing accepted requests retain their frozen legacy profile.
+Live delivery to the approved non-production contact, distinct from the login, remains **Pending**.
+Do not advance the laptop exact-child setup binding or enable another non-production owner setup
+until the isolated recipient-routing test is approved and passes. The existing child owner has not
+been renamed, granted additional capabilities or sent an invitation by this source update.
+
+The next real tenancy creation, import and deletion remain operator-driven. A fresh uninterrupted
+creation benchmark and hosted-environment recipient qualification remain **Pending**. No existing
+recovery password or secret-deletion schedule changes are part of this update.
+
+
+This follow-up passed 5,133 complete-source backend unit tests at 95.0652% line coverage,
+705 frontend unit tests at 96.28%, and all 554 disposable PostgreSQL, Playwright and installer
+integration cases with no failures or skips. Positive owner readback covers a permitted secondary
+email and exact primary contact. Legacy and email-profile recipe replay each issue one create.
+The complete integration run preceded the final primary-versus-secondary readback refinement;
+that refinement passed the final complete backend unit gate and focused recipe/readback tests.
+Schema export, inline documentation, Ruff, design/contract predicates, publication and secret
+checks passed. Independent security, design and documentation reviews recorded no outstanding
+source blocker under the unchanged completed-child setup gate; welcome delivery remains pending.
+
+The matched backend update was installed only on 8445 with private rollback backup and exact
+business-row/configuration preservation checks. The frontend asset digest is unchanged. No OCI
+mutation or job enqueue occurred; the completed child, original audit history, recovery password,
+secret-deletion schedule and exact future signing job were preserved. The saved 8443 listener and
+source snapshot were not modified. No new child operation was submitted.
+
+
+### Development welcome delivery and cleanup — 2 December 2026
+
+The operator approved one isolated child-domain user with a synthetic `.test` email login and the
+approved redirected Oracle contact. The production owner writer sent one create with Welcome
+suppression off. OCI returned HTTP 201. Independent reads verified the exact primary contact,
+all eight capabilities, no native or SCIM group membership, no direct role grants and no API keys.
+The operator confirmed receiving the Oracle welcome email at the approved pilot mailbox.
+
+Only after that confirmation, the exact retained SCIM/native identity pair was rechecked in the
+same child/domain, including current group/grant/key absence and protected permanent accounts.
+One conditional, non-cascading user DELETE returned HTTP 204. Complete singleton inventories by
+both immutable SCIM ID and exact username returned zero results. No existing owner, automation,
+recovery account, password, baseline, deletion schedule or Atlas audit history was changed.
+The saved 8443 instance was untouched. Private qualification receipts remain outside source.
+
+This qualifies receipt at the approved development contact for a distinct synthetic owner login.
+It does not prove the absence of an attempted notification to another address or qualify staging
+with real source identities. Hosted and exclusive-recipient routing evidence remain pending.
+Ordinary Atlas mail stays disabled, and production still rejects recipient overrides.
+
+For the next operator-driven creation, retain the published OCI baseline and synthetic organization
+owner, and choose the globally unique name explicitly in the existing flow. An internal dash is
+accepted by Atlas validation; actual OCI acceptance remains a manual test. Parent discovery checks
+only the parent's inventory, not global name availability. Do not submit a second request while
+an accepted creation is pending. The development setup qualifier remains pinned to the completed
+first child. Before Start setup on the next child, bind it to that new operation's independently
+verified child OCID and reload the matched API/worker configuration. No next child was created,
+imported or deleted during this qualification.
+
+
+### Second creation observation and handoff recovery — 2 December 2026
+
+The operator submitted the next creation in a different subscribed region using an internal dash in
+the requested name. The work request progressed to SUCCEEDED and the exact child became ACTIVE
+in the expected parent inventory with its requested dashed name. The operator also confirmed the
+Oracle activation email. These observations qualify dashed-name acceptance for this live request;
+they do not establish global availability of any other name or completed child setup.
+
+An earlier observation failure had stopped Atlas after two reads, even though OCI was still
+creating the child. The verified result was retained, but pending registration did not clear that
+old observation hold. The general fix keeps transient reads in progress within a 60-observation,
+30-second-spaced burst, avoids full parent discovery while the exact work request is pending, and
+lets authenticated registration resolve the stale creation hold on first registration or replay.
+It does not resend creation. Terminal failures and immutable-link mismatches still pause.
+
+The fix passed 243 focused unit cases, 10 disposable PostgreSQL cases and the complete 5,147-test
+backend unit gate at 95.062% complete-source line coverage. Ruff, inline documentation, documentation
+links, publication and secret checks passed. Independent security and documentation review found
+no blocking issue. This source-only checkpoint used targeted database integration; the full
+PostgreSQL/Playwright/installer suite was not repeated. Frontend assets are byte-for-byte unchanged.
+
+After matched 8445 deployment with private backup and exact data/config preservation, the existing
+registry method was replayed against the verified child. It advanced to activation/bootstrap
+handoff, and a second replay made no further transition. All prior audit hashes remain unchanged.
+No new creation request or OCI mutation was sent by that recovery. Setup, user provisioning,
+baseline application and final retirement for this child remain pending the operator's handoff
+and explicit setup/finalization actions. The saved 8443 application remained untouched.
+
+
+### Handoff propagation backoff checkpoint — 2 December 2026
+
+The second child initially failed handoff inspection before any permanent-user or baseline write.
+A subsequent read-only probe verified its original exact accounts, public key, Administrators
+membership, identity-domain role and requested home region. A normal UI handoff retry then passed,
+leaving the operation at setup review. The original exception was not retained with enough detail
+to establish its cause, and the narrow regional audit lookup returned no matching evidence at the
+time queried. Propagation remains a plausible explanation, not a verified root cause.
+
+The operator requested bounded exponential read retries before starting setup. Read-only probes and
+post-acknowledgement checks now have six attempts with 1/2/4/8/16-second delays, using the pinned SDK's
+actual vendored timeout classes. Foreign bindings, TLS failures and other definitive validation
+errors still stop immediately. Every delayed credential probe rechecks current authority and scope;
+revocation/cancellation tests stop the second probe. Accepted writes and unknown effects are never
+resent. Blocked handoffs now retain closed reason/status metadata without raw provider details.
+
+Qualification passed the complete 5,184-test backend unit gate at 95.0597% complete-source coverage,
+326 focused cases and 40 disposable PostgreSQL cases. The focused set includes a subsequently added
+negative diagnostic-contract case. SQL cases verify one mutation despite transient absence reads,
+one baseline pass, idempotent completion and unknown-outcome no-resend holds. Independent Astra,
+security and documentation review findings were addressed. Ruff, inline documentation, schema,
+publication, secret and documentation-link checks passed. This checkpoint used targeted database
+integration; the full PostgreSQL/Playwright/installer suite was not repeated. Frontend assets are
+unchanged, and no UI copy or workflow redesign was added.
+
+The matched 8445 update preserved business rows, audit history, settings, baseline and the original
+scheduled credential obligations. It enqueued no job and made no OCI mutation. Permanent users,
+Vault setup, baseline application and recovery setup for this child remain pending the operator's
+Start setup confirmation. The saved 8443 application remained untouched.
+
+
+### Complete creation read audit — 2 December 2026
+
+The [read retry inventory](../reference/oci-read-retry-audit.md) now covers preflight, accepted-write
+readback, inter-step checkpoints and finalization. Timing is shared in one module with equal jitter
+and one retry owner per small read group; SDK retries are explicitly disabled for those calls.
+Successful HTTP 200 responses with stale state are refreshed from OCI instead of replayed from the
+pass-local metadata cache. Verified baseline objects are not replayed. Original operation, signer,
+approval, consent and readiness deadlines are rechecked before delayed credential/provider reads.
+
+Concurrent Vault reconciliation preserves the winning receipt and parent operation: a superseded
+reader cannot downgrade success or hold a newer setup phase. Both initial bootstrap and later setup
+worker entry points treat that exact supersession signal as a no-op. The original create token,
+secret version/material digest and audit evidence are retained; no mutation enters a retry closure.
+
+Validation passed 5,220 backend unit cases at 95.0611% complete-source line coverage, the complete
+557-case disposable PostgreSQL/browser/installer run, and the final 40 affected PostgreSQL cases.
+The final worker supersession handling was also checked by focused worker/custody tests. There were
+no failed or skipped required results. Independent Astra, security and documentation reviews found
+no remaining blocker after fixes. Ruff, inline documentation, documentation links, publication and
+secret checks passed. Unrelated pre-existing formatting differences were preserved.
+
+The matched update was installed on 8445 with a private backup and exact business-row, baseline,
+configuration and audit preservation checks. Frontend assets are unchanged. The update itself made
+no OCI mutation and enqueued no job. Read-only reconciliation then verified the original automation
+secret and queued the existing, operator-approved setup operation. No replacement secret or child
+was created by reconciliation. Subsequent provisioning remains the original approved worker flow;
+final retirement still requires the operator's separate confirmation. The saved 8443 application
+remained untouched. Live propagation cases not observed remain pending; synthetic retry tests do
+not establish that every OCI service has the same visibility delay.
+
+Live continuation verified the permanent automation key, recovery and owner users, recovery Vault
+material/password installation, recovery Console network/sign-on graph and baseline policy.
+The same retained API key initially returned HTTP 401, later authenticated in the requested home
+region, and still returned 401 from another region in the same diagnostic interval. This supports
+regional propagation as an explanation without establishing its internal OCI cause. A 31-second
+read window is insufficient for that observed initial-key activation case. A longer initial-key
+policy remains pending; blocking the single worker for minutes would delay other credential work,
+so it must be considered separately from ordinary short resource-read retries.
+
+Quota creation returned HTTP 401 without a retained resource receipt and remains uncertain. Later
+complete, read-only quota and budget inventories authenticated successfully and contained no exact
+operation marker. This observation alone is not authority to resend an uncertain mutation. The
+operation was held at that checkpoint pending an explicitly approved audited recovery of that exact
+quota step; temporary administrators, retained credentials and all original attempts were preserved.
+
+
+### Approved quota retry and finalization review — 2 December 2026
+
+The operator approved one audited retry of the exact uncertain quota step with the original
+idempotency token and frozen payload. A private one-shot procedure was rehearsed in disposable
+PostgreSQL: five cases verified success, lost response, delayed readback, stale revision and busy
+queue behavior. The live procedure quiesced only the OCI laptop API/worker, backed up its database,
+authenticated the original two-event attempt, checked complete quota inventory for name or marker
+collisions, and verified current quota/budget read access before claiming a successor.
+
+Quota creation and exact-ID readback succeeded. The original attempt remains uncertain in immutable
+history; the separately approved successor verified with the same request token and payload. All
+89 pre-recovery audit hashes were preserved. The continuation then verified the remaining baseline
+resources and reached finalization review with 36 verified steps and no unresolved effects. The
+temporary administrators remain present pending separate finalization confirmation. Configuration,
+application source/assets, recovery password and saved review instance were unchanged by recovery.
+
+The production client factory resolves Identity, Quotas and Budget to the requested child's home
+region. The earlier comparison against a different region was an isolated read-only diagnostic;
+it does not explain the quota failure. The original same-region HTTP 401 root cause remains
+unproven. Passing Identity authentication before the failed write did not independently qualify
+Quota authentication. Future readiness work must address that gap without automatically resending
+an uncertain write or silently changing regions.
+
+A later read-only query in the child home region returned 135 audit events for the failure window,
+but zero matching CreateQuota events and no exact request-digest correlation. This does not prove
+that the request was never processed and does not establish OCI's internal authentication cause.
+
+
+### Bootstrap credential order qualification — 2 December 2026
+
+The operator approved retaining bootstrap for the complete initial child setup, then independently
+qualifying permanent automation access before temporary retirement. The setup runner now uses the
+same approved bootstrap writer for all user/assignment, recovery Console and baseline effects.
+Verified role/key and custody receipts remain prerequisites. Permanent authentication moves to
+consent-gated finalization; the original probe revision, selection/approval and consent are pinned
+under the management-registration lock. Permanent quota and budget readback must pass before any
+temporary-account deletion.
+
+Phase guards prevent a delayed setup delivery from adopting a later revision to read or write with
+bootstrap after finalization starts. This covers initial inspection, inter-step checkpoints and
+post-acknowledgement readback. Accepted receipts remain retained on cancellation or phase changes;
+the mutation is not resent. Synthetic regressions also verify the exact bootstrap writer at every
+setup boundary, no early permanent probe, home-region client inheritance, zero retirement after a
+failed quota/budget read, and registration rejection after source or consent changes.
+
+Validation passed 5,245 complete-source backend unit cases at 95.0656% line coverage, 561 complete
+disposable PostgreSQL/browser/installer cases and 44 focused PostgreSQL cases. There were no failed
+or skipped required results. Astra, security and inline-documentation reviews found no remaining
+blocker after the phase-race fixes. Ruff, inline comments, documentation links, publication and
+secret checks passed. Application contracts, configuration fields, UI assets and Terraform did not
+change.
+
+The matched 8445 update preserved all business rows, original attempt/audit history, baseline,
+configuration, existing credentials and scheduled obligations. It enqueued no work and made no
+OCI mutations. The existing child remains at finalization review with 36 verified steps, no
+unresolved effects and the normal Finalize setup action. No prior setup was replayed and no temporary
+administrator was deleted. The saved 8443 instance was untouched.
+
+A fresh live creation using this credential order remains pending the operator's next manual test.
+The existing child completed setup under the previous order; its preserved records are evidence of
+compatibility, not a retroactive live qualification of the new order.
+
+### Second-child finalization and owner restoration — 2 December 2026
+
+Finalization correctly stopped before retirement when the intended owner was missing. Read-only
+child audit and complete scoped inventory corroborated the operator's confirmed manual deletion.
+The operator approved restoration of the frozen intended owner. A private, single-send procedure
+created a new native/SCIM identity with the original email username and restored only its original
+administrator membership and identity-domain role. Three authenticated successor receipts replaced
+the current owner projections; every original audit record remained intact. Five disposable
+PostgreSQL rehearsal cases covered successful settlement, lost response, failed readback, stale
+revision and concurrent work. This was an owned manual recovery, not an implemented UI repair flow.
+
+Live finalization exposed a timing problem: complete provider verification took 31.88 seconds while
+the access proof expired after 30 seconds. Baseline observation now has its own bounded deadline;
+access verification retains its original 30-second deadline and true observation time. Lightweight
+read guards retain live authority, original revision/consent/child and exact usable, unexpired key.
+Full source/registry checks remain at readiness publication and destructive gates. Pre-claim access
+refresh begins at 20 seconds to leave headroom without extending the hard write deadline.
+
+Both temporary administrators and their bootstrap API key were removed and independently verified
+absent. OCI acknowledged the bootstrap secret's exact deletion schedule, but immediate readback
+held. Later readback verified `PENDING_DELETION`, the original version and exact frozen time. The
+saved acknowledgement was reconciled through reads without resending the scheduling request.
+The transient readback cause is unproven. In particular, an owned same-version secret reporting
+`UPDATING` with the exact timestamp was a hard mismatch at that checkpoint. The subsequent
+[Vault readback correction](#vault-retirement-readback-correction--2-december-2026) addresses that
+classification; it does not establish the historical hold's cause.
+
+The operation succeeded, registry and owner association became active, and all 120 pre-restoration
+audit hashes were preserved. Independent checks authenticated completion, the permanent signer,
+ten baseline resource receipts, original recovery-password version and future signing rotation job.
+The secret is scheduled for deletion 16 December 2026. Ordinary Atlas email stayed disabled; saved
+8443, recovery password, configuration and unrelated business data were preserved.
+
+Targeted validation passed 188 finalization/retirement unit cases, six disposable PostgreSQL cases,
+Ruff and inline-documentation checks. Independent security and documentation reviews found no
+blocking issue. This is targeted qualification, not a new full-suite milestone. The next fresh
+operator-driven creation must qualify the complete happy path with these fixes; grouped guided
+recovery UX and the Vault intermediate-state case remain pending. No UI change was made here.
+
+### Vault retirement readback correction — 2 December 2026
+
+Source qualification reproduced seven failing cases before repair: the documented
+`SCHEDULING_DELETION` lifecycle and exact-timestamp `UPDATING` observations incorrectly stopped
+instead of retrying metadata reads. The fix classifies only exact-owned, same-version transitional
+responses with absent or exact accepted timestamps as pending. Verification still requires
+`PENDING_DELETION`; identity, ownership, version and timestamp mismatches remain hard failures.
+
+Synthetic SDK responses exercise absent, exact and millisecond-truncated times, bounded retry
+exhaustion and wrong-target failures. Disposable PostgreSQL cases run the real Vault adapter through
+the existing cleanup journal. They verify one scheduling request, automatic readback completion,
+and recovery after exhausted reads with the original attempt and receipt. Duplicate delivery makes
+no further scheduling request. No new queue, shared quota tracker, UI or infrastructure was added.
+
+The earlier live hold's intermediate state was not captured, so its precise cause remains unproven.
+These synthetic tests do not replace a fresh operator-driven child creation. The subsequent live
+qualification below covers scheduling propagation; the next uninterrupted end-to-end creation
+remains operator-driven and pending.
+
+Validation passed all 5,275 backend unit cases with 95.0787% complete-source line coverage, eight
+disposable PostgreSQL cases, Ruff, inline documentation, documentation links and publication
+checks. Independent security/documentation reviews found no blockers. The matched 8445 update
+preserved all business rows, configuration, baseline, audit history, existing credentials and
+scheduled obligations. It made no live OCI mutation and enqueued no job; 8443 was untouched.
+This is backend unit and targeted database qualification, not a new full integration milestone.
+
+The operator then approved one disposable secret in the existing development Vault. The installed
+Atlas adapter used the existing scoped application profile, a fresh binding/request token and random
+test data retained only in memory. A private single-send fence allowed one create and one conditional
+deletion-scheduling call for that exact newly verified secret; all other writes were rejected.
+No database or tenancy clients were used.
+
+Live OCI returned five `SCHEDULING_DELETION` observations with the exact frozen deletion timestamp
+and original version. The shared helper retried automatically and reached `PENDING_DELETION`
+within 21.65 seconds. A separate fresh read confirmed the same schedule and version. Exactly one
+create and one scheduling request were sent. The disposable secret remains scheduled for deletion
+on 16 December 2026. Saved 8443, configuration and qualified source/assets were unchanged; existing
+credentials were outside the permitted mutation targets. No tenancy was created or modified.
+
+This qualifies the live `SCHEDULING_DELETION` response shape that the previous implementation
+would have rejected.
+`UPDATING` remains covered by synthetic tests rather than an observed live transition. The prior
+hold's precise response remains unproven, and a fresh uninterrupted creation is still the next
+manual acceptance test.
+
+### Duplicate-name fallback checkpoint — 2 December 2026
+
+Targeted validation passed 5,300 backend unit cases at 95.0881% complete-source line coverage,
+711 frontend unit cases at 96.19%, 12 disposable PostgreSQL cases including the restricted worker
+role, and nine Playwright cases including one real HTTPS case backed by PostgreSQL. Responsive
+review passed at 1280, 390 and 320 pixels. This was a targeted checkpoint. A full milestone
+integration run remains separate.
+
+The matched 8445 installation preserved business rows, settings and the published baseline. The
+saved 8443 instance was unchanged. In a separate, user-approved local maintenance step, the exact
+original operation was cancelled after the user confirmed that no child was created. The cancellation
+released its person reservation and retained the original unknown step and audit history. The local
+procedure settled the operation. The installation and cancellation made no OCI calls or secret
+changes.
+
+Exact live OCI Organizations duplicate response semantics and automatic fallback qualification
+remain Pending. See [the onboarding reference](../reference/tenancy-onboarding.md#import-target-continuity-and-name-conflict-coverage-2-november-2026)
+for the confirmed duplicate and ambiguous-outcome paths.
+
+The follow-up adds a credential-derived suffix for new bootstrap names and consent in new creation
+intents to retire the exact verified unused bootstrap secret after a proven duplicate. For live
+qualification, verify the exact frozen deletion schedule eight days ahead, one conditional request,
+acknowledgement, bounded metadata reads, and `PENDING_DELETION` for the original version. Test a
+non-propagating bootstrap readback failure for a custody hold without requeue. Ambiguous attempts
+and legacy intents retain their bootstrap secret pending separate exact settlement. Live
+qualification of this automatic path remains Pending.
+
+The operator separately approved retirement of one exact owned historical bootstrap secret. The
+eight-day deletion schedule was submitted and independently verified as `PENDING_DELETION`.
+A separate blocked retry was proven to have stopped before child submission and was cancelled
+locally. The cancellation released the person reservation and retained the original unknown
+bootstrap step and audit history. Neither procedure submitted an OCI child creation request.
+
+The scoped follow-up adds distinct accepted and unconfirmed receipts and a same-form correction
+action on the authenticated duplicate operation. Its targeted checks passed 5,350 backend unit
+cases at 95.0705% complete-source line coverage across 271 application files and 714 frontend unit
+cases at 96.23%. Twelve bootstrap PostgreSQL cases, 12 rejection and correction PostgreSQL cases
+including restricted-role coverage, and nine Playwright cases passed. The final browser run took
+37 seconds and used both real HTTPS with PostgreSQL and route fixtures. The build, Ruff, inline
+documentation across 590 Python files, documentation validation across 181 documents and 2,933
+links, publication checks, and the credential scan of 1,269 Git candidates passed. Security and
+independent Astra reviews closed their final findings.
+
+The independent responsive review passed for the operation and modal at 1280, 390 and 320 pixels.
+The matched API, worker and frontend snapshot was installed on 8445 and verified to preserve business
+rows, settings, the published baseline, original audit history and the saved 8443 instance. The
+installation made no OCI calls and enqueued no jobs. This is targeted validation within the existing
+milestone. Exact live OCI duplicate wording and automatic bootstrap retirement remain Pending for
+the next approved operator-driven test.
+
+The candidate-only signup preflight is implemented for laptop OCI composition. It runs outside
+the admission transaction before any new operation is queued and uses a fixed endpoint and Origin.
+The request contains only the candidate name. The adapter reports advisory availability, duplicate
+or unavailable. A read-only live check through the actual adapter matched two duplicate results
+and one available result. The longest lookup took 228 milliseconds. The check made no child
+creation request. The complete-source gate passed 5,375 backend unit cases with no skips and
+95.0669% line coverage across 272 application files. All 716 frontend unit cases passed at
+96.23% coverage. The final focused backend rerun passed 93 cases. All 14 targeted disposable
+PostgreSQL cases and nine browser cases passed. Fresh responsive review passed for nine captures
+at 1280, 390 and 320 pixels. Frontend build, Ruff, contract validation, documentation, publication
+and credential checks passed.
+
+The user approved the original Atlas **Operation accepted** receipt with the exact operation link
+and existing text that tenancy and access changes remain pending worker verification. Its
+server-generated hint controls display. Admission and dispatch still enforce their existing
+authority checks. Browser evidence covers continued fallback tracking after the immediate queued
+receipt. An unavailable preflight blocks new admission.
+
+Independent security and Astra reviewers flagged the fixed Origin as evidence of a caller
+restriction on the signup endpoint. The repository owner explicitly approved retaining the
+unsupported adapter in the creation release despite the independent finding. That decision accepts
+the risk that the endpoint can change or become unavailable. Hosted use remains unqualified.
+The exact live create-time duplicate response and its automatic cleanup remain Pending.
+
+The matched API, worker and frontend snapshot was installed on 8445 and verified to preserve
+business rows, settings, the published baseline and audit history. The saved 8443 instance was
+unchanged. Installation made no OCI mutations and enqueued no jobs. This is a targeted checkpoint.
+The user owns the next live creation test.
+
+The operator confirmed no child was created for a later held request. A local closure released
+its person reservation and preserved its original unknown step and audit history. The separately
+approved retirement sent one request to schedule deletion of the exact unused bootstrap secret.
+Readback verified the original secret reference and version in `PENDING_DELETION` with the frozen
+schedule at 01:16:44 UTC on 11 December 2026. No other secret or tenancy writes occurred.
+
+### Per-operation setup and Vault custody follow-up
+
+While setting up a later child, the parent Vault returned HTTP 429 during recovery-secret readback.
+An exact read verified the existing secret, and the same operation resumed using it. The workflow
+did not create a second secret. Its finalization later held at bootstrap-user retirement with
+`NOT_SENT`, before a deletion request was sent.
+
+The installed follow-up removes the historical private setup operation and child allowlist. Each child
+uses its own authenticated creation receipt and exact operation binding. A historical
+`oci_qualification` hold requires a fresh handoff read. Finalization and readiness remain scoped to
+the exact operation and allow multiple pending children in the same workspace to qualify separately.
+
+The measured single-page reconciliation path made six requests, with three metadata reads, one
+name inventory, one version inventory and one bundle read. The installed source reduces reconciliation to
+five requests and exact-version material reads from three to two. It retains the ownership and
+lifecycle metadata check after version inventory, before the digest-checked bundle. Custody
+readback uses eight attempts with at most 127 seconds of equal-jitter waits plus request latency.
+Other read groups keep their default. Write-retry, journal and shared-quota behavior are unchanged.
+
+### Recovery group ownership qualification
+
+The operator selected zero owners for the recovery group. On the existing child, an approved
+conditional maintenance patch removed the exact temporary bootstrap owner. A fresh read verified
+zero owners and the original recovery membership. The maintenance audit retains the verification.
+The original bootstrap-user `NOT_SENT` evidence was preserved when an exact guarded retry was
+later authorized.
+
+An explicitly approved disposable-group test found that OCI assigned the creator even when the
+creation payload supplied `owners: []`. The exact test group was deleted and verified absent. A
+second approved test used the production-shaped `If-Match` PATCH to replace owners with `[]` using
+the current SCIM version. A fresh read verified zero owners and unchanged empty membership. The
+second test group was also deleted and verified absent. These tests made no tenancy creation request.
+
+The new recipe freezes `ownerless=true` in the original group plan and requires an independently
+receipted `group_ownership` step before perimeter creation. Every later Console plan follows that
+authenticated recipe. Historical receipts omit the flag and keep their hashes. Installed migration
+0047 extends only the permitted operation step-key constraint for this step. A fresh user-initiated
+creation test remains Pending. See the
+[ownerless group reference](../reference/tenancy-onboarding.md#ownerless-recovery-group).
+
+### Repaired child finalization and matched 8445 installation
+
+The repaired operation succeeded at 02:41:18 UTC on 3 December 2026. The registered child is
+Active with 42 verified steps. Independent checks authenticated all four retirement events against
+the step hashes and verified the Operations detail, absence of both temporary users and the
+bootstrap secret deletion schedule. The path included a manual readback after Vault throttling,
+the scoped group-owner repair, and an exact retry after the bootstrap-user `NOT_SENT` outcome.
+
+The final readiness fix uses effect knowledge to decide whether bootstrap-user removal may have
+started. `NOT_SENT` leaves the ordinary verified-key absence check in scope. Disposable PostgreSQL
+rehearsal exercised the full cleanup through the original refusal, repair and fresh attempt to
+completion. It preserved the refusal event hash and issued no duplicate key deletion.
+
+Targeted validation passed 5,401 backend unit cases with no skips and 95.0619% line coverage
+across 272 application files, 716 frontend unit cases at 96.23%, 58 disposable PostgreSQL cases,
+and nine browser cases. Frontend build, Ruff, inline documentation, documentation links,
+publication, and credential checks passed. Independent Astra and security reviews found no
+remaining blocker for this checkpoint.
+
+The matched 8445 release installed migration 0047 and the API, worker and frontend snapshot.
+The final runtime verification completed at 02:43:14 UTC on 3 December 2026. Both installation
+steps preserved business rows, configuration, the published baseline, audit history and 8443,
+and made no OCI writes or job enqueues. The old per-test configuration fields are absent. This
+is a targeted recovery and installation checkpoint. A fresh user-initiated uninterrupted creation
+and hosted qualification remain Pending.
+
+### Clean laptop creation qualification — 2 December 2026 ET
+
+The user initiated creation on 8445 and completed the normal activation, handoff, setup and
+finalization approvals. The child reached **Active** in the Phoenix home region. The operation
+succeeded with 43 verified steps, including the required baseline, replacement access and all four
+retirement steps. The static recovery group retained its sole recovery member and had zero owners.
+Readback verified both temporary users absent and the original bootstrap secret scheduled for
+deletion.
+
+The audit retained one Organizations create dispatch, three credential-custody dispatches and 35
+setup and retirement dispatches, each of the latter with its own acknowledgement and verification.
+No mutation step had more than one attempt. The only step with multiple attempts was the expected
+read-only creation observation, with 11 pending polls and one verifying read. Each of the two
+temporary-user deletions had one attempt. The run completed with no holds, manual recovery or
+repairs. Verification was read-only.
+
+This qualifies an uninterrupted user-initiated laptop creation. Exact live Organizations duplicate
+responses, rejection-triggered automatic cleanup and hosted qualification remain Pending.

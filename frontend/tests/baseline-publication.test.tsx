@@ -127,3 +127,21 @@ it("disables publishing without a configured qualifier",async()=>{
   expect(previous).toHaveBeenCalledWith(1);
 });
 
+
+// OCI recipe publication uses structural provenance and never claims live validation or application.
+it("publishes an OCI recipe with accurate validation limits",async()=>{
+  const value={...version,publication_mode:"oci" as const};
+  const c=mount({configured:true,draft,publication_available:true,publication_mode:"oci"});
+  c.publish.mockImplementation(async()=>{c.read.mockResolvedValue({configured:true,publication_available:true,publication_mode:"oci",latest:value,items:[value],total:1});return value;});
+  await userEvent.click(await screen.findByRole("button",{name:"Publish"}));
+  expect(screen.getByText(/Structural checks only. No OCI changes/)).toBeVisible();
+  await userEvent.click(screen.getByRole("button",{name:"Publish baseline"}));
+  expect(await screen.findByText("Baseline v1 published as an OCI recipe with structural validation.")).toBeVisible();
+  expect(screen.getByText("Published · OCI recipe")).toBeVisible();
+});
+
+// Opening an OCI publication must retain a visible distinction from actual provider readback.
+it("labels an immutable OCI recipe without a simulation claim",()=>{
+  render(<PublishedBaseline version={{...version,publication_mode:"oci"}} navigate={vi.fn()}/>);
+  expect(screen.getByText(/Structural validation only. OCI policy grammar/)).toBeVisible();
+});

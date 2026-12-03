@@ -15,6 +15,14 @@ interaction patterns change. Keep production findings and verification evidence 
 
 ## What the reviewer checks
 
+- Flag pilot, development and test documentation appearing in product copy, including manual
+  Console/network/MFA test attestations, laptop-specific behavior and engineering qualification
+  instructions. Alert the main agent immediately when any appears or recurs. Keep qualification
+  procedures in operator/testing documentation and preserve approved production labels.
+- Verify explicit user approval covers every proposed UI change, including copy, labels, layout
+  and controls. Report unapproved changes to the main agent; review recommendations do not
+  authorize implementation.
+
 - Consistent component size, spacing, typography, color, borders and primary/secondary emphasis.
   Adjacent buttons must have matching heights and vertically centered labels/icons. Count badges
   must align with their labels and must not inherit unrelated navigation styles.

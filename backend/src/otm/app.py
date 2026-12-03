@@ -568,6 +568,7 @@ def create_app(
         @app.get("/organization")
         @app.get("/organization/drift")
         @app.get("/organization-mapping")
+        @app.get("/oci/discovery")
         @app.get("/configuration/drift")
         @app.get("/configuration/drift/{identifier}")
         @app.get("/configuration")

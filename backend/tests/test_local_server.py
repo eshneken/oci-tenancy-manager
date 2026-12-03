@@ -136,7 +136,8 @@ def laptop_oidc_binding(binding):
 
 # The OCI server mounts guarded organization routes and refuses simulator fixtures and dispatch.
 @pytest.mark.parametrize("corporate", [False, True])
-def test_isolated_oci_factory(tmp_path, monkeypatch, laptop_oidc_binding, corporate):
+@pytest.mark.parametrize("creation", ["absent", "available", "missing_key"])
+def test_isolated_oci_factory(tmp_path, monkeypatch, laptop_oidc_binding, corporate, creation):
     binding = laptop_oidc_binding
     config = CONFIG.parent / "development-oci.application.toml"
     root = tmp_path / "oci"
@@ -197,6 +198,46 @@ def test_isolated_oci_factory(tmp_path, monkeypatch, laptop_oidc_binding, corpor
         with pytest.raises(ValueError, match="LOCAL_OCI_INSTALLATION_MISMATCH"):
             local_server.create_local_oci_application()
         monkeypatch.setenv("OTM_DATABASE_URL", database_url(state))
+        if creation != "absent":
+            from types import SimpleNamespace
+
+            from test_vault_writer_oci import writer_case
+
+            from otm import local_oci_creation
+            from otm.oci_creation_settings import OciCreationSettings
+            from otm.platform_auth import OciAuthenticationUnavailable
+            from otm.tenancies.workflows import OrganizationWorkflows
+
+            loaded = load_settings(private_config).model_copy(
+                update={
+                    "oci_creation": OciCreationSettings(
+                        organization_id="synthetic-org",
+                        policy_revision=uuid4(),
+                        vault={
+                            "compartment_ocid": "ocid1.compartment.oc1..synthetic",
+                            "vault_ocid": "ocid1.vault.oc1.iad.synthetic",
+                            "region": "us-ashburn-1",
+                        },
+                        key_ocid=writer_case().scope.key_ocid,
+                    )
+                }
+            )
+            monkeypatch.setattr(local_server, "load_settings", lambda path: loaded)
+
+            # Preserve the real workflow routes while isolating readiness from SDK/SQL calls.
+            def compose_available(store, *args, **kwargs):
+                workflow = OrganizationWorkflows(store)
+                workflow.onboarding_service = SimpleNamespace(
+                    finalization_review_operations=Mock(return_value=())
+                )
+                return SimpleNamespace(workflows=workflow)
+
+            compose = (
+                Mock(side_effect=OciAuthenticationUnavailable())
+                if creation == "missing_key"
+                else Mock(side_effect=compose_available)
+            )
+            monkeypatch.setattr(local_oci_creation, "compose_laptop_creation", compose)
         app = local_server.create_local_oci_application()
         with TestClient(app, base_url="https://127.0.0.1:8445") as client:
             assert client.get("/health/ready").json() == {"status": "ready"}
@@ -206,7 +247,11 @@ def test_isolated_oci_factory(tmp_path, monkeypatch, laptop_oidc_binding, corpor
         routes = app.openapi()["paths"]
         assert "/api/organization/mapping/apply" in routes
         assert "/api/organization/feeds" in routes
-        assert not any(path.startswith(("/api/tenancies", "/api/configuration")) for path in routes)
+        assert "/api/configuration/baselines/draft" in routes
+        assert "/api/configuration/baselines/publish" in routes
+        assert any(path.startswith("/api/tenancies") for path in routes) is (
+            creation == "available"
+        )
         notifications.assert_not_called()
         engine.dispose.assert_called_once()
 

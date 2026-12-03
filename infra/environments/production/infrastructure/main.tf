@@ -77,11 +77,13 @@ output "database" {
 
 # Created after the exact cluster is known; security Vault already exists, avoiding a state cycle.
 module "workload_vault_access" {
-  source                   = "../../../modules/workload-vault-access"
-  environment              = "production"
-  hosting_compartment_ocid = var.hosting_compartment_ocid
-  cluster_ocid             = module.oke.cluster.id
-  application_vault_ocid   = module.secrets.custody.domains["application-secrets"].vault_ocid
+  source                         = "../../../modules/workload-vault-access"
+  environment                    = "production"
+  tenancy_ocid                   = var.target.tenancy_ocid
+  cluster_ocid                   = module.oke.cluster.id
+  application_vault_ocid         = module.secrets.custody.domains["application-secrets"].vault_ocid
+  application_key_ocid           = module.secrets.custody.domains["application-secrets"].key_ocid
+  application_tenancy_onboarding = var.application_tenancy_onboarding
 }
 output "workload_vault_access" {
   value       = module.workload_vault_access.access

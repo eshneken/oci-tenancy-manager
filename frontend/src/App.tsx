@@ -6,6 +6,7 @@ import { Brand, useBranding } from "./Branding";
 import { SignIn } from "./SignIn";
 import { Administrators } from "./Administrators";
 import { AuditHistory } from "./AuditHistory";
+import { OciDiscovery, OciParentDriftCount } from "./OciDiscovery";
 import { Tenancies } from "./Tenancies";
 import { OrganizationMapping } from "./OrganizationMapping";
 import { Organization } from "./Organization";
@@ -18,6 +19,9 @@ import { useActivity } from "./activity";
 // One inventory keeps every private workflow cache behind the same sign-out/expiry boundary.
 const privateQueries = [
   "email-policy",
+  "oci-discovery-status",
+  "oci-discovery",
+  "oci-discovery-compartments",
   "configuration-drift",
   "configuration-check",
   "baselines",
@@ -53,6 +57,7 @@ export function App() {
   const mappingPage = path.split("#")[0] === "/organization-mapping";
   const configurationPage = path.split("?")[0] === "/configuration";
   const driftPage = path === "/configuration/drift" || path.startsWith("/configuration/drift/");
+  const discoveryPage = path === "/oci/discovery";
   const auditPage = path === "/audit-history";
   const [notice, setNotice] = useState("");
   const session = useQuery({
@@ -93,6 +98,9 @@ export function App() {
   // Delivery routing is private administrator context and cannot enable or change egress from the browser.
   const emailPolicy=useQuery({queryKey:["email-policy"],queryFn:({signal})=>api.emailPolicy(signal),enabled:Boolean(session.data),retry:false,refetchInterval:30_000,refetchOnWindowFocus:false});
   useEffect(()=>{if(session.data&&emailPolicy.error instanceof ApiError&&[401,403].includes(emailPolicy.error.status))expired();},[session.data,emailPolicy.error,expired]);
+  // Discover this deployment's read-only OCI screen only after session verification.
+  const discoveryStatus = useQuery({queryKey:["oci-discovery-status"],queryFn:({signal})=>api.ociDiscoveryStatus(signal),enabled:Boolean(session.data),retry:false,staleTime:Infinity,refetchOnWindowFocus:false,refetchOnReconnect:false});
+  useEffect(()=>{if(discoveryStatus.error instanceof ApiError&&[401,403].includes(discoveryStatus.error.status))expired();},[discoveryStatus.error,expired]);
   const logout = useMutation({
     mutationFn: api.logout,
     retry: false,
@@ -232,6 +240,7 @@ export function App() {
             Audit history
           </a>
           <span className="nav-section">APPLICATION SETTINGS</span>
+          {discoveryStatus.data?.enabled && <a href="/oci/discovery" className={"nav-item has-count" + (discoveryPage ? " selected" : "")} aria-label="Parent Tenancy Info" aria-describedby="navigation-oci-parent-count" aria-current={discoveryPage ? "page" : undefined} onClick={event=>followLink(event,"/oci/discovery",navigate)}><span>Parent Tenancy Info</span><OciParentDriftCount expired={expired}/></a>}
           <a
             className={"nav-item" + (mappingPage ? " selected" : "")}
             href="/organization-mapping"
@@ -247,7 +256,7 @@ export function App() {
               !auditPage &&
               !organizationPage &&
               !tenancyPage &&
-              !mappingPage && !configurationPage && !driftPage
+              !mappingPage && !configurationPage && !driftPage && !discoveryPage
                 ? " selected"
                 : "")
             }
@@ -257,7 +266,7 @@ export function App() {
               !auditPage &&
               !organizationPage &&
               !tenancyPage &&
-              !mappingPage && !configurationPage && !driftPage
+              !mappingPage && !configurationPage && !driftPage && !discoveryPage
                 ? "page"
                 : undefined
             }
@@ -289,7 +298,7 @@ export function App() {
               {notice}
             </p>
           )}
-          {driftPage ? <ConfigurationDrift key={path} identifier={path==="/configuration/drift"?null:path.slice("/configuration/drift/".length)} expired={expired} navigate={navigate}/> : configurationPage ? <Baselines expired={expired} navigate={navigate} /> : tenancyPage ? (
+          {discoveryPage ? (discoveryStatus.isPending ? <p role="status">Checking OCI discovery availability…</p> : discoveryStatus.data?.enabled ? <OciDiscovery expired={expired} providerMode={discoveryStatus.data.provider_mode}/> : discoveryStatus.isError && !(discoveryStatus.error instanceof ApiError && discoveryStatus.error.status === 404) ? <><h1 tabIndex={-1}>Parent Tenancy Info unavailable</h1><p role="alert">Discovery availability could not be verified.</p><button className="button secondary" onClick={()=>void discoveryStatus.refetch()}>Try again</button></> : <><h1 tabIndex={-1}>Parent Tenancy Info unavailable</h1><p>This deployment has no available OCI discovery connection.</p></>) : driftPage ? <ConfigurationDrift key={path} identifier={path==="/configuration/drift"?null:path.slice("/configuration/drift/".length)} expired={expired} navigate={navigate}/> : configurationPage ? <Baselines expired={expired} navigate={navigate} /> : tenancyPage ? (
             <Tenancies
               identifier={
                 path === "/tenancies" ? null : path.slice("/tenancies/".length)

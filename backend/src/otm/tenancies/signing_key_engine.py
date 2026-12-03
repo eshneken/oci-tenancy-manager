@@ -23,6 +23,8 @@ class SigningRotationState(Contract):
     phase: Literal["stage", "upload", "verify", "activate", "retire", "complete"] = "stage"
     candidate: SigningKeyVersion | None = None
     uploaded: ManagedSigningKey | None = None
+    # Commit before custody egress; resumed attempts may discover an exact version but never stage.
+    stage_dispatched: bool = False
     upload_dispatched: bool = False
     retire_dispatched: bool = False
 
@@ -72,6 +74,14 @@ class SigningKeyRotationEngine:
             raise SigningRotationBlocked("SIGNING_KEY_INVENTORY_UNAVAILABLE")
         return facts
 
+    # Unknown slots introduced during any rotation phase remain untouched and block completion.
+    def rotation_inventory(self, material, context, state):
+        facts = self.inventory(material, context)
+        expected = {state.old.version.fingerprint, state.candidate.fingerprint}
+        if any(key.fingerprint not in expected for key in facts.keys) or len(facts.keys) > 2:
+            raise SigningRotationBlocked("SIGNING_KEY_SLOT_REVIEW")
+        return facts
+
     # Probe the exact private version only; public listing cannot establish signer readiness.
     def probe(self, version, context):
         material = self.custody.material(version)
@@ -87,10 +97,14 @@ class SigningKeyRotationEngine:
     def retirement(self, state, context, checkpoint):
         replacement = self.replacement(state, context)
         candidate = self.probe(state.candidate, context)
-        facts = self.inventory(candidate, context)
+        facts = self.rotation_inventory(candidate, context, state)
         if retired_inventory(facts, replacement, self.clock()):
             self.probe(state.candidate, context)
             return self.save(state.model_copy(update={"phase": "complete"}), checkpoint)
+        # Persisted dispatch owns the one DELETE even while a stale inventory still lists the key.
+        # Absence may reconcile later; visibility is never permission to send a second retirement.
+        if state.retire_dispatched:
+            raise SigningRotationBlocked("SIGNING_KEY_RETIREMENT_UNVERIFIED")
         old = next(
             (key for key in facts.keys if key.provider_key_id == state.old.provider_key_id), None
         )
@@ -99,7 +113,7 @@ class SigningKeyRotationEngine:
         # A crash after this commit leaves exact-key reconciliation, never a new target.
         state = self.save(state.model_copy(update={"retire_dispatched": True}), checkpoint)
         self.provider.retire(state.old, candidate, context)
-        facts = self.inventory(candidate, context)
+        facts = self.rotation_inventory(candidate, context, state)
         if not retired_inventory(facts, replacement, self.clock()):
             raise SigningRotationBlocked("SIGNING_KEY_RETIREMENT_UNVERIFIED")
         self.probe(state.candidate, context)
@@ -113,7 +127,14 @@ class SigningKeyRotationEngine:
         if state.phase == "complete":
             return state
         if state.phase == "stage":
-            candidate = self.custody.stage(state.old, context)
+            if state.stage_dispatched:
+                reconcile = getattr(self.custody, "reconcile_stage", None)
+                candidate = reconcile(state.old, context) if reconcile is not None else None
+                if candidate is None:
+                    raise SigningRotationBlocked("SIGNING_KEY_CANDIDATE_UNAVAILABLE")
+            else:
+                state = self.save(state.model_copy(update={"stage_dispatched": True}), checkpoint)
+                candidate = self.custody.stage(state.old, context)
             SigningKeyReplacement(context=context, old=state.old, candidate=candidate)
             if candidate.material_created_at > self.clock():
                 raise SigningRotationBlocked("SIGNING_KEY_CANDIDATE_UNAVAILABLE")
@@ -140,10 +161,7 @@ class SigningKeyRotationEngine:
         old = self.custody.material(state.old.version)
         if old.version != state.old.version:
             raise SigningRotationBlocked("SIGNING_KEY_CUSTODY_CHANGED")
-        facts = self.inventory(old, context)
-        expected = {state.old.version.fingerprint, state.candidate.fingerprint}
-        if any(key.fingerprint not in expected for key in facts.keys) or len(facts.keys) > 2:
-            raise SigningRotationBlocked("SIGNING_KEY_SLOT_REVIEW")
+        facts = self.rotation_inventory(old, context, state)
         match = next(
             (key for key in facts.keys if key.fingerprint == state.candidate.fingerprint), None
         )

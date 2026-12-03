@@ -195,3 +195,15 @@ it("rejects fifty-one quota statements", async () => {
   expect(c.write).not.toHaveBeenCalled();
   c.client.clear();
 });
+
+// OCI templates are retained exactly, with evaluation clearly owned by Oracle rather than Atlas.
+it("edits a documented OCI tag variable without expanding it",async()=>{
+ const c=mount({configured:true,publication_mode:"oci",draft});
+ await userEvent.click(await screen.findByRole("button",{name:"Edit draft"}));
+ expect(screen.getByText("${iam.principal.name}",{exact:true})).toBeVisible();
+ expect(screen.getByText(/OCI resolves them when a resource is created/)).toBeVisible();
+ fireEvent.change(screen.getByLabelText("Value 1"),{target:{value:"${iam.principal.name}"}});
+ await userEvent.click(screen.getByRole("button",{name:"Save draft"}));
+ await waitFor(()=>expect(c.write).toHaveBeenCalled());
+ expect(c.write.mock.calls[0][0].content.tag_defaults).toEqual([{key:"Environment",value:"${iam.principal.name}"}]);
+});

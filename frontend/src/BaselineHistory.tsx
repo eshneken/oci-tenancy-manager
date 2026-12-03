@@ -12,7 +12,7 @@ export function PublishedBaseline({ version, navigate, back, headingId }: { vers
     <a className="baseline-backlink" href={origin.path} onClick={event => { if(back && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.button) {event.preventDefault();back.close();} else followLink(event,origin.path,navigate);}}>← {origin.label}</a>
     <h2 id={headingId} tabIndex={-1}>Published baseline v{version.version_number}</h2>
     <p>Published by {version.published_by_name} · {new Date(version.published_at!).toLocaleString("en-US",{timeZone:"UTC",timeZoneName:"short"})}</p>
-    <p className="notice">Simulated validation. This immutable version has not been validated or applied in OCI.</p>
+    <p className="notice">{version.publication_mode === "oci" ? "Structural validation only. OCI policy grammar, billing currency and live application must still be verified during onboarding." : "Simulated validation. This immutable version has not been validated or applied in OCI."}</p>
     {(["policy_statements","quota_statements"] as const).map((field,index)=><section className="baseline-block" key={field}>
       <label><span id={`published-${field}`}>{index===0?"Policy statements":"Quota statements"}</span><textarea aria-labelledby={`published-${field}`} readOnly rows={8} value={version.content[field].join("\n")}/></label>
     </section>)}
@@ -60,7 +60,7 @@ export function BaselineHistory({ data, openDraft, navigate, expired, published,
       else setError(failure instanceof ApiError && failure.status===409
         ? "The draft changed. Close this dialog and refresh before continuing."
         : failure instanceof ApiError && failure.status===400
-        ? "Local validation failed. This profile requires a whole-unit USD budget. Save corrections before publishing."
+        ? data.publication_mode === "oci" ? "Structural validation failed. Review the saved statements and whole-unit budget before publishing." : "Local validation failed. This profile requires a whole-unit USD budget. Save corrections before publishing."
         : "Publication could not be confirmed. Retry safely or close and refresh to check the saved version.");
     } finally { if(!signal.aborted) setBusy(false); }
   }
@@ -68,12 +68,12 @@ export function BaselineHistory({ data, openDraft, navigate, expired, published,
   const versions=[...(data.draft?[data.draft]:[]),...(data.items??[])];
   return <>
     <p className="notice">Latest published baseline (default for new tenancies): {data.latest ? <a href={`/configuration?baseline=${data.latest.id}`} onClick={event=>followLink(event,`/configuration?baseline=${data.latest!.id}`,navigate)}>Version {data.latest.version_number}</a> : "None published"}. Publication alone leaves existing tenancies and already-started operations unchanged.</p>
-    <p className="notice">Published versions are immutable snapshots. Local validation checks structure and the simulated USD profile; Updates here use local simulation; live OCI validation and application are not enabled.</p>
+    <p className="notice">{data.publication_mode === "oci" ? "Published versions are immutable recipes. Publication checks structure only; it does not apply resources or prove OCI grammar, billing currency or access." : "Published versions are immutable snapshots. Local validation checks structure and the simulated USD profile; Updates here use local simulation; live OCI validation and application are not enabled."}</p>
     <section className="table-panel"><div className="table-scroll" role="region" aria-label="Baseline versions" tabIndex={0}><table><caption className="sr-only">Baseline versions, newest publications first</caption>
       <thead><tr><th>Version</th><th>Status</th><th>Created / published (UTC)</th><th>Published by</th><th>Action</th></tr></thead>
       <tbody>{versions.map(version=><tr key={version.id}>
         <td>Version {version.version_number}{version.id===data.latest?.id && <div className="muted">Latest published</div>}</td>
-        <td><span className="baseline-version-status">{version.published_at?"Published · simulated":"Draft"}</span></td>
+        <td><span className="baseline-version-status">{version.published_at?(version.publication_mode === "oci" ? "Published · OCI recipe" : "Published · simulated"):"Draft"}</span></td>
         <td>{new Date(version.published_at??version.created_at).toLocaleString("en-US",{timeZone:"UTC",timeZoneName:"short"})}</td>
         <td>{version.published_by_name??"—"}</td>
         <td>{version.published_at?<div className="baseline-version-actions"><a href={`/configuration?baseline=${version.id}`} onClick={event=>followLink(event,`/configuration?baseline=${version.id}`,navigate)}>View version</a></div>:<div className="baseline-version-actions"><button className="button secondary" onClick={openDraft}>Open draft</button><button className="button secondary" disabled={!data.publication_available} onClick={()=>{setTarget(version);setError("");}}>Publish</button></div>}</td>
@@ -90,7 +90,7 @@ export function BaselineHistory({ data, openDraft, navigate, expired, published,
       <h2 ref={heading} tabIndex={-1} id="publish-baseline-title">Publish baseline v{target?.version_number}?</h2>
       <p>The saved draft becomes immutable and automatically becomes the default for new create/import operations. Start a new baseline for later changes.</p>
       <p>{target?.content.policy_statements.length} policy statements · {target?.content.quota_statements.length} quota statements · {String(target?.content.monthly_budget_amount??"").replace(/\.0+$/,"")} {target?.content.budget_currency} / month</p>
-      <p>Local simulation checks only. No tenancy will be changed. Existing tenancies and already-started operations are unchanged.</p>
+      <p>{data.publication_mode === "oci" ? "Structural checks only. No OCI changes occur when publishing. Existing tenancies and already-started operations are unchanged." : "Local simulation checks only. No tenancy will be changed. Existing tenancies and already-started operations are unchanged."}</p>
       {error && <p role="alert" className="alert">{error}</p>}
       <div className="dialog-actions"><button className="button secondary" disabled={busy} onClick={cancel}>Cancel</button><button className="button primary" disabled={busy} onClick={()=>void confirm()}>{busy?"Publishing…":"Publish baseline"}</button></div>
     </dialog>

@@ -47,7 +47,9 @@ credential/version relationship. Reuse that OCID for all password rotations. Exi
 `current_version_id` means the last reconciled version record for a recovery password; it remains
 useful evidence but is not an instruction to retrieve that historical version. `staged_version_id`
 identifies an in-progress candidate. No redundant new secret-locator table/column is needed.
-A secret replacement/rebinding is an explicit audited action, not automatic fallback by display name.
+A secret replacement or rebinding is an explicit audited action. Rotation keeps the original
+secret name and OCID, including for legacy names. The [approved readable naming rule](22-credential-security-lifecycles.md#readable-names-for-new-oci-vault-secrets)
+applies to new OCI secrets and leaves existing exact bindings readable.
 
 The four-hour exposure rule remains. Each authorized retrieval records the actual disclosed version;
 repeated requests in an active window retain the original deadline. If Vault CURRENT changes during

@@ -143,3 +143,11 @@ def pg_engine():
         yield engine
     finally:
         engine.dispose()
+
+
+# Unit and disposable database checks advance retry schedules without real OCI propagation waits.
+# Retry-specific tests inject a recorder and assert the exact production delay sequence separately.
+@pytest.fixture(autouse=True)
+def no_oci_read_backoff_waits(monkeypatch):
+    monkeypatch.setattr("otm.providers.read_backoff_oci.read_sleep", lambda seconds: None)
+    monkeypatch.setattr("otm.providers.read_backoff_oci.uniform", lambda lower, upper: upper)

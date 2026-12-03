@@ -41,6 +41,19 @@ Use lowercase, hyphenated `otm` names. Spell environments `development`, `stagin
   `otm-github-development` and `otm-sso-development`.
 - IAM policies and groups use `otm-<environment>-<purpose>`, such as
   `otm-development-github-infrastructure` and `otm-development-users`.
+- In managed child tenancies, use username `otm-automation` with given name `OTM Application`
+  and family name `Automation`, and username `otm-recovery` with given name `OTM Recovery`
+  and family name `Administrator`. Use the joined given and family names for the display names.
+  Preserve the human owner's display name from Atlas. These labels apply to operational child
+  users only. Corporate administrator profiles retain their own names.
+- New OCI bootstrap secrets use `otm-bootstrap-key-<tenancy-label>-<suffix>`, such as
+  `otm-bootstrap-key-exampletenancy-123456789abc`. Derive the stable 12-character lowercase hex
+  suffix from the first 12 hex characters of the exact credential UUID for the attempt. Permanent
+  credentials use `otm-automation-key-<tenancy-label>` and `otm-recovery-password-<tenancy-label>`.
+  Freeze the initial label at binding. Rotations add versions under the original name and secret
+  OCID, even if the tenancy display name changes. A name collision holds for review. Preserve
+  existing names and ownership markers, and read legacy secrets through their exact bindings.
+  Use immutable IDs, ownership markers and recorded bindings to establish authority.
 
 Write neutral descriptions that explain what the resource does. Keep ports, activation status,
 organization-specific references, and personal information out of names and descriptions. Keep
@@ -56,6 +69,38 @@ Retain OCIDs for Terraform lookups and resource bindings, and in IAM conditions 
 does not have an equivalent documented scope. Preserve exact workload, federation, Vault,
 compartment and other immutable identity bindings where required for isolation.
 
+### Application policy consolidation
+
+Minimize the number of OCI policies by collecting related application permission statements
+in one human-inspectable policy per environment or managed child tenancy. Keep application
+runtime grants separate from bootstrap and infrastructure deployment grants. Development
+uses `otm-development-localapp`, staging uses `otm-staging-application`, and production uses
+`otm-production-application`. Extend the existing application policy as tenancy, organization,
+identity, Vault and other runtime capabilities grow. Preserve independent principal and target
+conditions inside that policy. Apply the same consolidation preference to policies and related
+IAM artifacts created in child tenancies. Introduce another policy only for a concrete ownership,
+security-boundary or OCI service-limit requirement, and document the reason.
+
+### OCI request efficiency
+
+Route child-tenancy regional service operations to the child's verified home region. Do not use
+another region as a fallback or run cross-region diagnostic probes unless the user requests them.
+Parent organization and Vault operations retain their own verified scope and region; identity-domain
+requests retain the exact discovered domain endpoint. Do not attribute a same-region failure to
+cross-region propagation without request-specific evidence.
+
+Use the approved temporary bootstrap child identity for the full initial setup: automation and
+recovery/owner users, child assignments, recovery policy and baseline. Authenticate the permanent
+automation identity only after setup, during finalization, and independently verify its required
+access before deleting either temporary administrator. Resumes reuse retained receipts; never
+replay setup or fall back to bootstrap after finalization/retirement begins.
+
+For V1 OCI request efficiency, reduce and measure redundant verification calls before adding
+coordination machinery. The user has rejected shared quota admission/accounting for now. Do not
+add it or substitute fixed per-operation waits for request reduction. Account for concurrent users
+and background work when measuring traffic; preserve exact-target authorization and independent
+post-write verification.
+
 ### Terraform environment parity
 
 For every Terraform change, compare the corresponding development, staging and production
@@ -67,6 +112,16 @@ mock suites and `scripts/check_infrastructure.sh` before declaring the Terraform
 complete. Parity review and mock plans do not authorize a live apply.
 
 ## UI/UX review
+
+All UI changes require the user's approval before implementation, including copy, labels, layouts,
+controls and workflow presentation. Reviewer recommendations do not authorize UI changes.
+Keep pilot qualification procedures, manual test attestations and development-only instructions in
+operator/testing documentation; do not inject them into the product UI. Preserve approved wording
+and workflows unless the user explicitly approves a change.
+
+Prioritize connecting existing simulated screens and workflows to real OCI data and operations.
+Discuss and obtain the user's agreement before adding a new screen. The OCI discovery screen
+is an explicitly approved exception for the initial provider qualification flow.
 
 The user has authorized a persistent UI/UX review subagent, `ui_ux_review`, alongside the
 code-documentation agent. Reuse that agent for UI changes. If it is unavailable in a later
@@ -108,6 +163,13 @@ quality gates in the name of simplicity. D54 selects Vault CURRENT for normal re
 retrieval and manual paused database restore; the withdrawn C6-A control/journal is not V1 work.
 
 
+Tenancy workflows require an administrator-authored, published configuration baseline before
+new create/import or other tenancy commands may be admitted. An editable draft is insufficient.
+Enforce the prerequisite server-side, including independent maintenance/configuration command
+paths; read-only parent information remains available. Atlas owns its registry: discovery never
+creates a registration or owner association. Parent drift compares exact OCI child OCIDs with
+that workspace's Atlas records, rather than treating OCI organization inventory as the registry.
+
 ## Repository layout and design finalization
 
 Keep current application design under `docs/engineering-design`, production contracts under
@@ -143,6 +205,11 @@ security; this visual decision does not authorize Git check-ins or publishing.
 
 
 ## Saved local preview consistency
+
+New provider-backed screens must support both the real OCI provider and the simulated
+provider through the same application interface. Backfill simulated behavior and synthetic
+tests as each flow is added, so the saved 8443 demo can receive it in a later matched release.
+Clearly identify simulated observations in the interface.
 
 As of 9 November 2026, 8444 is retired and 8443 is the only saved local review instance.
 Do not create additional persistent review instances unless the user requests them. Required
@@ -215,3 +282,31 @@ Run frontend unit tests and browser tooling **sequentially** with
 and worker exits. Wait for one frontend-consuming lane to finish before starting the other.
 Backend-only unit and documentation checks can remain independent. This scheduling rule changes
 no tests, required gates, coverage threshold or timeout.
+
+
+## OCI read retries and eventual consistency
+
+For every new OCI operation, inventory all provider interactions in its design: preflight reads,
+asynchronous work-request polling, post-acknowledgement readback, inter-step checkpoints, readiness
+and final verification. Apply this to import, deletion, tenancy-user enrollment and every future
+provider slice; a retry only around final readback is not complete coverage.
+
+Reuse `backend/src/otm/providers/read_backoff_oci.py`. Give each eligible read or small verification
+group exactly one bounded retry owner, with exponential backoff/jitter and a current authority,
+revision and immutable-target check before each attempt. Successful reads must not incur fixed
+pauses. Do not stack SDK retries with application retries or repeat an entire verified baseline.
+SDK operation defaults differ; inspect and explicitly configure them. Account for throttling,
+transport failures and successful responses whose exact expected state is not visible yet.
+
+Never put a create, update, authentication attempt, grant, password write or deletion inside a retry
+callback. Retain the original receipt, request token, immutable IDs, version/digest and CAS guards.
+Unknown writes require read-only reconciliation, not a resend. A preflight read-authority check
+must not mark a request as sent. Different scope/identity/key/content, invalid metadata and TLS
+failures must stop immediately. A delayed deletion read must still prove positive authorized
+inventories; a 404 alone is insufficient. Backoff must not extend the 30-second readiness proof.
+
+For each operation, test transient recovery, exhaustion before/after egress, cancellation/revocation
+while waiting, exact mutation counts across retries/redelivery and absence of unrelated writes.
+Use the actual pinned SDK exception classes. Record intentional non-retrying reads and live-only
+qualification gaps in the design/test manifest. Include this audit in security and documentation
+review before declaring a provider flow ready. No UI copy or new screen is implied by this policy.

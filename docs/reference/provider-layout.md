@@ -67,3 +67,21 @@ custody, readiness and repair remain outside this checkpoint. Local simulation q
 Current user-facing terminology and independently implemented assignment checks are described in
 [Required users](required-users-screen.md) and the [assignment field map](administrator-assignments.md).
 The extraction checkpoint itself did not add those later capabilities.
+
+## OCI creation foundation — 30 November 2026
+
+The real creation source is separate from simulator execution and remains unmounted. Its current
+[source and qualification boundary](tenancy-onboarding.md#oci-creation-implementation-boundary--30-november-2026)
+records component evidence and the remaining runtime/publication work.
+
+| Source | Boundary |
+|---|---|
+| [Child identity and access](../../backend/src/otm/providers/onboarding_identity_oci.py), [assignment deltas](../../backend/src/otm/providers/onboarding_access_oci.py) | Explicit child signer, immutable SCIM/native pairs, purpose capabilities, exact native group/role/key receipts |
+| [Child baseline](../../backend/src/otm/providers/onboarding_baseline_oci.py) | Frozen policy/quota/budget/tag objects, exact ancestry, independent GETs; billing currency requires separate proof |
+| [Recovery Console compiler](../../backend/src/otm/providers/onboarding_console_oci.py) | Fixed SCIM Groups, NetworkPerimeters, Conditions, ConditionGroups and Rules creates/reads; projected Apps/Policies reads; policy PATCH and activation absent |
+| [Permanent signer](../../backend/src/otm/providers/onboarding_signer_oci.py), [audit gate](../../backend/src/otm/tenancies/signer_oci.py) | Exact operation Vault version, independent permanent-key authentication, returned-client binding and current approval/revision fences; unmounted |
+| [Write transport](../../backend/src/otm/providers/oci_write_transport.py) | Standard pinned SDK, non-refreshing local signer, zero hidden header retries/redirects/adapter retries; hosted refresh qualification pending |
+| [Vault writer](../../backend/src/otm/secrets/vault_writer_oci.py) | Exact custody binding/version/commitment, candidate promotion and explicitly authorized delayed bootstrap-secret deletion |
+
+The historical [design API inventory](../contracts/oci-provider-call-inventory.json) remains a dated
+SDK source study, not an inventory of currently mounted routes or live-qualified permissions.

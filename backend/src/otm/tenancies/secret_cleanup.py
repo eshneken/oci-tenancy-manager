@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 from typing import Annotated, Literal
-from uuid import UUID
 
 from pydantic import Field, model_validator
 
@@ -12,6 +11,7 @@ from otm.providers.secret_versions import (
     SecretVersionInventory,
     VersionNumber,
 )
+from otm.secrets.names import managed_secret_name as managed_secret_name
 
 
 # The host supplies current operation state under its existing per-tenancy rotation serialization.
@@ -62,23 +62,6 @@ class SecretCleanupPlan(Contract):
     can_create_version: bool
     schedule_versions: tuple[VersionNumber, ...]
     deletion_at: UtcInstant
-
-
-# UUIDs avoid employee PII, tenancy-name changes and caller-controlled suffixes in secret names.
-def managed_secret_name(identity: UUID, purpose: str) -> str:
-    if (
-        not isinstance(identity, UUID)
-        or not isinstance(purpose, str)
-        or purpose
-        not in {
-            "automation-key",
-            "recovery-password",
-            "bootstrap-key",
-        }
-    ):
-        raise ValueError("MANAGED_SECRET_NAME_INVALID")
-    name = f"otm-{identity}-{purpose}"
-    return name
 
 
 # Keep the newest five unscheduled versions plus CURRENT/PREVIOUS/PENDING and explicit pins.

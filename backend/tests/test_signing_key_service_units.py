@@ -98,6 +98,8 @@ def test_rows_and_readonly_snapshot():
 )
 def test_explicit_request_guards(mode):
     c = worker_case()
+    # This existing managed installation has a publication; unrelated scalar reads remain absent.
+    c.connection.scalar.side_effect = lambda query: "otm_baseline_version" in str(query)
     queue = Mock()
     service = SigningKeys(c.store, c.loader, queue)
     c.store._write.return_value = nullcontext((c.connection, c.a.workspace_id, c.clock()))

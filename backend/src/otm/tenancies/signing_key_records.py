@@ -44,10 +44,12 @@ def current_key(head):
 
 
 # Reference-only native deferral is committed together with immutable scoped operation intent.
-def admit(connection, intent, actor, at, enqueuer, *, identifier=None):
+def admit(connection, intent, actor, at, enqueuer, *, identifier=None, scheduled_rotation=False):
     identifier, event = identifier or uuid4(), uuid4()
     data = IntentEventData(intent=intent, actor=actor).model_dump(mode="json")
-    future = intent.due_at is not None and intent.due_at > at
+    # Original OCI enrollment may occur after the preparation date but before the hard deadline.
+    # Preserve background priority and the due-wait state even when its native delay is zero.
+    future = scheduled_rotation or intent.due_at is not None and intent.due_at > at
     connection.execute(
         operation.insert().values(
             id=identifier,

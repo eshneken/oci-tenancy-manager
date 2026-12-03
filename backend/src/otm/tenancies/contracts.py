@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 from otm.configuration.contracts import BaselineVersion
 from otm.contracts import Contract, Text, UtcInstant
 from otm.email_policy import EmailContacts
+from otm.providers.creation_contracts import ChildCreationRequest
 from otm.providers.inspection_contracts import TenancyOcid
 from otm.tenancies.import_contracts import AdoptedIdentity
 from otm.tenancies.owner_access_contracts import OwnerAdministration
@@ -192,6 +193,30 @@ class LifecycleTarget(Contract):
 
 # The committed immutable intent contains no passwords, PEM keys or raw source-feed content.
 class OrganizationIntent(Contract):
+    # Display hint for new prechecked requests; omitted from historical intent hashes.
+    name_availability_checked: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Only the separate OCI dispatcher may consume v5; omit this field from historical hashes.
+    oci_creation_request: ChildCreationRequest | None = Field(
+        default=None, exclude_if=lambda value: value is None, repr=False
+    )
+    # New creation consent includes retiring its unused bootstrap secret after a proven rejection.
+    oci_cleanup_rejected_bootstrap: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Trusted subscription and naming facts are frozen independently of the authored budget.
+    oci_billing_currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    oci_resource_environment: Literal["development", "staging", "production"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Server-frozen owner behavior for new OCI creation: email login, full capabilities and
+    # Oracle welcome mail. Omission preserves already-accepted legacy requests and audit bytes.
+    oci_owner_profile: Literal["email-1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     member_domain_ocid: str | None = Field(default=None, exclude_if=lambda value: value is None)
     import_adoption_contract: Literal["import-adoption-1"] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -213,7 +238,7 @@ class OrganizationIntent(Contract):
     pending_tenancy_id: UUID | None = None
     pending_association_id: UUID | None = None
     # Existing accepted intents retain the original one-step simulator when this is absent.
-    onboarding_version: Literal[1, 2, 3, 4] | None = None
+    onboarding_version: Literal[1, 2, 3, 4, 5] | None = None
     # New opted-in captures may register a simulated connection; absence preserves legacy bytes.
     presence_connection_contract: Literal["simulated-user-presence-1"] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -252,6 +277,49 @@ class OrganizationIntent(Contract):
     # New setup graphs cannot silently omit configuration or reuse a legacy action boundary.
     @model_validator(mode="after")
     def baseline_setup_required(self):
+        if self.onboarding_version == 5:
+            request = self.oci_creation_request
+            if (
+                self.action != "create_tenancy"
+                or request is None
+                or self.target.tenancy_ocid is not None
+                or self.pending_tenancy_id is None
+                or self.pending_association_id is None
+                or self.baseline is None
+                or self.baseline.publication_mode != "oci"
+                or self.oci_resource_environment is None
+                or self.oci_billing_currency is None
+                or self.baseline.content.budget_currency != self.oci_billing_currency
+                or self.name != request.name
+                or self.home_region != request.home_region
+                or self.email_contacts is None
+                or self.email_contacts.activation != request.activation
+                or any(
+                    value is not None
+                    for value in (
+                        self.presence_connection_contract,
+                        self.automation_key_inventory_contract,
+                        self.signing_key_rotation_contract,
+                    )
+                )
+            ):
+                raise ValueError("OCI_CREATION_INTENT_REQUIRED")
+            if self.oci_owner_profile is not None and not self.email_contacts.owner.original_email:
+                raise ValueError("OCI_OWNER_EMAIL_REQUIRED")
+            from otm.configuration.contracts import BaselinePublicationEvidence
+
+            BaselinePublicationEvidence(
+                qualification_version="baseline-structure-oci-1",
+                baseline=self.baseline,
+            )
+            return self
+        if (
+            self.oci_creation_request is not None
+            or self.oci_billing_currency is not None
+            or self.oci_resource_environment is not None
+            or self.oci_owner_profile is not None
+        ):
+            raise ValueError("OCI_CREATION_DISPATCH_REQUIRED")
         if self.import_adoption_contract is not None and (
             self.action != "import_tenancy"
             or self.tenancy_kind != "shared"
@@ -286,11 +354,15 @@ class OrganizationIntent(Contract):
 
 # Public receipt distinguishes a real application decision from queued simulated provider work.
 class ActionReceipt(Contract):
+    # Distinguish a preflight-checked queue admission from an old unresolved creation receipt.
+    name_availability_checked: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     operation_id: UUID | None
     state: Literal[
         "queued", "succeeded", "running", "needs_attention", "failed", "cancelled", "waiting"
     ]
-    provider_mode: Literal["simulated", "application"]
+    provider_mode: Literal["simulated", "application", "oci"]
     accepted_at: UtcInstant
 
 

@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -20,6 +21,7 @@ import type {
   TenancyDetail,
   TenancyDirectory,
   TenancyView,
+  OperationDetail,
 } from "../src/contracts";
 
 const id = "11111111-1111-4111-8111-111111111111";
@@ -31,6 +33,18 @@ const employee = {
   name: "Synthetic <employee>",
   email: "employee@example.test",
 };
+
+// Model the existing safe operation projection; no test invents a provider or tenancy write API.
+function createProgress(state: "queued"|"failed"|"needs_attention"|"waiting", code: string): OperationDetail {
+  return {
+    operation: {id: op, kind: "organization_action", state, stage: "Create OCI tenancy",
+      accepted_at: time, updated_at: time, completed_at: state === "failed" ? time : null,
+      initiated_by: "Synthetic operator", target_tenancy_ocid: null, provider_mode: "oci"},
+    creation_correction: code === "OCI_CREATE_NAME_TAKEN" ? {person_id:id,name:"takenchild",home_region:"us-phoenix-1",tenancy_kind:"shared"} : null,
+    steps: [{step_key: "oci:create_child",state: code === "OCI_CREATE_ACCEPTED" ? "verified" : "needs_attention",
+      attempt_number: 1, safe_code: code, verified_at: null}], events: [], events_limited: false,
+  };
+}
 const recipient = { id: other, name: "New owner", email: "owner@example.test" };
 const tenant: TenancyView = {
   id,
@@ -109,6 +123,7 @@ const detail: TenancyDetail = {
   compartment_parents: [{ name: "Projects", ocid: tenant.tenancy_ocid }],
 };
 const inventory: TenancyDirectory = {
+  provider_mode: "simulated",
   items: [tenant],
   total: 26,
   page: 1,
@@ -167,6 +182,7 @@ function dialog(
 ) {
   vi.spyOn(api, "personWorkflow").mockResolvedValue(data);
   vi.spyOn(api, "tenancy").mockResolvedValue(detail);
+  if (data.provider_mode === "oci") vi.spyOn(api, "operation").mockResolvedValue(createProgress("waiting", "OCI_CREATE_ACCEPTED"));
   const submit = vi.spyOn(api, "organizationAction").mockResolvedValue({
     operation_id: op,
     state: "queued",
@@ -211,7 +227,7 @@ describe("Organization action dialogs", () => {
     ).toBeDisabled();
     await userEvent.type(
       screen.getByLabelText("Requested tenancy name"),
-      "examplechild",
+      "example-child-1",
     );
     await userEvent.selectOptions(
       screen.getByLabelText("Home region"),
@@ -243,7 +259,7 @@ describe("Organization action dialogs", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Create tenancy" }),
     );
-    await screen.findByText(/That tenancy name is already registered in OTM/);
+    await screen.findByText(/That tenancy name is taken/);
     expect(screen.queryByText("Operation accepted")).toBeNull();
     expect(c.onClose).not.toHaveBeenCalled();
     expect(name).toHaveValue("takenchild");
@@ -267,6 +283,164 @@ describe("Organization action dialogs", () => {
     );
     expect(second.client_request_key).not.toBe(first.client_request_key);
     expect(c.submit).toHaveBeenCalledTimes(2);
+  });
+
+  // Closing the error keeps the form, choices and rejected-name fence without another request.
+  it("dismisses only the duplicate error and lets the operator edit the name", async () => {
+    const c = dialog(preview, "create_tenancy");
+    c.submit.mockRejectedValueOnce(new WorkflowError(409, "DISTINCT_TENANCY_NAME_REQUIRED"));
+    await userEvent.type(await screen.findByLabelText("Requested tenancy name"), "takenchild");
+    await userEvent.selectOptions(screen.getByLabelText("Home region"), "us-phoenix-1");
+    await userEvent.click(screen.getByRole("button", { name: "Create tenancy" }));
+    await screen.findByText(/That tenancy name is taken/);
+    const requests = vi.mocked(api.personWorkflow).mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(c.onClose).not.toHaveBeenCalled();
+    expect(c.container.querySelector("dialog")).toHaveAttribute("open");
+    expect(screen.queryByText(/That tenancy name is taken/)).toBeNull();
+    expect(screen.getByLabelText("Requested tenancy name")).toHaveValue("takenchild");
+    expect(screen.getByLabelText("Requested tenancy name")).toHaveFocus();
+    expect(screen.getByLabelText("Requested tenancy name")).toHaveAttribute("aria-invalid","true");
+    expect(screen.getByLabelText("Home region")).toHaveValue("us-phoenix-1");
+    expect(screen.getByRole("button",{name:"Create tenancy"})).toBeDisabled();
+    await userEvent.clear(screen.getByLabelText("Requested tenancy name"));
+    await userEvent.type(screen.getByLabelText("Requested tenancy name"),"differentchild");
+    expect(screen.getByRole("button",{name:"Create tenancy"})).toBeEnabled();
+    expect(api.personWorkflow).toHaveBeenCalledTimes(requests);
+    expect(c.submit).toHaveBeenCalledTimes(1);
+  });
+
+  // An asynchronous provider rejection restores the same form and a changed name starts new work.
+  it("corrects a confirmed OCI duplicate in place and retains the refreshed context", async () => {
+    const c = dialog({...preview, provider_mode: "oci"});
+    c.submit.mockResolvedValue({operation_id: op,state:"queued",provider_mode:"oci",accepted_at:time,name_availability_checked:true});
+    let finish!: (result: OperationDetail) => void;
+    vi.mocked(api.operation).mockReturnValue(new Promise(resolve => {finish=resolve;}));
+    await userEvent.selectOptions(await screen.findByLabelText("Action"), "create_tenancy");
+    let name = screen.getByLabelText("Requested tenancy name");
+    await userEvent.type(name,"takenchild");
+    await userEvent.selectOptions(screen.getByLabelText("Home region"),"us-phoenix-1");
+    await userEvent.selectOptions(screen.getByLabelText("Tenancy type"),"shared");
+    const refreshed = {...preview,provider_mode:"oci" as const,context:{...preview.context,registry_revision:99}};
+    vi.mocked(api.personWorkflow).mockResolvedValue(refreshed);
+    await userEvent.click(screen.getByRole("button",{name:"Create tenancy"}));
+    await screen.findByText("Operation accepted");
+    expect(screen.getByRole("link",{name:"View operation"})).toHaveAttribute("href","/operations/"+op);
+    finish(createProgress("failed","OCI_CREATE_NAME_TAKEN"));
+    await screen.findByText(/That tenancy name is taken/);
+    name = screen.getByLabelText("Requested tenancy name");
+    await waitFor(()=>expect(name).toHaveFocus());
+    expect(name).toHaveValue("takenchild");
+    expect(name).toHaveAttribute("aria-invalid","true");
+    expect(name).toHaveAccessibleDescription(/That tenancy name is taken/);
+    expect(screen.getByLabelText("Action")).toHaveValue("create_tenancy");
+    expect(screen.getByLabelText("Home region")).toHaveValue("us-phoenix-1");
+    expect(screen.getByLabelText("Tenancy type")).toHaveValue("shared");
+    expect(screen.getByRole("button",{name:"Create tenancy"})).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText("Tenancy type"),"individual");
+    expect(screen.getByRole("button",{name:"Create tenancy"})).toBeDisabled();
+    vi.mocked(api.operation).mockResolvedValue({...createProgress("waiting","OCI_CREATE_ACCEPTED"),operation:{...createProgress("waiting","OCI_CREATE_ACCEPTED").operation,id:other}});
+    c.submit.mockResolvedValue({operation_id:other,state:"queued",provider_mode:"oci",accepted_at:time});
+    await userEvent.clear(name);
+    await userEvent.type(name,"availablechild");
+    await userEvent.click(screen.getByRole("button",{name:"Create tenancy"}));
+    await screen.findByText("Operation accepted");
+    expect(screen.getByRole("link",{name:"View operation"})).toHaveAttribute("href","/operations/"+other);
+    expect(c.submit).toHaveBeenCalledTimes(2);
+    const [first,second]=c.submit.mock.calls.map(call=>call[0]);
+    expect(second).toMatchObject({name:"availablechild",home_region:"us-phoenix-1",context:refreshed.context});
+    expect(second.client_request_key).not.toBe(first.client_request_key);
+  });
+
+  // A successful quick preflight offers the linked receipt without waiting on the worker's Vault step.
+  it("shows the checked queued receipt immediately and permits closing it", async () => {
+    const c = dialog({...preview, provider_mode: "oci",
+      current_baseline: {...preview.current_baseline!, publication_mode: "oci"}}, "create_tenancy");
+    c.submit.mockResolvedValue({operation_id:op,state:"queued",provider_mode:"oci",accepted_at:time,name_availability_checked:true});
+    vi.mocked(api.operation).mockReturnValue(new Promise(()=>undefined));
+    expect(await screen.findByText(/Selected baseline:/)).not.toHaveTextContent("simulated");
+    await userEvent.type(screen.getByLabelText("Requested tenancy name"),"availablechild");
+    await userEvent.selectOptions(screen.getByLabelText("Home region"),"us-phoenix-1");
+    await userEvent.click(screen.getByRole("button",{name:"Create tenancy"}));
+    await screen.findByText("Operation accepted");
+    expect(screen.getByRole("link",{name:"View operation"})).toHaveAttribute("href","/operations/"+op);
+    await userEvent.click(screen.getByRole("button",{name:"Done"}));
+    expect(c.onClose).toHaveBeenCalledOnce();
+    expect(c.submit).toHaveBeenCalledOnce();
+  });
+
+  // A failed lookup never turns into an operation receipt and preserves the editable form.
+  it("keeps an unavailable preflight in the form without claiming creation", async () => {
+    const c = dialog({...preview,provider_mode:"oci"}, "create_tenancy");
+    c.submit.mockRejectedValue(new WorkflowError(409,"OCI_NAME_CHECK_UNAVAILABLE"));
+    await userEvent.type(await screen.findByLabelText("Requested tenancy name"),"availablechild");
+    await userEvent.selectOptions(screen.getByLabelText("Home region"),"us-phoenix-1");
+    await userEvent.click(screen.getByRole("button",{name:"Create tenancy"}));
+    await screen.findByText(/OCI name availability could not be checked/);
+    expect(screen.queryByText("Operation accepted")).toBeNull();
+    expect(screen.getByLabelText("Requested tenancy name")).toHaveValue("availablechild");
+    expect(screen.getByRole("button",{name:"Create tenancy"})).toBeEnabled();
+    expect(api.operation).not.toHaveBeenCalled();
+  });
+
+  // A lost status response has a bounded wait and keeps the original operation instead of resending.
+  it("bounds initial creation waiting and preserves the exact reconciliation link", async () => {
+    const c=dialog({...preview,provider_mode:"oci"},"create_tenancy");
+    c.submit.mockResolvedValue({operation_id:op,state:"queued",provider_mode:"oci",accepted_at:time});
+    vi.mocked(api.operation).mockReturnValue(new Promise(()=>{}));
+    await userEvent.type(await screen.findByLabelText("Requested tenancy name"),"syntheticchild");
+    await userEvent.selectOptions(screen.getByLabelText("Home region"),"us-phoenix-1");
+    vi.useFakeTimers();
+    try {
+      await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Create tenancy"}));});
+      expect(screen.getByRole("button",{name:"Cancel"})).toBeDisabled();
+      fireEvent(screen.getByRole("dialog"),new Event("cancel",{bubbles:true,cancelable:true}));
+      expect(c.onClose).not.toHaveBeenCalled();
+      await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});
+      expect(screen.getByText("Creation could not be confirmed")).toBeInTheDocument();
+      expect(screen.getByRole("link",{name:"View operation"})).toHaveAttribute("href","/operations/"+op);
+      expect(c.submit).toHaveBeenCalledTimes(1);
+    } finally {vi.useRealTimers();}
+  });
+
+  // A correction read finishing after the timeout cannot erase the retained reconciliation link.
+  it("ignores a late duplicate preview after its exact creation wait has expired",async()=>{
+    const data={...preview,provider_mode:"oci" as const};
+    const c=dialog(data,"create_tenancy");
+    c.submit.mockResolvedValue({operation_id:op,state:"queued",provider_mode:"oci",accepted_at:time});
+    vi.mocked(api.operation).mockResolvedValue(createProgress("failed","OCI_CREATE_NAME_TAKEN"));
+    await userEvent.type(await screen.findByLabelText("Requested tenancy name"),"takenchild");
+    await userEvent.selectOptions(screen.getByLabelText("Home region"),"us-phoenix-1");
+    let finish!: (value:PersonWorkflow)=>void;
+    vi.mocked(api.personWorkflow).mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+    vi.useFakeTimers();
+    try {
+      await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Create tenancy"}));await vi.advanceTimersByTimeAsync(0);});
+      await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});
+      expect(screen.getByText("Creation could not be confirmed")).toBeInTheDocument();
+      await act(async()=>{finish(data);await vi.advanceTimersByTimeAsync(0);});
+      expect(screen.getByText("Creation could not be confirmed")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Requested tenancy name")).toBeNull();
+      expect(screen.getByRole("link",{name:"View operation"})).toHaveAttribute("href","/operations/"+op);
+      expect(c.submit).toHaveBeenCalledTimes(1);
+    } finally {vi.useRealTimers();}
+  });
+
+  // Missing proof, transport failures and ambiguous creates never reopen creation or resend it.
+  it.each(["uncertain","read_failed","malformed","unsettled"])("retains the operation for %s OCI results", async outcome => {
+    const c=dialog({...preview,provider_mode:"oci"},"create_tenancy");
+    c.submit.mockResolvedValue({operation_id:op,state:"queued",provider_mode:"oci",accepted_at:time});
+    if(outcome==="read_failed")vi.mocked(api.operation).mockRejectedValue(new Error("read unavailable"));
+    else if(outcome==="malformed")vi.mocked(api.operation).mockResolvedValue({} as OperationDetail);
+    else vi.mocked(api.operation).mockResolvedValue(createProgress("needs_attention",outcome==="unsettled"?"OCI_CREATE_NAME_TAKEN":"OCI_CREATE_UNCERTAIN"));
+    await userEvent.type(await screen.findByLabelText("Requested tenancy name"),"syntheticchild");
+    await userEvent.selectOptions(screen.getByLabelText("Home region"),"us-phoenix-1");
+    await userEvent.click(screen.getByRole("button",{name:"Create tenancy"}));
+    await screen.findByText("Creation could not be confirmed");
+    expect(screen.getByRole("link",{name:"View operation"})).toHaveAttribute("href","/operations/"+op);
+    expect(screen.queryByText("Operation accepted")).toBeNull();
+    expect(screen.queryByLabelText("Requested tenancy name")).toBeNull();
+    expect(c.submit).toHaveBeenCalledTimes(1);
   });
 
   // A stale or unavailable task link cannot fall back to a different available operation.
@@ -1330,4 +1504,53 @@ it("shows cleanup responsibilities for individual owner transfer",async()=>{
  expect(screen.queryByRole("option",{name:/Keep as a member/})).toBeNull();
  await userEvent.selectOptions(screen.getByLabelText("Former owner"),"remove");
  expect(screen.getByText("Manual cleanup responsibilities",{selector:"summary"})).toBeVisible();
+});
+
+
+// OCI pending rows show registration evidence without invoking simulator-only detail services.
+it("shows pending OCI facts without unsupported management controls", async()=>{
+  vi.spyOn(api,"tenancy").mockResolvedValue({tenancy:{...tenant,provider_mode:"oci",status:"pending",
+    verified_at:null,tenancy_ocid:"ocid1.tenancy.oc1..syntheticchild",parent_tenancy_ocid:"ocid1.tenancy.oc1..syntheticparent"},
+    memberships:[],people:[],compartment_parents:[],onboarding_operation_id:null});
+  const users=vi.spyOn(api,"requiredUsers");
+  mount(<Tenancies identifier={id} expired={vi.fn()} navigate={vi.fn()}/>);
+  await screen.findByRole("heading",{name:tenant.name});
+  expect(screen.getByText("Requested home region")).toBeVisible();
+  expect(screen.getByText("Not yet verified in OCI")).toBeVisible();
+  expect(screen.queryByText("Simulated")).toBeNull();
+  expect(screen.queryByRole("button",{name:"Delete tenancy"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"Add member"})).toBeNull();
+  expect(screen.queryByRole("heading",{name:"Overrides"})).toBeNull();
+  expect(users).not.toHaveBeenCalled();
+});
+
+// The directory's explicit provider mode keeps even an empty OCI inventory honest.
+it("identifies an OCI registry before its first child", async()=>{
+  vi.spyOn(api,"tenancies").mockResolvedValue({...inventory,provider_mode:"oci",items:[],total:0,
+    total_tenancies:0,individual_count:0,shared_count:0,pending_count:0,issue_count:0});
+  mount(<Tenancies identifier={null} expired={vi.fn()} navigate={vi.fn()}/>);
+  expect(screen.queryByText(/OCI lifecycle execution is simulated locally/)).toBeNull();
+  expect(screen.queryByRole("button",{name:"Refresh all data"})).toBeNull();
+  await screen.findByText(/This registry contains tenancies added through Atlas/);
+  expect(screen.queryByText(/OCI lifecycle execution is simulated locally/)).toBeNull();
+  expect(screen.queryByRole("button",{name:"Refresh all data"})).toBeNull();
+});
+
+// An unavailable provider is a separate state and must never look like the simulator.
+it("omits simulation notices and controls when provider mode is unavailable", async()=>{
+  vi.spyOn(api,"tenancies").mockResolvedValue({...inventory,provider_mode:"unavailable"});
+  mount(<Tenancies identifier={null} expired={vi.fn()} navigate={vi.fn()}/>);
+  await screen.findByText(tenant.name);
+  expect(screen.queryByText(/OCI lifecycle execution is simulated locally/)).toBeNull();
+  expect(screen.queryByRole("button",{name:"Refresh all data"})).toBeNull();
+});
+
+// Region identifiers alone remain unambiguous even when OCI repeats the identifier as its name.
+it("shows each home region identifier once without a friendly-name prefix",async()=>{
+ dialog({...preview,provider_mode:"oci",creation_regions:[{identifier:"eu-frankfurt-1",name:"eu-frankfurt-1"},{identifier:"us-ashburn-1",name:"US East (Ashburn)"}]});
+ await userEvent.selectOptions(await screen.findByLabelText("Action"),"create_tenancy");
+ expect(screen.getByRole("option",{name:"eu-frankfurt-1"})).toHaveValue("eu-frankfurt-1");
+ expect(screen.getByRole("option",{name:"us-ashburn-1"})).toHaveValue("us-ashburn-1");
+ expect(screen.queryByRole("option",{name:/US East/})).toBeNull();
+ expect(screen.getByText(/Region choices are the parent tenancy/)).toBeVisible();
 });

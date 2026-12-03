@@ -142,7 +142,10 @@
     "publication_mode": {
       "anyOf": [
         {
-          "const": "simulated",
+          "enum": [
+            "simulated",
+            "oci"
+          ],
           "type": "string"
         },
         {

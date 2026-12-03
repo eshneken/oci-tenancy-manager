@@ -194,7 +194,12 @@ async function organizationFlows(page: Page) {
   let defaultAdvanced=false;
   let latestVersion=1;
   let assignmentRenderReviewed=false;
+  const reviewedLayoutActions = new Map<string, number>();
+  // Recheck functional setup every time; repeat layouts retain the narrowest stress case.
   async function finish(action: string) {
+    const invocation = (reviewedLayoutActions.get(action) ?? 0) + 1;
+    const repeatedLayout = invocation > 1;
+    const screenshotSuffix = repeatedLayout ? `-repeat-${invocation}` : "";
     if (action === "Create tenancy") {
       await modal
         .getByLabel("Requested tenancy name", { exact: true })
@@ -212,7 +217,7 @@ async function organizationFlows(page: Page) {
       await modal.getByRole("link",{name:/Back to create tenancy/}).click();
       await expect(modal.getByLabel("Requested tenancy name",{exact:true})).toHaveValue(requestedName);
       await expect(modal.getByRole("combobox",{name:"Home region",exact:true})).toHaveValue("us-phoenix-1");
-      for (const width of [1280, 390, 320]) {
+      for (const width of (repeatedLayout ? [320] : [1280, 390, 320])) {
         await page.setViewportSize({ width, height: 900 });
         expect(
           await modal.evaluate(
@@ -222,7 +227,7 @@ async function organizationFlows(page: Page) {
         await page.screenshot({
           path: resolve(
             ".local-dev/browser",
-            `create-metadata-form-${width}.png`,
+            `create-metadata-form-${width}${screenshotSuffix}.png`,
           ),
           fullPage: true,
         });
@@ -301,12 +306,12 @@ async function organizationFlows(page: Page) {
       await expect(checklist).not.toHaveAttribute("open");
       await expect(panel.getByText(/A work-request ID is not a tenancy OCID/)).not.toBeVisible();
       await expect(panel.getByRole("button",{name:"Use simulated handoff",exact:true})).toBeVisible();
-      for(const width of [1280,390,320]) {
+      for(const width of (repeatedLayout ? [320] : [1280,390,320])) {
         await page.setViewportSize({width,height:900});
         expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
         await expect.poll(()=>publicKey.evaluate(field=>field.scrollHeight<=field.clientHeight&&field.scrollWidth<=field.clientWidth)).toBe(true);
         await expect(publicKey).toHaveCSS("background-color",await entry.getByLabel("Bootstrap username",{exact:true}).evaluate(field=>getComputedStyle(field).backgroundColor));
-        await panel.screenshot({path:`.local-dev/browser/instructions-${action==="Create tenancy"?"create":"import"}-closed-${width}.png`});
+        await panel.screenshot({path:`.local-dev/browser/instructions-${action==="Create tenancy"?"create":"import"}-closed-${width}${screenshotSuffix}.png`});
       }
       await checklistToggle.focus();
       await checklistToggle.press("Enter");
@@ -332,7 +337,7 @@ async function organizationFlows(page: Page) {
           }),
         ).toBeVisible();
       }
-      for (const width of [1280, 390, 320]) {
+      for (const width of (repeatedLayout ? [320] : [1280, 390, 320])) {
         await page.setViewportSize({ width, height: 900 });
         expect(
           await page.evaluate(
@@ -342,7 +347,7 @@ async function organizationFlows(page: Page) {
         await page.screenshot({
           path: resolve(
             ".local-dev/browser",
-            `onboarding-${action === "Create tenancy" ? "create" : "import"}-handoff-${width}.png`,
+            `onboarding-${action === "Create tenancy" ? "create" : "import"}-handoff-${width}${screenshotSuffix}.png`,
           ),
           fullPage: true,
         });
@@ -391,9 +396,9 @@ async function organizationFlows(page: Page) {
           review.getByText("us-phoenix-1", { exact: true }),
         ).toBeVisible();
       // Read the named discovery fact; read-only contact fields may appear earlier in this panel.
-      const text = await review.getByText("Discovered tenancy",{exact:true}).locator("..").locator("dd").textContent();
-      if (!sharedName) sharedName = text!.split("ocid1")[0].trim();
-      else personalName = text!.split("ocid1")[0].trim();
+      const text = await review.getByText("Tenancy name",{exact:true}).locator("..").locator("dd").textContent();
+      if (!sharedName) sharedName = text!.trim();
+      else personalName = text!.trim();
       await page.reload();
       await expect(review).toBeVisible();
       await expect(
@@ -413,7 +418,8 @@ async function organizationFlows(page: Page) {
       await reviewCheckboxControl(
         page,
         "I confirm the exact temporary accounts above may be removed after replacement access is verified.",
-        "onboarding-cleanup",
+        `onboarding-cleanup-${action === "Create tenancy" ? "create" : "import"}${screenshotSuffix}`,
+        repeatedLayout ? [320] : [1280, 900, 768, 390, 320],
       );
       await review.getByRole("checkbox").check();
       await review.getByRole("button", { name: "Start setup" }).click();
@@ -478,10 +484,10 @@ async function organizationFlows(page: Page) {
       await expect(users.getByRole("link", { name: /^View presence check, / })).toHaveCount(2);
       if(!userRefreshCaptured) {
         await expect(check).toBeEnabled();
-        for(const width of [1280,390,320]) {
+        for(const width of (repeatedLayout ? [320] : [1280,390,320])) {
           await page.setViewportSize({width,height:900});
           expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-          await users.screenshot({path:`.local-dev/browser/user-refresh-controls-${width}.png`});
+          await users.screenshot({path:`.local-dev/browser/user-refresh-controls-${width}${screenshotSuffix}.png`});
         }
         await page.setViewportSize({width:1280,height:900});
         userRefreshCaptured=true;
@@ -505,10 +511,10 @@ async function organizationFlows(page: Page) {
       const summary=inventoryRow.getByRole("link",{name:`Users: 2/2 present for ${childName}`});
       await expect(summary).toHaveAttribute("href",new URL(childUrl).pathname+"#required-users");
       await expect(summary).toHaveAccessibleDescription(/does not establish permissions/);
-      for(const width of [1280,768,390,320]){
+      for(const width of (repeatedLayout ? [320] : [1280,768,390,320])){
         await page.setViewportSize({width,height:900});
         await page.getByRole("table").scrollIntoViewIfNeeded();
-        await page.screenshot({path:resolve(".local-dev/browser",`required-user-inventory-${action === "Create tenancy" ? "create" : "import"}-${width}.png`),fullPage:true});
+        await page.screenshot({path:resolve(".local-dev/browser",`required-user-inventory-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`),fullPage:true});
         const sizing=await page.evaluate(()=>({width:innerWidth,document:document.documentElement.scrollWidth,offenders:[...document.querySelectorAll("body *")].filter(e=>e.getBoundingClientRect().right>innerWidth&&!e.closest(".table-scroll")).slice(0,20).map(e=>({tag:e.tagName,class:e.className,right:e.getBoundingClientRect().right}))}));
         expect(sizing.document,JSON.stringify(sizing)).toBeLessThanOrEqual(sizing.width);
       }
@@ -528,7 +534,7 @@ async function organizationFlows(page: Page) {
       await expect(recoveryCard.getByText("Domain administrator role",{exact:true})).toBeVisible();
       await expect(recoveryCard.getByRole("link",{name:/^View assignment check, /})).toHaveAttribute("href",/\/operations\/[a-f0-9-]+\?returnTo=[^#]+#recovery-assignment$/);
       await recoveryDetails.press("Enter");
-      for (const width of [1280, 1024, 768, 390, 320]) {
+      for (const width of (repeatedLayout ? [320] : [1280, 1024, 768, 390, 320])) {
         await page.setViewportSize({ width, height: 900 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         const accessPanel=users.getByRole("region",{name:"Administrator access",exact:true});
@@ -636,10 +642,10 @@ async function organizationFlows(page: Page) {
         } else expect(membersBox!.y-(gridBox!.y+gridBox!.height)).toBeCloseTo(24,0);
         if(width > 1000) expect(overrideBox!.x-(costBox!.x+costBox!.width)).toBeCloseTo(24,0);
         else expect(overrideBox!.y-(costBox!.y+costBox!.height)).toBeCloseTo(24,0);
-        await keyPanel.screenshot({path:resolve(".local-dev/browser",`automation-keys-${action === "Create tenancy" ? "create" : "import"}-${width}.png`)});
-        await page.screenshot({path:resolve(".local-dev/browser",`tenancy-detail-spacing-${action === "Create tenancy" ? "create" : "import"}-${rolloutBox ? "baseline-update" : "no-baseline-update"}-${width}.png`),fullPage:true});
-        await page.locator(".tenancy-summary-grid").screenshot({path:resolve(".local-dev/browser",`tenancy-summary-${action === "Create tenancy" ? "create" : "import"}-${width}.png`)});
-        await users.screenshot({ path: resolve(".local-dev/browser", `required-users-${action === "Create tenancy" ? "create" : "import"}-${width}.png`) });
+        await keyPanel.screenshot({path:resolve(".local-dev/browser",`automation-keys-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`)});
+        await page.screenshot({path:resolve(".local-dev/browser",`tenancy-detail-spacing-${action === "Create tenancy" ? "create" : "import"}-${rolloutBox ? "baseline-update" : "no-baseline-update"}-${width}${screenshotSuffix}.png`),fullPage:true});
+        await page.locator(".tenancy-summary-grid").screenshot({path:resolve(".local-dev/browser",`tenancy-summary-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`)});
+        await users.screenshot({ path: resolve(".local-dev/browser", `required-users-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`) });
       }
       if(!assignmentRenderReviewed){
         assignmentRenderReviewed=true;
@@ -670,10 +676,10 @@ async function organizationFlows(page: Page) {
             await expect(card.getByText(stale?"Check out of date":"Missing or disabled",{exact:true})).toHaveCount(stale?2:1);
             const recoveryCard=fixtureUsers.locator(".required-user-card").nth(1);
             await expect(recoveryCard.getByLabel(`Administrator assignments: ${stale?"Out of date":"Missing"} (simulation)`)).toBeVisible();
-            for(const width of [1280,320]){
+            for(const width of (repeatedLayout ? [320] : [1280,320])){
               await fixturePage.setViewportSize({width,height:900});
               expect(await fixturePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-              await fixturePage.screenshot({path:resolve(".local-dev/browser",`automation-assignment-render-only-${stale?"stale":"missing"}-${width}.png`),fullPage:true});
+              await fixturePage.screenshot({path:resolve(".local-dev/browser",`automation-assignment-render-only-${stale?"stale":"missing"}-${width}${screenshotSuffix}.png`),fullPage:true});
             }
             expect(fixtureErrors).toEqual([]);
           }finally{
@@ -686,6 +692,7 @@ async function organizationFlows(page: Page) {
       }
       await page.setViewportSize({ width: 1280, height: 900 });
     }
+    reviewedLayoutActions.set(action, invocation);
   }
 
   await initialMapping(page);
@@ -1138,9 +1145,10 @@ async function reviewCheckboxControl(
   page: Page,
   labelText = "Include excluded profiles",
   snapshot = "checkbox-alignment",
+  widths: number[] = [1280, 900, 768, 390, 320],
 ) {
   const checkbox = page.getByLabel(labelText);
-  for (const width of [1280, 900, 768, 390, 320]) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     await checkbox.scrollIntoViewIfNeeded();
     if (labelText === "Shared tenancies only") {

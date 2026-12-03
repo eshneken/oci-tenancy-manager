@@ -286,6 +286,11 @@ def parity(plan, environment):
                 "caddy_ingress_enabled",
             )
         }
+        common["application_tenancy_onboarding"] = variables.get(
+            "application_tenancy_onboarding", {"value": False}
+        )["value"]
+        if type(common["application_tenancy_onboarding"]) is not bool:
+            raise ValueError("INFRASTRUCTURE_ONBOARDING_MODE_INVALID")
         common["oke"] = dict(common["oke"])
         domains = common["oke"]["availability_domains"]
         if (

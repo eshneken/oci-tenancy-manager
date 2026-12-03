@@ -124,6 +124,48 @@ the actual workflow principal. The saved-plan consumer independently gates the
 [OCI IAM policy variables and permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/iampolicyreference.htm) ·
 [Identity Domains AppRole permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/RequiredRolePerEndpointExt.htm)
 
+### Runtime application policy delegation
+
+Each infrastructure root owns one application runtime policy. Development uses
+`otm-development-localapp`. The hosted environments use `otm-staging-application` and
+`otm-production-application`. To let a protected workflow refresh, create, or update its
+exact policy, set `runtime_application_policy_management_environments` in the responsible
+operator bootstrap.
+The setting defaults to empty. The development bootstrap covers the shared non-production
+tenancy and may independently select development and staging. The separate production
+bootstrap may select production only.
+
+The root `otm-github-identity` policy binds each selected workflow to its exact protected
+workflow ref, environment, root compartment OCID, and runtime policy name. It permits the
+three operations `GetPolicy`, `CreatePolicy`, and `UpdatePolicy`. OCI restricts the policy
+object and API operation. It cannot constrain the policy's statement bodies, which can
+confer tenancy-wide access. Review every statement change in the protected plan and
+authorize the delegation separately per environment. [OCI IAM policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/iampolicyreference.htm)
+
+#### Development runtime policy migration
+
+Use an approved operator plan for the state handoff. Record the immutable OCI policy OCID, exact
+name, root compartment and existing statements. Set `application_create_federated_users` in the
+private infrastructure inputs to preserve the existing authorization. It defaults to false.
+The optional statement restricts `CreateUser` to Default. Atlas separately enforces federated
+accounts, notification suppression and its private `create_users` switch.
+
+1. Release the old bootstrap address `oci_identity_policy.local_app[0]` through its state-only
+   removal. Verify that the OCI policy still exists.
+2. In a private copy of the infrastructure root, rehearse importing that exact OCI policy by OCID
+   into `oci_identity_policy.runtime_application`. Review the existing enrollment statements and
+   the two approved Organizations additions. Use the current verified shared development state
+   for the approved operator import. The SCIM lookup checks the exact group in the Default
+   endpoint and target tenancy without reading group members.
+3. Verify the consolidated policy in shared development infrastructure state and confirm both
+   runtime flows. The former discovery-only address `module.organization_discovery.oci_identity_policy.reader`
+   is a separate state-only removal. Retire that redundant live policy after a separately approved
+   exact deletion. Use a fresh protected plan to confirm the resulting state.
+
+The operator handles the one-time import and state-only removals before returning to protected
+workflow plans. A prior hosted deployment with separate API and worker Vault policies also requires
+operator state reconciliation and separately approved retirement after verifying consolidated access.
+
 ### Named development workflow subject
 
 Development can opt in to the readable `dynamic-group Default/otm-development-github-identity`
@@ -182,16 +224,15 @@ Keep 8445 runtime configuration, the existing pilot, staging and production outs
 ## Hosted reader-policy writes
 
 The staging and production bootstrap option `allow_runtime_policy_writes` defaults to `false`.
-The default authorizes the protected GitHub workflow to refresh its three reader policies.
-Creating or updating those policies in the hosted workflow requires setting the option to `true`
+The default authorizes the protected GitHub workflow to refresh its database-provisioning reader.
+Creating or updating that policy in the hosted workflow requires setting the option to `true`
 in the selected environment's private bootstrap inputs and separately approving that bootstrap
 policy change.
 
 When enabled, the grant permits `CreatePolicy` and `UpdatePolicy` for the exact
-`otm-<environment>-database-provisioning-read`, `otm-<environment>-api-vault-read` and
-`otm-<environment>-worker-vault-read` names in the verified hosting compartment. OCI can scope
-policy names and operations, but does not restrict the statement bodies. The workflow could use
-those three policies to grant its principal additional permissions within the hosting compartment.
+`otm-<environment>-database-provisioning-read` policy in the verified hosting compartment.
+OCI scopes its name and operations. The workflow could edit its statement bodies to grant its
+principal additional permissions within the hosting compartment.
 Review this authority before approval. Verify the expected policy statements and denial of writes
 to unrelated names, other compartments, and tenancy-root policies before enabling the hosted apply.
 [OCI IAM policy variables and permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/iampolicyreference.htm)

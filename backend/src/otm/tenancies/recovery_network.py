@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import String, and_, select, update
 
+from otm.configuration.service import require_published_baseline
 from otm.operations.contracts import IntentEventData, canonical_hash
 from otm.providers.recovery_console import InspectRecoveryConsole, observed_fingerprint
 from otm.providers.required_user_contracts import RequiredUserReadContext
@@ -221,6 +222,7 @@ class RecoveryNetworkRepairs:
         digest = canonical_hash({"tenancy_id": str(identifier), **command.model_dump(mode="json")})
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             prior = (
                 connection.execute(
                     select(operation).where(

@@ -122,7 +122,21 @@ export class WorkflowError extends ApiError {
   }
 }
 
+export interface OciDiscoverySnapshot {
+  parent_tenancy_ocid: string;
+  organization_id: string;
+  observed_at: string;
+  regions: { identifier: string; name: string }[];
+  tenancies: { tenancy_ocid: string; name: string; lifecycle_state: string }[];
+}
+
 export const api = {
+  // Read the authenticated capability without acquiring any OCI inventory.
+  ociDiscoveryStatus(signal?: AbortSignal) { return request<{ enabled: boolean; provider_mode?: "oci" | "simulated" }>("/api/oci/discovery/status", "GET", undefined, signal); },
+  // Acquire a fresh observation only for this deployment's configured organization.
+  ociDiscovery(signal?: AbortSignal) { return request<OciDiscoverySnapshot>("/api/oci/discovery", "GET", undefined, signal); },
+  // The server independently verifies active-child membership before discovering compartments.
+  ociCompartments(tenancy: string, signal?: AbortSignal) { return request<{ ocid: string; name: string }[]>("/api/oci/discovery/" + encodeURIComponent(tenancy) + "/compartments", "GET", undefined, signal); },
   // Queue read checks across the registered active fleet; filters never select provider scope.
   refreshAllData(command: FleetRefreshRequest) { return request<FleetRefreshReceipt>("/api/tenancies/refresh", "POST", command); },
   // One compact authorized projection polls read-job progress without provider acquisition.

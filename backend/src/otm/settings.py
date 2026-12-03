@@ -11,6 +11,7 @@ from otm.contracts import Contract, HttpsOrigin, Text, UtcInstant
 from otm.email_policy import Environment, MailPolicy, mailbox
 from otm.financial.contracts import CostPolicy
 from otm.ingress_settings import CaddyIngressSettings, ingress_hostname
+from otm.oci_creation_settings import OciCreationSettings
 from otm.oci_settings import OciSettings
 from otm.recovery_console import RecoveryConsoleSettings, canonical_cidrs
 
@@ -73,6 +74,14 @@ class LocalServerSettings(Contract):
     public_origin: HttpsOrigin
     # False by default; laptop-only operator reset and UI instructions, never a reset API.
     organization_reset_enabled: bool = False
+    # One approved mailbox (maximum254 characters) for external OCI child activation on the laptop.
+    # It never changes ordinary email routing; omitted disables this purpose-specific exception.
+    oci_activation_email_override: Annotated[str, Field(max_length=254)] | None = Field(
+        default=None, repr=False
+    )
+
+    # Reuse single-mailbox validation; names, lists and header injection are never destinations.
+    _activation_mailbox = field_validator("oci_activation_email_override")(mailbox)
 
 
 # Define the deployment-owned CSV source before an administrator saves the first mapping.
@@ -205,6 +214,9 @@ class ApplicationSettings(Contract):
     provider_mode: Literal["simulated", "oci"] = "simulated"
     # Nonsecret platform identity selector; required only for OCI and never an automatic fallback.
     oci: OciSettings | None = None
+    # Optional explicit parent/Vault creation controls; absence keeps all real lifecycle writes
+    # held.
+    oci_creation: OciCreationSettings | None = None
     # Optional hosted policy; only explicit staging/production composition can consume it.
     hosted: HostedSettings | None = None
 
@@ -216,6 +228,19 @@ class ApplicationSettings(Contract):
         self.mail_policy()
         if (self.provider_mode == "oci") != (self.oci is not None):
             raise ValueError("OCI_CONFIGURATION_MODE_MISMATCH")
+        if (
+            self.local_server is not None
+            and self.local_server.oci_activation_email_override is not None
+            and (self.environment != "local" or self.provider_mode != "oci")
+        ):
+            raise ValueError("LAPTOP_OCI_ACTIVATION_OVERRIDE_ONLY")
+        if self.oci_creation is not None and (
+            self.provider_mode != "oci"
+            or self.oci_creation.vault.region != self.oci.region
+            or self.oci_creation.resource_environment
+            != ("development" if self.environment == "local" else self.environment)
+        ):
+            raise ValueError("OCI_CREATION_PROFILE_MISMATCH")
         if self.oci is not None:
             expected = "api_key_profile" if self.environment == "local" else "oke_workload_identity"
             if self.oci.auth_method != expected:
@@ -261,12 +286,26 @@ class ApplicationSettings(Contract):
             raise ValueError("HOSTED_SMTP_REQUIRES_TLS")
         return self
 
-    # Derive one shared policy rather than giving each workflow its own recipient override switch.
+    # Ordinary Atlas messages share the environment's existing redirection policy.
     def mail_policy(self):
         return MailPolicy(
             environment=self.environment,
             email_override=self.testing.email_override if self.testing else None,
         )
+
+    # OCI activation, account contacts and mandatory Oracle notices use this explicit route.
+    # Staging redirects to its test mailbox; production retains direct delivery.
+    def activation_mail_policy(self):
+        if (
+            self.environment == "local"
+            and self.provider_mode == "oci"
+            and self.local_server is not None
+            and self.local_server.oci_activation_email_override is not None
+        ):
+            return MailPolicy(
+                environment="local", email_override=self.local_server.oci_activation_email_override
+            )
+        return self.mail_policy()
 
 
 # Capture server-selected lifetime values for the eventual local/SSO session issuance boundary.

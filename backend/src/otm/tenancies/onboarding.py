@@ -327,6 +327,8 @@ def submit(service, connection, state, row, principal, command, at):
             operation_id=row["id"], state=row["state"], provider_mode="simulated", accepted_at=at
         )
     view = progress(connection, row, service.facade, bootstrap_keys=service.bootstrap_keys)
+    if command.action == "start_setup" and not command.confirm_cleanup:
+        raise OrganizationConflict("CLEANUP_CONFIRMATION_REQUIRED")
     if command.revision != row["revision"] or command.action not in view.available_actions:
         raise OrganizationConflict("ONBOARDING_PREVIEW_CHANGED")
     service._require_onboarding_context(state, frozen.intent)

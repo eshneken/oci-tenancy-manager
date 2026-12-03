@@ -104,6 +104,10 @@ class RecoveryPasswordEvidence(Contract):
     ]
     checked_at: UtcInstant
     version: PasswordVersion | None = None
+    # The API may only record a protective unknown hold, never a usable version or worker success.
+    origin: Literal["worker", "api_safety_hold"] = Field(
+        default="worker", exclude_if=lambda value: value == "worker"
+    )
 
     # Unknown/blocked outcomes cannot carry a candidate as if it were confirmed usable.
     @model_validator(mode="after")
@@ -117,6 +121,7 @@ class RecoveryPasswordEvidence(Contract):
                 ("superseded", "known", "RECOVERY_PASSWORD_SUPERSEDED"),
             }
             or (self.version is not None) != (self.state in {"verified", "superseded"})
+            or self.origin == "api_safety_hold" and self.state != "unknown"
             or (
                 self.version is not None
                 and (

@@ -127,8 +127,22 @@ def context(environment, component, values):
     ):
         raise ValueError("PROTECTED_INFRASTRUCTURE_CONTEXT_REQUIRED")
     inputs = decode_json(values.get("OTM_INFRASTRUCTURE_INPUTS_JSON"))
-    fields = BASE_FIELDS if environment == "development" else HOSTED_FIELDS
+    fields = (
+        BASE_FIELDS | {"application_create_federated_users", "application_tenancy_onboarding"}
+        if environment == "development"
+        else HOSTED_FIELDS | {"application_tenancy_onboarding"}
+    )
     if not isinstance(inputs, dict) or not inputs or inputs.keys() - fields:
+        raise ValueError("INFRASTRUCTURE_INPUT_FIELDS_REJECTED")
+    if (
+        "application_create_federated_users" in inputs
+        and type(inputs["application_create_federated_users"]) is not bool
+    ):
+        raise ValueError("INFRASTRUCTURE_INPUT_FIELDS_REJECTED")
+    if (
+        "application_tenancy_onboarding" in inputs
+        and type(inputs["application_tenancy_onboarding"]) is not bool
+    ):
         raise ValueError("INFRASTRUCTURE_INPUT_FIELDS_REJECTED")
     target = inputs.get("target")
     if (
@@ -355,6 +369,8 @@ def terraform_environment(directory, credentials, values):
 
 # Only repository-defined addresses and public SDK operation names may enter CI logs.
 _DEV_ADDRESSES = {
+    "oci_identity_policy.runtime_application",
+    "data.oci_identity_domains_groups.local_application",
     "oci_kms_key.application_software",
     "oci_kms_vault.application",
     "module.atlas_sso.oci_identity_group.users",

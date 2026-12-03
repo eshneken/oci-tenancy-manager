@@ -6,6 +6,19 @@
       "title": "Accepted At",
       "type": "string"
     },
+    "name_availability_checked": {
+      "anyOf": [
+        {
+          "const": true,
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Name Availability Checked"
+    },
     "operation_id": {
       "anyOf": [
         {
@@ -21,7 +34,8 @@
     "provider_mode": {
       "enum": [
         "simulated",
-        "application"
+        "application",
+        "oci"
       ],
       "title": "Provider Mode",
       "type": "string"

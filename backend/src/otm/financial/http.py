@@ -7,8 +7,8 @@ from starlette.responses import JSONResponse
 from otm.auth.service import SessionFailure
 from otm.configuration.rollout_http import bounded_command
 from otm.financial.contracts import CostRefreshReceipt, CostRefreshRequest
-from otm.financial.service import CostConflict
 from otm.storage.admission import RequestConflict
+from otm.storage.organization import OrganizationConflict
 
 
 # Fixed conflict codes avoid reflecting malformed CSV/SDK/SQL content into an administrative UI.
@@ -17,9 +17,10 @@ def guarded(call):
         return call()
     except SessionFailure:
         raise
-    except (CostConflict, RequestConflict) as error:
+    except (OrganizationConflict, RequestConflict) as error:
         code = str(error)
         known = {
+            "PUBLISHED_BASELINE_REQUIRED",
             "COST_TARGET_NOT_FOUND",
             "COST_CONTEXT_UNAVAILABLE",
             "NO_COST_REFRESH_TARGETS",

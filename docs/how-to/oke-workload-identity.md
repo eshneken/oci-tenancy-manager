@@ -13,22 +13,19 @@ Laptop API-key development is [separate](laptop-oci-development.md).
 | Worker | `otm-worker` | Only for explicit OCI mode | Read application `secret-family` |
 | Migration | `otm-migration` | None | None; database credential remains an explicit private runtime input |
 
-`infra/modules/workload-vault-access` creates one policy for each reader. Each policy requires all
-of the following: principal type workload, exact cluster OCID, fixed `otm-staging` or `otm-production`
-namespace, exact role service account, existing hosting compartment and exact application Vault.
-`any-user` in OCI's workload policy syntax does not omit these conditions or grant public access.
-The policies permit retrieval only. They grant no mutation privileges or administrative authority
-over tenancies, encryption resources, Kubernetes RBAC or node instance principals. Review other
-pre-existing IAM grants separately.
+`infra/modules/workload-vault-access` creates one tenancy-root runtime policy per hosted
+environment. Its two Vault statements require the workload principal type, exact cluster OCID,
+fixed namespace, exact role service account, hosting compartment and application Vault.
+Two more statements grant Organizations inventory inspection to the same exact API identity.
+The workload conditions restrict who can use each statement. Hosted enrollment stays pending.
 
-Both platform Terraform roots now require `application_vault_ocid`. Select it from the
-`application-secrets` domain of that environment's security-root `custody` handoff, never the
-`database-provisioning` domain. The same platform root supplies its newly created cluster ID to
-the IAM module. This avoids a dependency cycle: create security custody first, then platform/cluster
-and its workload IAM. No Terraform remote-state secret lookup or secret content is involved.
+Each composed infrastructure root passes its exact application-secrets Vault OCID from
+`module.secrets.custody` and the OKE cluster ID from `module.oke.cluster`. Terraform can then
+create the workload policy without a remote-state lookup or secret content.
 
-Names are fixed by the module; namespace and service accounts cannot be supplied as arbitrary policy
-text. The root's sensitive `workload_vault_access` output contains only deployment references.
+The module fixes the namespace and service account names. The sensitive `workload_vault_access`
+output preserves the existing API and worker fields and points both policy references to the
+same consolidated policy.
 Provider identity, compartment ownership and effective live IAM still require operator qualification.
 The laptop development infrastructure root receives none of these workload grants.
 

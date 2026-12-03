@@ -59,29 +59,8 @@ resource "oci_identity_api_key" "local_app" {
   }
 }
 
-locals {
-  # The Atlas assignment group is owned by CI and is not a dependency of bootstrap.
-  local_app_subject = var.local_app_iam == null ? null : "Allow group ${data.oci_identity_domain.local_app_domain[0].display_name}/${oci_identity_group.local_app_writer[0].name}"
-  local_app_domain  = var.local_app_iam == null ? null : "target.resource.domain.name = '${data.oci_identity_domain.local_app_domain[0].display_name}'"
-}
-
-# Identity Domains resources belong to the root domain, not to the development compartment.
-# This opt-in policy requires live membership authorization qualification before enabling enrollment.
-resource "oci_identity_policy" "local_app" {
-  count          = var.local_app_iam == null ? 0 : 1
-  compartment_id = var.target.tenancy_ocid
-  name           = "otm-development-localapp"
-  description    = "Identity domain access for development administrator enrollment"
-  statements = concat([
-    # The approved pilot grants permit group and user updates across the tenancy.
-    # Atlas validates the exact user and group for its own membership operations.
-    "${local.local_app_subject} to use groups in tenancy",
-    "${local.local_app_subject} to use users in tenancy",
-    ], var.local_app_iam.create_federated_users ? [
-    # OCI limits the operation. Atlas validates the federated-only and no-notification payload.
-    "${local.local_app_subject} to manage users in tenancy where all {${local.local_app_domain}, request.operation = 'CreateUser'}",
-  ] : [])
-  lifecycle {
-    prevent_destroy = true
-  }
+# The development infrastructure state adopts the same native root policy, keeping its OCI ID.
+removed {
+  from = oci_identity_policy.local_app
+  lifecycle { destroy = false }
 }

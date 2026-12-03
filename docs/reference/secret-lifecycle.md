@@ -37,7 +37,26 @@ Check the actual tenancy limits and other usage. [OCI limits](https://docs.oracl
 
 ## Stable names, exact bindings
 
-`managed_secret_name()` generates:
+### Readable OCI secret names
+
+New OCI bootstrap allocations use `otm-bootstrap-key-<tenancy-label>-<suffix>`, for example
+`otm-bootstrap-key-exampletenancy-123456789abc`. Naming version 2 uses the first 12 lowercase hex
+characters of the credential UUID as a stable attempt suffix. New permanent names retain
+`otm-automation-key-<tenancy-label>` and `otm-recovery-password-<tenancy-label>`. The initial label
+can include approved internal dashes and is frozen at binding. These names help operators identify
+custody in the OCI Console. Exact Vault and secret OCIDs, credential and tenancy bindings, ownership
+markers and caller authorization govern access and mutation.
+
+Rotation creates versions under the original name and OCID. Existing bindings keep their exact
+names, identities and ownership markers, including historical readable names and legacy opaque
+locators. Omitted naming-version evidence preserves historical serialization and hashes. A collision
+holds for review. A name match supplies no authority to adopt or replace a secret. Live qualification
+of fresh bootstrap naming and proven-rejection cleanup remains pending.
+[Credential lifecycle design](../engineering-design/22-credential-security-lifecycles.md#readable-names-for-new-oci-vault-secrets)
+
+### Legacy naming compatibility
+
+The legacy `managed_secret_name()` helper generates these names:
 
 | Pattern | Length with full UUID |
 | --- | --- |
@@ -45,14 +64,9 @@ Check the actual tenancy limits and other usage. [OCI limits](https://docs.oracl
 | otm-&lt;tenancy UUID&gt;-recovery-password | 58 |
 | otm-&lt;operation UUID&gt;-bootstrap-key | 54 |
 
-Use immutable OTM tenancy UUIDs for permanent credentials and the originating operation UUID for
-bootstrap. Fixed suffixes and lowercase UUIDs avoid employee PII, mutable names and unsafe characters.
-Generated names stay below OTM's conservative 64-character application ceiling. This is **not a
-claim that OCI's service maximum is 64**: character compatibility is documented, while the exact
-service length boundary still needs qualification. [OCI secret name rules](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/vault/secret/create-base64.html).
-The current helper is not yet wired to the real Vault creation adapter. Exact stored secret OCID,
-credential/tenancy binding and caller authorization remain authoritative; do not rediscover by name
-as a fallback after a binding failure. Rotations reuse the stable secret object and create versions.
+Those legacy names use immutable tenancy or operation UUIDs. The helper's conservative application
+ceiling is 64 characters. Retain this compatibility independently of the new naming rule. The name
+limits for the future implementation still require qualification. [OCI secret name rules](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/vault/secret/create-base64.html)
 
 ## Retention and deletion policy
 
@@ -117,7 +131,7 @@ These are internal metadata contracts, not browser commands or new SQL entities.
 | Component | Status |
 | --- | --- |
 | Metadata facade/contracts | providers/secret_versions.py; exact bindings, complete observations and conditional version scheduling |
-| Keep-five planner and stable UUID names | tenancies/secret_cleanup.py; no database/provider effects |
+| Keep-five planner and legacy UUID name helper | tenancies/secret_cleanup.py, with no database or provider effects |
 | Metadata simulator | providers/secret_versions_simulator.py; explicit registrations, conditional writes, delayed purge and capacity checks |
 | Guarded executor | tenancies/secret_cleanup_engine.py; current-state checks and safe replay under a supplied rotation scope |
 | Focused tests | tests/test_secret_cleanup.py and tests/test_secret_cleanup_engine.py; retention, protected exceptions, unresolved holds, quotas, concurrency and retry/readback cases |
@@ -150,6 +164,7 @@ SQL current-reference or retirement-proof projection is retained for this policy
 | Follow-up | Required implementation / acceptance |
 | --- | --- |
 | OCI custody adapter | Exact registered Vault/region/secret guards, complete pagination, numeric version identity, conditional scheduling and normalized errors; qualify name length/stages/quotas/delay/purge |
+| Readable OCI secret names | Qualify the new bootstrap attempt suffix in live OCI and verify collision handling, frozen labels, original-name rotation and exact legacy reads |
 | Worker/rotation integration | Reuse existing per-tenancy reservation and current unresolved-operation state; run keep-five cleanup after successful rotation; record scheduling/failures in existing audit; capacity checks before new material |
 | Daily sweep/settings | application.toml retention/delay settings, bounded durable retry sweep and pressure/failure notices through existing notifications; no new daemon/table/history reconstruction |
 | Hosted schedule | Daily digest-pinned Kubernetes CronJob triggers workers; qualify duplicates, missed runs, IAM, shutdown/restore pause and monitoring |

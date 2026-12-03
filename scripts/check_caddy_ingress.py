@@ -187,6 +187,8 @@ def main():
                 client,
                 "build",
                 "--pull",
+                # Re-run apk upgrade so the scan sees current Alpine security updates.
+                "--no-cache",
                 "--label",
                 LABEL + "=" + owner,
                 "--tag",

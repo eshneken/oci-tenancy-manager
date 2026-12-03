@@ -35,6 +35,10 @@ from otm.tenancies.worker import OrganizationLifecycleWorker
 # Consume the scoped native queue; once drains currently available work, not just one job.
 def run_worker(*, once=False):
     settings = load_settings(Path(os.environ["OTM_APPLICATION_CONFIG"]))
+    if settings.provider_mode == "oci":
+        from otm.local_oci_worker import run_laptop_oci_worker
+
+        return run_laptop_oci_worker(settings, once=once)
     member_directory = Path(os.environ["OTM_APPLICATION_CONFIG"]).parent / "member-access-inventory"
     if settings.provider_mode != "simulated":
         raise ValueError("LOCAL_OCI_SERVICE_COMPOSITION_PENDING")

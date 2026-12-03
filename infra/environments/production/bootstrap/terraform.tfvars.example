@@ -41,3 +41,6 @@ github_environment = {
 
 # Set only with separate approval for domain-wide application management.
 # identity_app_management_environments = ["production"]
+
+# Enable only after approving production writes to the named root runtime application policy.
+# runtime_application_policy_management_environments = ["production"]

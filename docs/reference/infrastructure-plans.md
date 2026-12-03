@@ -257,8 +257,9 @@ The
 domain-owner [application management opt-in](../how-to/terraform-state-bootstrap.md#domain-owned-github-identity-policy)
 is empty by default. Oracle documents `manage domains` for group members. Its effective scope
 and authorization for the exchanged workflow principal remain unproven. Hosted workflow IAM also
-needs approval for the three runtime
-reader policies. OCI cannot restrict the contents of a policy by its resource name.
+needs separate approval for the [tenancy-root application policy](../how-to/terraform-state-bootstrap.md#runtime-application-policy-delegation)
+and the [compartment database-provisioning policy](../how-to/terraform-state-bootstrap.md#hosted-reader-policy-writes).
+OCI cannot restrict the contents of a policy by its resource name.
 
 Development owns the GitHub issuer trust in the shared non-production domain. Staging
 declares no duplicate trust and requires its trust activation, plan and apply switches

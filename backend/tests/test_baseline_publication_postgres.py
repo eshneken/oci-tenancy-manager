@@ -196,7 +196,12 @@ def test_restricted_publication_grants_require_complete_mode(organization_case):
                 ).format(sql.Identifier(role))
             )
             driver.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(role)))
-            for mode, name in ((None, "Publisher"), ("oci", "Publisher"), ("simulated", None)):
+            for mode, name in (
+                (None, "Publisher"),
+                ("unqualified", "Publisher"),
+                ("simulated", None),
+                ("oci", None),
+            ):
                 with pytest.raises(DBAPIError), connection.begin_nested():
                     connection.execute(
                         update(baseline_version)

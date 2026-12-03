@@ -7,7 +7,7 @@ from sqlalchemy import select, update
 
 from otm.configuration.override_contracts import ConfigurationReviewEvidence, OverrideReviewEvidence
 from otm.configuration.rollout_contracts import ConfigurationPlanView, ConfigurationTarget
-from otm.configuration.service import published_baseline
+from otm.configuration.service import published_baseline, require_published_baseline
 from otm.operations.contracts import canonical_hash
 from otm.storage.organization import OrganizationConflict
 from otm.storage.read_snapshot import read_snapshot
@@ -203,6 +203,7 @@ class ConfigurationPlans:
     def create(self, principal, command):
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             old = (
                 connection.execute(
                     select(configuration_plan).where(
@@ -260,6 +261,7 @@ class ConfigurationPlans:
     def review(self, principal, identifier, command):
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             row = plan_row(connection, workspace, principal.actor.key, identifier)
             view, _ = reviewed_preview(self.rollouts, connection, workspace, principal, row)
             if view.state != "draft" or row["revision"] != command.expected_revision:

@@ -115,6 +115,49 @@ def test_lost_upload_response_reconciles_candidate(simulation, monkeypatch):
     assert reconciled.phase == "verify" and reconciled.candidate == state.candidate
 
 
+# A lost custody response retains a committed claim and resumes through lookup, never another stage.
+def test_lost_stage_response_uses_read_only_reconciliation(simulation, monkeypatch):
+    c = simulation
+    original = c.provider.stage
+
+    # Losing the acknowledgement occurs after the durable private allocation exists.
+    def lose_response(*args):
+        assert c.saved[-1].stage_dispatched
+        original(*args)
+        raise OSError("synthetic lost staging response")
+
+    monkeypatch.setattr(c.provider, "stage", lose_response)
+    with pytest.raises(OSError):
+        c.machine.step(c.state, c.context, c.checkpoint, c.activation)
+    held = c.saved[-1]
+    monkeypatch.setattr(c.provider, "stage", Mock(side_effect=AssertionError("no second stage")))
+    result = c.machine.step(held, c.context, c.checkpoint, c.activation)
+    assert result.phase == "upload" and result.stage_dispatched
+    assert result.candidate == c.provider.reconcile_stage(c.old, c.context)
+
+
+# A crash before custody or a stale negative lookup leaves the already claimed attempt held.
+def test_missing_stage_after_claim_cannot_allocate(simulation, monkeypatch):
+    c = simulation
+    held = c.state.model_copy(update={"stage_dispatched": True})
+    stage = Mock(side_effect=AssertionError("no allocation after dispatch"))
+    monkeypatch.setattr(c.provider, "stage", stage)
+    with pytest.raises(SigningRotationBlocked, match="CANDIDATE_UNAVAILABLE"):
+        c.machine.step(held, c.context, c.checkpoint, c.activation)
+    stage.assert_not_called()
+    assert not c.saved
+
+
+# A host that loses its transaction fence must stop before the first custody side effect.
+def test_stage_claim_rejected_before_egress(simulation, monkeypatch):
+    c = simulation
+    stage = Mock(side_effect=AssertionError("claim rejected"))
+    monkeypatch.setattr(c.provider, "stage", stage)
+    with pytest.raises(SigningRotationBlocked, match="CONTEXT_CHANGED"):
+        c.machine.step(c.state, c.context, lambda state: False, c.activation)
+    stage.assert_not_called()
+
+
 # An absent candidate after an uncertain upload is not proof of no effect or permission to resend.
 @pytest.mark.parametrize("effect", ["none", "unknown"])
 def test_no_effect_and_unknown_absence_differ(simulation, monkeypatch, effect):
@@ -247,6 +290,23 @@ def test_retire_unknown_effect_reconciles_original(simulation, monkeypatch):
     assert c.machine.step(held, c.context, c.checkpoint, c.activation).phase == "complete"
 
 
+# A timed-out deletion with continued old visibility remains reconciliation-only across deliveries.
+def test_retire_unknown_visible_old_never_repeats_delete(simulation, monkeypatch):
+    c = simulation
+    for _ in range(5):
+        c.state = c.machine.step(c.state, c.context, c.checkpoint, c.activation)
+    retire = Mock(side_effect=TimeoutError("synthetic uncertain retirement"))
+    monkeypatch.setattr(c.provider, "retire", retire)
+    with pytest.raises(TimeoutError):
+        c.machine.step(c.state, c.context, c.checkpoint, c.activation)
+    held = c.saved[-1]
+    assert held.retire_dispatched and held.phase == "retire"
+    for _ in range(2):
+        with pytest.raises(SigningRotationBlocked, match="RETIREMENT_UNVERIFIED"):
+            c.machine.step(held, c.context, c.checkpoint, c.activation)
+    assert retire.call_count == 1
+
+
 # Contract-violating custody, incomplete inventory and changed authority fail before unsafe writes.
 @pytest.mark.parametrize(
     "damage",
@@ -339,3 +399,37 @@ def test_invalid_persisted_phase_and_enrollment_profile(simulation):
         c.provider.material(c.old.version.model_copy(update={"secret_reference": "other"}))
     with pytest.raises(ValueError):
         c.provider.allocate(c.a, c.credential_id, 2, c.enrollment_id)
+
+
+# A key introduced after activation cannot be silently accepted or deleted during final retirement.
+@pytest.mark.parametrize("after_delete", [False, True])
+def test_retirement_preserves_unknown_key_introduced_after_activation(simulation, after_delete):
+    c = simulation
+    state = c.state
+    for _ in range(5):
+        state = c.machine.step(state, c.context, c.checkpoint, c.activation)
+    assert state.phase == "retire"
+    extra = ObservedAutomationKey(
+        provider_key_id="external-key",
+        fingerprint=":".join(["ef"] * 16),
+        created_at=c.clock(),
+        state="active",
+    )
+    original = c.provider.retire
+    retire = Mock(wraps=original)
+    c.provider.retire = retire
+    if after_delete:
+        # Inject in the actual provider mutation/readback boundary, after the managed old deletion.
+        def delete_then_external_key(*args):
+            result = original(*args)
+            c.provider.mutate(c.a, lambda keys: (*keys, extra))
+            return result
+
+        retire.side_effect = delete_then_external_key
+    else:
+        c.provider.mutate(c.a, lambda keys: (*keys, extra))
+    with pytest.raises(SigningRotationBlocked, match="SLOT_REVIEW"):
+        c.machine.step(state, c.context, c.checkpoint, c.activation)
+    assert retire.call_count == int(after_delete)
+    assert extra in c.provider.inventory(c.provider.material(state.candidate), c.context).keys
+    assert not c.saved or c.saved[-1].phase != "complete"

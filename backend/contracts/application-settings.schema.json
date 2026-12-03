@@ -259,6 +259,19 @@
     "LocalServerSettings": {
       "additionalProperties": false,
       "properties": {
+        "oci_activation_email_override": {
+          "anyOf": [
+            {
+              "maxLength": 254,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oci Activation Email Override"
+        },
         "organization_reset_enabled": {
           "default": false,
           "title": "Organization Reset Enabled",
@@ -358,6 +371,99 @@
         }
       },
       "title": "NotificationSettings",
+      "type": "object"
+    },
+    "OciCreationSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_oracle_security_notices": {
+          "default": false,
+          "title": "Allow Oracle Security Notices",
+          "type": "boolean"
+        },
+        "billing_currency": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Billing Currency"
+        },
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "key_ocid": {
+          "maxLength": 256,
+          "pattern": "^ocid1\\.key\\.oc[0-9]+\\.[a-z0-9.-]{1,220}$",
+          "title": "Key Ocid",
+          "type": "string"
+        },
+        "local_signer_fingerprint": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[a-f0-9]{2}:){15}[a-f0-9]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Local Signer Fingerprint"
+        },
+        "local_signer_user_ocid": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "pattern": "^ocid1\\.user\\.oc1\\.[a-z0-9.]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Local Signer User Ocid"
+        },
+        "organization_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Organization Id",
+          "type": "string"
+        },
+        "policy_revision": {
+          "format": "uuid",
+          "title": "Policy Revision",
+          "type": "string"
+        },
+        "resource_environment": {
+          "default": "development",
+          "enum": [
+            "development",
+            "staging",
+            "production"
+          ],
+          "title": "Resource Environment",
+          "type": "string"
+        },
+        "vault": {
+          "$ref": "#/$defs/VaultReadScope"
+        }
+      },
+      "required": [
+        "organization_id",
+        "policy_revision",
+        "vault",
+        "key_ocid"
+      ],
+      "title": "OciCreationSettings",
       "type": "object"
     },
     "OciSettings": {
@@ -518,6 +624,33 @@
       },
       "title": "TestingSettings",
       "type": "object"
+    },
+    "VaultReadScope": {
+      "additionalProperties": false,
+      "properties": {
+        "compartment_ocid": {
+          "pattern": "^ocid1\\.compartment\\.oc[0-9]+\\.[a-z0-9.-]{1,220}$",
+          "title": "Compartment Ocid",
+          "type": "string"
+        },
+        "region": {
+          "pattern": "^[a-z][a-z0-9-]{1,61}[0-9]$",
+          "title": "Region",
+          "type": "string"
+        },
+        "vault_ocid": {
+          "pattern": "^ocid1\\.vault\\.oc[0-9]+\\.[a-z0-9.-]{1,220}$",
+          "title": "Vault Ocid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "vault_ocid",
+        "compartment_ocid"
+      ],
+      "title": "VaultReadScope",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -602,6 +735,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/OciSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "oci_creation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OciCreationSettings"
         },
         {
           "type": "null"

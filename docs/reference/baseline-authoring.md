@@ -9,7 +9,7 @@ P3.1/P3.2a/original P3.2b validated; latest-publication-only correction validate
 
 ## Actual checkpoint boundary
 
-A baseline is an authored recipe for child-tenancy policies, quotas, a monthly budget and static
+A baseline is an authored recipe for child-tenancy policies, quotas, a monthly budget and defined
 OTM tag defaults. It is separate from organization mapping and operator-managed application.toml.
 P3.2a added simulated publication, immutable published history, exact-version reads and derived
 drafts. P3.2b captures the complete published recipe once in each newly accepted create/import
@@ -17,10 +17,11 @@ operation, retained through activation waits and retries. The user corrected the
 default design: only the latest published version is now the automatic default; older versions
 remain historical views and accepted pins, never selectable defaults for new starts.
 
-Publication freezes a saved recipe after the explicitly injected local qualifier checks structure
-and its synthetic whole-unit USD profile. It does not check OCI policy/quota grammar, discover real
+Publication freezes a saved recipe after the explicitly injected qualifier checks structure.
+Simulation also checks its synthetic whole-unit USD profile; OCI recipe publication checks
+whole-unit amounts without claiming billing-currency qualification. It does not check OCI policy/quota grammar, discover real
 billing currency, compose protected required-access policies, verify provider objects or call OCI.
-A published row is labeled Published · simulated. Latest published, ordered by version_number
+A published row is labeled Published · simulated or Published · OCI recipe. Latest published, ordered by version_number
 descending in this workspace, is automatically the default for new create/import. There is no
 separately editable default, Use for new action or older-version selection. This never means Applied
 or OCI verified. Pinning records desired recipe context, not configuration deployment or verification.
@@ -42,7 +43,7 @@ The latest-only correction and0014 migration/runtime qualification remain pendin
 1. Save Organization Mapping so the authenticated workspace exists. An employee feed is not required
    for authoring. An empty unconfigured read returns configured=false; it never seeds a workspace.
 2. Edit one policy block and one quota block, one complete statement per nonblank line, plus the
-   whole-unit monthly budget/currency and optional static tags. The browser converts lines to ordered
+   whole-unit monthly budget/currency and optional tag defaults. The browser converts lines to ordered
    entries only on Save; API/history still preserve valid embedded-newline items.
 3. The first draft sends null baseline_id, expected_revision and based_on_id. After a publication,
    New baseline copies the latest published content into the editor and freezes that version's UUID
@@ -58,7 +59,7 @@ The latest-only correction and0014 migration/runtime qualification remain pendin
    the edit revision advances. The latest published lookup then supplies future admissions without
    storing a second default pointer. No already-started work changes.
 6. The published recipe becomes read-only. Its creator provenance stays original; publisher identity,
-   captured display name, server UTC time and simulated mode are frozen. Further edits require a new
+   captured display name, server UTC time and execution-profile provenance are frozen. Further edits require a new
    draft. Only the highest published version is used for new starts.
 7. The same latest lookup includes publications already present before0014. No adoption command
    or additional publish is required. Opening an older history/detail does not choose it, while a
@@ -106,7 +107,7 @@ Private baselines cache entries are cleared on normal logout/expiry. No credenti
 | budget_currency | Exactly three uppercase ASCII letters. This is proposed authoring content, not a list of provider-qualified currencies. |
 | budget_period | Fixed MONTHLY; other periods are rejected. No provider budget/start-date object is created here. |
 | tag_namespace | Fixed OTM; this command does not select arbitrary namespaces. |
-| tag_defaults | Optional list, default empty, at most100 static key/value pairs. Keys1–100characters and values1–1000characters; case-insensitive duplicate keys reject. No dynamic expression/provider object ID model is introduced. |
+| tag_defaults | Optional list, default empty, at most 100 key/value pairs. Keys have 1–100 characters and values have 1–1000. Duplicate keys are rejected case-insensitively. OCI values admit literal text and the three documented tag variables below. |
 
 Blank/whitespace-only strings, NUL characters and obvious PEM BEGIN markers reject before persistence.
 These checks are not a comprehensive secret scanner or semantic OCI policy validator. Authors must
@@ -124,15 +125,15 @@ reject. Scope, actor, server time, publication metadata and mode are not client 
 | Contract | Every field | Authority/defaults |
 | --- | --- | --- |
 | BaselineContent (7) | policy_statements, quota_statements, monthly_budget_amount, budget_currency, budget_period, tag_namespace, tag_defaults | Explicit seven recipe columns; fixed MONTHLY/OTM and empty tag list defaults; precise canonical decimal string. |
-| TagDefault (2) | key, value | Static pair in tag_defaults JSON array; no independent table or provider binding. |
+| TagDefault (2) | key, value | Authored pair in the tag_defaults JSON array. No independent table or provider binding. |
 | SaveBaselineDraft (4) | baseline_id, expected_revision, based_on_id, content | First three default null. ID/revision must be paired, revision positive. Parent is exact latest publication for a new draft and unchanged for an existing draft. New content requires a positive whole-unit budget. |
 | BaselineDraft (7) | id, version_number, edit_revision, created_by, created_at, content_hash, content | Retained draft projection base; IDs/version/hash/original creation provenance are server-owned. content reconstructs explicit columns. |
-| BaselineVersion (12) | All seven BaselineDraft fields; based_on_id, published_by, published_by_name, published_at, publication_mode | Extension used for current responses/evidence. Parent defaults null. Four publication values default null and must be either all absent or all present; mode is only simulated. Publisher name is a captured snapshot, not today's directory label. |
+| BaselineVersion (12) | All seven BaselineDraft fields; based_on_id, published_by, published_by_name, published_at, publication_mode | Extension used for current responses/evidence. Parent defaults null. Four publication values default null and must be either all absent or all present; mode is simulated or OCI structural publication. Publisher name is a captured snapshot, not today's directory label. |
 | BaselineQuery (3) | page, page_size, baseline_id | Defaults1/10/null; page1–100000, size10/25/50; exact optional UUID selection, never workspace/mode selection. |
-| BaselineDirectory (10) | configured, draft, publication_available, latest, selected, items, total, page, page_size, pages | configured is workspace existence. Nullable draft/latest/selected default null. latest is highest published version independently of history page and is the automatic default for new starts. Availability defaults false and means qualifier injected, not valid recipe. items defaults empty, at most50 published versions. SQL derives total/page/page-size/pages with empty pages=1 and requested page clamped. |
+| BaselineDirectory (11) | configured, draft, publication_available, publication_mode, latest, selected, items, total, page, page_size, pages | configured is workspace existence. Nullable draft/latest/selected default null. latest is highest published version independently of history page and is the automatic default for new starts. Availability defaults false and means qualifier injected, not valid recipe. Server-selected publication_mode defaults simulated and can be oci for structural recipe authoring. items defaults empty, at most50 published versions. SQL derives total/page/page-size/pages with empty pages=1 and requested page clamped. |
 | PublishBaseline (2) | baseline_id, expected_revision | Required exact UUID and positive saved edit revision; no content/actor/time/mode input. |
 | BaselineDraftEvidence (6) | based_on_id, baseline_id, version_number, edit_revision, before, after | Typed immutable changed-save audit; parent defaults null for old event compatibility; before is null on creation, otherwise complete content. |
-| BaselinePublicationEvidence (3) | default_for_new, qualification_version, baseline | default_for_new defaults false for earlier audit compatibility and true for newer publication receipts; it is historical evidence, never a mutable selection source. Full BaselineVersion plus fixed baseline-structure-simulated-1 validates mode/content hash; audit read also checks publisher key/name/time against actor evidence. |
+| BaselinePublicationEvidence (3) | default_for_new, qualification_version, baseline | default_for_new defaults false for earlier audit compatibility and true for newer publication receipts; it is historical evidence, never a mutable selection source. Full BaselineVersion plus profile-matched baseline-structure-simulated-1 or baseline-structure-oci-1 validates mode/content hash; audit read also checks publisher key/name/time against actor evidence. |
 | BaselineSelectionEvidence (2; historical reader only) | previous_baseline_id, baseline | Retained required nullable previous UUID and complete published BaselineVersion snapshot for old baseline_default_changed events. Validates simulated mode/hash. There is no command, endpoint or new event writer for choosing an older default. |
 
 ### The fifteenth application table: otm_baseline_version
@@ -172,7 +173,7 @@ No full tenancy-configuration revision/binding or second audit store is introduc
 | budget_currency | Required VARCHAR(3), uppercase-three-letter check. Saving remains structural; current simulated publication permits USD only. |
 | budget_period | Required VARCHAR(16), fixed MONTHLY. |
 | tag_namespace | Required VARCHAR(16), fixed OTM. |
-| tag_defaults | Required JSONB array of static pairs, empty when omitted. |
+| tag_defaults | Required JSONB array of authored key/value pairs, empty when omitted. |
 | content_hash | Required VARCHAR(64), canonical SHA256 of BaselineContent JSON; no provider-verification signature. |
 | edit_revision | Required positive integer;1on creation, advances for changed edits and successful publication. |
 | created_by | Required VARCHAR(256), original verified actor.key; publication preserves it. |
@@ -180,7 +181,7 @@ No full tenancy-configuration revision/binding or second audit store is introduc
 | published_by | Nullable VARCHAR(256), verified publishing actor.key. |
 | published_at | Nullable aware server publication timestamp; null means editable draft. |
 | published_by_name | Nullable VARCHAR(256), publisher display-name snapshot with Administrator fallback. |
-| publication_mode | Nullable VARCHAR(16), only simulated when published; not supplied by browser. |
+| publication_mode | Nullable VARCHAR(16), simulated or oci when published; not supplied by browser. |
 
 ```mermaid
 flowchart LR
@@ -228,7 +229,8 @@ Changed content requires the exact draft ID/current revision and records before/
 transaction. This remains content-based recovery, not a new durable request-token coordinator.
 
 Publish requires an exact saved draft and revision. It rechecks positive whole units, then the
-injected qualifier checks the local USD profile and returns baseline-structure-simulated-1. Row
+injected qualifier returns the profile-matched baseline-structure-simulated-1 or
+baseline-structure-oci-1. The simulator additionally checks its USD profile. Row
 publication metadata, edit_revision+1, registry_revision+1 and the complete typed baseline_published
 event with default_for_new=true commit together. No stored default pointer is updated.
 Any validation, qualifier, authority, SQL/audit or commit failure rolls back local changes; there is
@@ -280,8 +282,9 @@ canonical data_hash. operation_id, administrator_id and intent_revision remain n
 baseline administration, not a queued lifecycle action or administrator-grant target.
 
 Audit reads validate the typed recipe hash/mode and publication actor key/name/time against the
-enclosing event. The readable publication summary explicitly says simulated validation; View changes
-states local structure/USD checked and OCI application/validation pending. Save changes continue
+enclosing event. Simulated publication summaries and details retain their structure/USD checks.
+OCI recipe summaries and details instead describe structure-only qualification, with OCI grammar,
+billing currency and application pending. Save changes continue
 using historical before/after values; selection details identify the previous default and version.
 AuditEntry.baseline_id derives from these three evidence families,
 not a new audit column. Its exact-UUID link opens draft or published detail. AuditEntry remains13fields;
@@ -466,9 +469,9 @@ Each raw browser block now permits105000characters instead of42000; it does not 
 array fields or per-statement rows.
 
 The draft Save route raises its streamed request limit from256KiB to2MiB (2097152bytes) before JSON
-parsing. The larger bound accommodates two large UTF8statement lists plus existing static tags;
+parsing. The larger bound accommodates two large UTF8statement lists plus tag defaults;
 it is still a hard body limit, independent of character/item validation. Oversized input returns the
-same safe BASELINE_TOO_LARGE diagnostic. Static tags remain capped at100pairs, and whole-unit budget,
+same safe BASELINE_TOO_LARGE diagnostic. Tag defaults remain capped at100pairs, and whole-unit budget,
 exact archival money, authority/revision/no-op and audit rules are unchanged.
 
 The public statement-list value bounds/generated maxItems change, not contract field names or
@@ -507,3 +510,24 @@ Independent documentation/security/UI reviews pass. Both saved instances are0014
 backups, preserved metadata/pins and all15tables unchanged except the verified registry_revision+1.
 Restricted runtime roles resolve latest publication automatically; no adoption or republish is needed.
 Correction receipt (private historical evidence; not distributed).
+
+
+## OCI development authoring
+
+The isolated OCI laptop mounts the same empty **New baseline** editor, draft save and explicit
+publication flow. No canned values are inserted. An OCI recipe uses publication mode `oci`
+and evidence `baseline-structure-oci-1`; simulation retains its original provenance. Neither mode
+qualifies live OCI grammar or applied resources; simulation also checks its synthetic USD profile. OCI grammar, billing currency, permissions and applied resource state
+remain onboarding qualification. A draft does not authorize tenancy commands. Latest published
+recipes remain immutable, while accepted operations must retain their original baseline pin.
+Migration 0034 adds the provenance constraint without rewriting prior publications.
+
+### Approved OCI tag variables
+
+The user superseded the earlier static-only OCI default rule. An OCI tag-default value can contain
+literal text and the exact, case-sensitive tokens `${iam.principal.name}`, `${iam.principal.type}`
+and `${oci.datetime}`, alone or combined. OCI resolves the stored template when it applies the
+defined tag to a resource. Atlas validates and retains the original string and never evaluates the
+tokens. Other `${...}` forms and malformed variable openers are rejected during OCI publication
+and create admission. Admission checks the exact published recipe before queueing, including
+historical versions, and leaves the immutable publication intact. [Oracle tag variable reference](https://docs.oracle.com/en-us/iaas/Content/Tagging/Tasks/usingtagvariables.htm)

@@ -32,8 +32,7 @@ def failing_test_identifiers(cases):
             failing_tests.append(
                 {
                     "module": module
-                    if len(module) <= 160
-                    and re.fullmatch(r"tests\.[A-Za-z0-9_.]+", module)
+                    if len(module) <= 160 and re.fullmatch(r"tests\.[A-Za-z0-9_.]+", module)
                     else "unknown",
                     "test": name
                     if len(name) <= 160 and re.fullmatch(r"test_[A-Za-z0-9_]+", name)
@@ -48,6 +47,8 @@ def browser_failure_locations(cases):
     names = {
         "auth.spec.ts",
         "corporate-sign-in.spec.ts",
+        "oci-discovery.spec.ts",
+        "oci-onboarding.spec.ts",
         "administrator-onboarding.spec.ts",
         "signing-key-rotation.spec.ts",
         "simulation.spec.ts",
@@ -83,17 +84,10 @@ def browser_failure_locations(cases):
                     continue
                 # Bound numeric positions to public source too, rather than echoing arbitrary IDs.
                 try:
-                    lines = (
-                        (PROJECT_ROOT / "frontend" / "e2e" / name)
-                        .read_text()
-                        .splitlines()
-                    )
+                    lines = (PROJECT_ROOT / "frontend" / "e2e" / name).read_text().splitlines()
                 except OSError:
                     continue
-                if (
-                    int(line) > len(lines)
-                    or int(column) > len(lines[int(line) - 1]) + 1
-                ):
+                if int(line) > len(lines) or int(column) > len(lines[int(line) - 1]) + 1:
                     continue
                 location = {
                     "file": "frontend/e2e/" + name,
@@ -107,7 +101,80 @@ def browser_failure_locations(cases):
     return locations
 
 
-# Require real tests in isolated state, then remove only this owned container.
+# Start only an ownership-labeled, loopback-bound disposable database; return its private DSN.
+def start_database(container_name, label, owner, env, password):
+    subprocess.run(
+        [
+            "docker",
+            "run",
+            "--detach",
+            "--rm",
+            "--name",
+            container_name,
+            "--label",
+            label + "=" + owner,
+            "--env",
+            "POSTGRES_PASSWORD",
+            "--env",
+            "POSTGRES_USER=otm_test",
+            "--env",
+            "POSTGRES_DB=otm_backend_test",
+            "--publish",
+            "127.0.0.1::5432",
+            IMAGE,
+        ],
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    for _ in range(60):
+        ready = subprocess.run(
+            [
+                "docker",
+                "exec",
+                container_name,
+                "pg_isready",
+                "-h",
+                "127.0.0.1",
+                "-U",
+                "otm_test",
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if ready.returncode == 0:
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("Disposable PostgreSQL did not become ready")
+    output = subprocess.check_output(
+        [
+            "docker",
+            "inspect",
+            "--format",
+            "{{json .NetworkSettings.Ports}}",
+            container_name,
+        ]
+    )
+    port = json.loads(output)["5432/tcp"][0]["HostPort"]
+    return f"postgresql+psycopg://otm_test:{password}@127.0.0.1:{port}/otm_backend_test"
+
+
+# Partition slow browser journeys from SQL work without omitting any other marked test module.
+def test_lanes():
+    installer = "tests/test_sandbox_runtime_postgres.py"
+    browsers = sorted(
+        {"tests/" + path.name for path in (ROOT / "tests").glob("*_browser_postgres.py")}
+        | {"tests/test_notification_mailpit_postgres.py"}
+    )
+    return {
+        "database": ["--ignore=" + path for path in [installer, *browsers]],
+        "browser": browsers,
+        "installer": [installer],
+    }
+
+
+# Require all real tests in isolated lanes, then remove only this run's owned containers.
 def main() -> int:
     artifacts = PROJECT_ROOT / ".local-dev/quality"
     artifacts.mkdir(parents=True, exist_ok=True)
@@ -120,7 +187,7 @@ def main() -> int:
     env = {key: value for key, value in os.environ.items() if not key.startswith("PG")}
     env.pop("PYTEST_ADDOPTS", None)
     env["POSTGRES_PASSWORD"] = password
-    launch_attempted = False
+    launched = []
     try:
         # Rebuild the exact locked frontend so browser tests cannot pass against stale assets.
         build_environment = {
@@ -151,75 +218,22 @@ def main() -> int:
                     (directory / "summary.json").write_text(json.dumps(summary) + "\n")
                     print(json.dumps(summary))
                     return 1
-        launch_attempted = True
-        subprocess.run(
-            [
-                "docker",
-                "run",
-                "--detach",
-                "--rm",
-                "--name",
-                container_name,
-                "--label",
-                label + "=" + owner,
-                "--env",
-                "POSTGRES_PASSWORD",
-                "--env",
-                "POSTGRES_USER=otm_test",
-                "--env",
-                "POSTGRES_DB=otm_backend_test",
-                "--publish",
-                "127.0.0.1::5432",
-                IMAGE,
-            ],
-            env=env,
-            check=True,
-            capture_output=True,
-        )
-        for _ in range(60):
-            ready = subprocess.run(
-                [
-                    "docker",
-                    "exec",
-                    container_name,
-                    "pg_isready",
-                    "-h",
-                    "127.0.0.1",
-                    "-U",
-                    "otm_test",
-                ],
-                capture_output=True,
-                check=False,
-            )
-            if ready.returncode == 0:
-                break
-            time.sleep(0.5)
-        else:
-            raise RuntimeError("Disposable PostgreSQL did not become ready")
-        output = subprocess.check_output(
-            [
-                "docker",
-                "inspect",
-                "--format",
-                "{{json .NetworkSettings.Ports}}",
-                container_name,
-            ]
-        )
-        port = json.loads(output)["5432/tcp"][0]["HostPort"]
-        env["OTM_BACKEND_TEST_DATABASE_URL"] = (
-            f"postgresql+psycopg://otm_test:{password}@127.0.0.1:{port}/otm_backend_test"
-        )
-        # The installer module owns separate containers and loopback ports. Keep its ordered
-        # scenarios together while the remaining suite uses the shared migrated test database.
-        installer = "tests/test_sandbox_runtime_postgres.py"
-        lanes = {"database": ["--ignore=" + installer], "installer": [installer]}
+        connections = {}
+        for lane in ("database", "browser"):
+            name = container_name + "-" + lane
+            launched.append(name)
+            connections[lane] = start_database(name, label, owner, env, password)
+        # Frontend dependencies are built once above. Browser lanes consume that fixed build.
+        # Each database gets independent migrations; installer scenarios own their own runtimes.
+        lanes = test_lanes()
         deadline = time.monotonic() + 900
 
-        # Bound both processes by the original aggregate deadline and isolate all private output.
+        # Bound all lanes by the original aggregate deadline and isolate all private output.
         def run_lane(name, selection):
             lane_env = env.copy()
-            if name == "installer":
-                lane_env.pop("OTM_BACKEND_TEST_DATABASE_URL")
+            lane_env.pop("OTM_BACKEND_TEST_DATABASE_URL", None)
+            if name != "installer":
+                lane_env["OTM_BACKEND_TEST_DATABASE_URL"] = connections[name]
             return run_python_group(
                 [
                     "-m",
@@ -240,20 +254,15 @@ def main() -> int:
         (directory / "tmp").mkdir()
         with ThreadPoolExecutor(max_workers=len(lanes)) as pool:
             futures = {
-                name: pool.submit(run_lane, name, selection)
-                for name, selection in lanes.items()
+                name: pool.submit(run_lane, name, selection) for name, selection in lanes.items()
             }
             results = {name: future.result() for name, future in futures.items()}
         cases = []
         evidence_valid = True
         for name, result in results.items():
-            (directory / (name + ".log")).write_text(
-                result.stdout.replace(password, "[REDACTED]")
-            )
+            (directory / (name + ".log")).write_text(result.stdout.replace(password, "[REDACTED]"))
             try:
-                lane_cases = list(
-                    ElementTree.parse(directory / (name + ".xml")).iter("testcase")
-                )
+                lane_cases = list(ElementTree.parse(directory / (name + ".xml")).iter("testcase"))
                 evidence_valid = evidence_valid and bool(lane_cases)
                 cases.extend(lane_cases)
             except (OSError, ParseError, DefusedXmlException):
@@ -263,10 +272,7 @@ def main() -> int:
             for kind in ("failure", "error", "skipped")
         }
         passed = (
-            all(
-                result.returncode == 0 and not result.timed_out
-                for result in results.values()
-            )
+            all(result.returncode == 0 and not result.timed_out for result in results.values())
             and evidence_valid
             and bool(cases)
             and not any(counts.values())
@@ -278,9 +284,7 @@ def main() -> int:
             "browser_failure_locations": browser_failure_locations(cases),
             "tests": len(cases),
             **counts,
-            "pytest_exit": {
-                name: result.returncode for name, result in results.items()
-            },
+            "pytest_exit": {name: result.returncode for name, result in results.items()},
             "timed_out": any(result.timed_out for result in results.values()),
             "valid_test_evidence": evidence_valid and bool(cases),
             "database": "disposable Docker PostgreSQL 18.7",
@@ -314,8 +318,14 @@ def main() -> int:
                     path.write_text(content)
         finally:
             # Report cleanup must never prevent removal of the container owned by this run.
-            if launch_attempted:
-                remove_owned("docker", container_name, label, owner)
+            cleanup_failures = []
+            for name in launched:
+                try:
+                    remove_owned("docker", name, label, owner)
+                except Exception:
+                    cleanup_failures.append(name)
+            if cleanup_failures:
+                raise RuntimeError("OWNED_TEST_DATABASE_CLEANUP_FAILED") from None
     (directory / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary))
     return 0 if passed else 1

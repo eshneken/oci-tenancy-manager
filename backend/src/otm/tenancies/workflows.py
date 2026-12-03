@@ -104,12 +104,29 @@ class OrganizationWorkflows:
                 mode=self.mode,
                 review_id=review_id,
             )
+            baseline = current_baseline(connection, workspace)
             return view.model_copy(
                 update={
+                    "actions": tuple(
+                        action
+                        for action in view.actions
+                        if (baseline is not None and baseline.publication_mode == self.mode)
+                        or (action == "offboard_person" and not view.associations)
+                        or action
+                        not in {
+                            "create_tenancy",
+                            "import_tenancy",
+                            "join_shared",
+                            "delete_tenancy",
+                            "remove_member",
+                            "transfer_owner",
+                            "offboard_person",
+                        }
+                    ),
                     "email_contacts": self._email_contacts(
                         connection, principal, view.person.email
                     ),
-                    "current_baseline": current_baseline(connection, workspace),
+                    "current_baseline": baseline,
                     "creation_regions": self.facade.creation_regions()
                     if self.mode == "simulated"
                     else (),
@@ -168,6 +185,7 @@ class OrganizationWorkflows:
                 from otm.tenancies.views import TenancyDirectory
 
                 return TenancyDirectory(
+                    provider_mode=self.mode,
                     items=(),
                     total=0,
                     page=1,
@@ -220,7 +238,7 @@ class OrganizationWorkflows:
                         )
                     }
                 )
-            return directory
+            return directory.model_copy(update={"provider_mode": self.mode})
 
     # Details retain removed membership/compartment cleanup evidence as well as active
     # relationships.
@@ -240,7 +258,7 @@ class OrganizationWorkflows:
                         audit_event.c.kind == "operation_intent",
                     )
                 ).scalar_one_or_none()
-                if candidate and candidate["intent"].get("onboarding_version") in {1, 2, 3, 4}:
+                if candidate and candidate["intent"].get("onboarding_version") in {1, 2, 3, 4, 5}:
                     onboarding_id = row["operation_id"]
             config_operation = row["operation_id"] or row.get("last_operation_id")
             cost = (
@@ -373,10 +391,12 @@ class OrganizationWorkflows:
 
     # Handoff and setup commands reuse admission's lock order and commit queue/audit atomically.
     def onboarding_action(self, principal, identifier, command):
+        from otm.configuration.service import require_published_baseline
         from otm.tenancies.onboarding import submit
 
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
+            require_published_baseline(connection, workspace)
             row = (
                 connection.execute(
                     select(operation)
@@ -636,11 +656,17 @@ class OrganizationWorkflows:
         if row:
             if row["request_digest"] != canonical_hash(command.model_dump(mode="json")):
                 raise RequestConflict("REQUEST_KEY_REUSED_FOR_DIFFERENT_INTENT")
+            from otm.tenancies.onboarding import load_intent
+
+            frozen = load_intent(connection, row, onboarding_only=False)
             return ActionReceipt(
                 operation_id=row["id"],
                 state=row["state"],
-                provider_mode="simulated",
+                provider_mode="oci" if frozen.intent.onboarding_version == 5 else "simulated",
                 accepted_at=row["accepted_at"].astimezone(UTC),
+                name_availability_checked=True
+                if getattr(frozen.intent, "name_availability_checked", None) is True
+                else None,
             )
         # Application-only decisions keep their replay receipt in immutable audit data.
         saved = connection.execute(
@@ -1148,6 +1174,10 @@ class OrganizationWorkflows:
             current = self.policy_loader()
             if current.execution_paused or current.policy != self.policy:
                 raise OrganizationConflict("LIFECYCLE_PROVIDER_UNAVAILABLE")
+        # A published recipe in this execution profile precedes every new lifecycle admission.
+        from otm.configuration.service import require_published_baseline
+
+        require_published_baseline(connection, state.workspace, mode=self.mode)
         key, event_id = uuid4(), uuid4()
         tenant_id, association_id, target_ocid = None, None, None
         plan = ()
@@ -1160,7 +1190,9 @@ class OrganizationWorkflows:
             raise OrganizationConflict("ACCOUNTABILITY_MAPPING_REQUIRED")
         if command.action in {"create_tenancy", "import_tenancy"}:
             if command.action == "create_tenancy":
-                if not command.name or not re.fullmatch(r"[a-z0-9]{1,200}", command.name):
+                if not command.name or not re.fullmatch(
+                    r"[a-z](?:[a-z0-9-]{0,198}[a-z0-9])?", command.name
+                ):
                     raise OrganizationConflict("VALID_CREATE_NAME_REQUIRED")
                 if not command.home_region or command.home_region not in {
                     r.identifier for r in self.facade.creation_regions()

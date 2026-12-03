@@ -149,6 +149,44 @@
       "title": "AutomationKeysView",
       "type": "object"
     },
+    "CreationCorrection": {
+      "additionalProperties": false,
+      "properties": {
+        "home_region": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Home Region",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "person_id": {
+          "format": "uuid",
+          "title": "Person Id",
+          "type": "string"
+        },
+        "tenancy_kind": {
+          "enum": [
+            "individual",
+            "shared"
+          ],
+          "title": "Tenancy Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "person_id",
+        "name",
+        "home_region",
+        "tenancy_kind"
+      ],
+      "title": "CreationCorrection",
+      "type": "object"
+    },
     "NotificationSummary": {
       "additionalProperties": false,
       "properties": {
@@ -433,7 +471,7 @@
           "type": "string"
         },
         "step_key": {
-          "pattern": "^(inspect_target|apply_lifecycle|handoff|inspect_bootstrap|establish_automation|verify_automation|configure_required|verify_required|retire_temporary|configure_baseline|verify_configured_access|capture_required_users|prepare_automation_signer|prepare_recovery_password|configuration_check:[0-9a-f-]{36}|required_users:[0-9a-f-]{36}|recovery_network:[0-9a-f-]{36}|recovery_password:[0-9a-f-]{36}|signing_key:[0-9a-f-]{36}|cost:[0-9a-f-]{36}|(remove_member_groups|delete_member_user):[0-9a-f-]{36}|configuration:[0-9a-f-]{36})$",
+          "pattern": "^(oci:(create_child|prepare_bootstrap|prepare_automation|prepare_recovery|observe_child|verify_handoff|user:(automation|recovery|owner)|access:(automation|recovery|owner):(group|role|key)|baseline:[a-f0-9]{64}|verify_recovery|set_recovery_password|retire:(bootstrap_key|bootstrap_user|activation_user|bootstrap_secret)|console:(group|group_ownership|perimeter|subject|network|allow_conditions|deny_conditions|allow|deny|policy))|inspect_target|apply_lifecycle|handoff|inspect_bootstrap|establish_automation|verify_automation|configure_required|verify_required|retire_temporary|configure_baseline|verify_configured_access|capture_required_users|prepare_automation_signer|prepare_recovery_password|configuration_check:[0-9a-f-]{36}|required_users:[0-9a-f-]{36}|recovery_network:[0-9a-f-]{36}|recovery_password:[0-9a-f-]{36}|signing_key:[0-9a-f-]{36}|cost:[0-9a-f-]{36}|(remove_member_groups|delete_member_user):[0-9a-f-]{36}|configuration:[0-9a-f-]{36})$",
           "title": "Step Key",
           "type": "string"
         },
@@ -524,8 +562,11 @@
           "type": "string"
         },
         "provider_mode": {
-          "const": "simulated",
           "default": "simulated",
+          "enum": [
+            "simulated",
+            "oci"
+          ],
           "title": "Provider Mode",
           "type": "string"
         },
@@ -817,6 +858,17 @@
   },
   "additionalProperties": false,
   "properties": {
+    "creation_correction": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CreationCorrection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "events": {
       "items": {
         "$ref": "#/$defs/OperationEventView"

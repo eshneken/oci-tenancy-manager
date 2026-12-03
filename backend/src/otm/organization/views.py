@@ -53,7 +53,8 @@ class OrganizationDirectory(Contract):
     test_reset_enabled: bool = False
     pending_workflows: int = 0
     workflows_enabled: bool = False
-    provider_mode: Literal["simulated", "unavailable"] = "unavailable"
+    # Describe the mounted read model; this label never authorizes a lifecycle command.
+    provider_mode: Literal["simulated", "oci", "unavailable"] = "unavailable"
     actionable_count: int = 0
     history_count: int = 0
     configured: bool

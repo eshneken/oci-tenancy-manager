@@ -59,7 +59,9 @@
         "activation_user_ocid": {
           "anyOf": [
             {
-              "pattern": "^ocid1\\.user\\.oc1\\.\\.otmsim[a-z0-9]{1,100}$",
+              "maxLength": 256,
+              "minLength": 15,
+              "pattern": "^ocid1\\.user\\.[A-Za-z0-9.]+$",
               "type": "string"
             },
             {
@@ -70,7 +72,9 @@
           "title": "Activation User Ocid"
         },
         "bootstrap_user_ocid": {
-          "pattern": "^ocid1\\.user\\.oc1\\.\\.otmsim[a-z0-9]{1,100}$",
+          "maxLength": 256,
+          "minLength": 15,
+          "pattern": "^ocid1\\.user\\.[A-Za-z0-9.]+$",
           "title": "Bootstrap User Ocid",
           "type": "string"
         },
@@ -97,7 +101,10 @@
         "verify_handoff",
         "start_setup",
         "prepare_bootstrap_key",
-        "refresh_import_inventory"
+        "refresh_import_inventory",
+        "retry_oci",
+        "retry_creation",
+        "finalize_setup"
       ],
       "title": "Action",
       "type": "string"
@@ -110,6 +117,11 @@
     "confirm_cleanup": {
       "default": false,
       "title": "Confirm Cleanup",
+      "type": "boolean"
+    },
+    "confirm_setup": {
+      "default": false,
+      "title": "Confirm Setup",
       "type": "boolean"
     },
     "handoff": {

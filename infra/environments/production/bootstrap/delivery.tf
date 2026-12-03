@@ -28,15 +28,24 @@ variable "identity_app_management_environments" {
   nullable    = false
 }
 
+# Production delegates only its own named policy and requires a separate approval.
+variable "runtime_application_policy_management_environments" {
+  description = "Production when separately approved to manage its exact root runtime application policy."
+  type        = set(string)
+  default     = []
+  nullable    = false
+}
+
 module "delivery" {
-  source                               = "../../../modules/oci-delivery-foundation"
-  identity_app_management_environments = var.identity_app_management_environments
-  allow_runtime_policy_writes          = var.allow_runtime_policy_writes
-  environment                          = "production"
-  tenancy_ocid                         = var.target.tenancy_ocid
-  identity_domain_ocid                 = var.github_delivery.identity_domain_ocid
-  trust_active                         = var.github_delivery.trust_active
-  exchange_write_response_qualified    = var.github_delivery.exchange_write_response_qualified
+  source                                             = "../../../modules/oci-delivery-foundation"
+  identity_app_management_environments               = var.identity_app_management_environments
+  runtime_application_policy_management_environments = var.runtime_application_policy_management_environments
+  allow_runtime_policy_writes                        = var.allow_runtime_policy_writes
+  environment                                        = "production"
+  tenancy_ocid                                       = var.target.tenancy_ocid
+  identity_domain_ocid                               = var.github_delivery.identity_domain_ocid
+  trust_active                                       = var.github_delivery.trust_active
+  exchange_write_response_qualified                  = var.github_delivery.exchange_write_response_qualified
 
   # Production owns its separate identity-domain Settings. Import before applying.
   owns_domain_settings = true

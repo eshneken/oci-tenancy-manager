@@ -67,7 +67,7 @@ class OperationSummary(Contract):
     target_tenancy_ocid: TenancyOcid | None
     title: Text | None = None
     target_label: Text | None = None
-    provider_mode: Literal["simulated"] = "simulated"
+    provider_mode: Literal["simulated", "oci"] = "simulated"
     guided_onboarding: bool = False
     result_tenancy_id: UUID | None = None
 
@@ -88,7 +88,7 @@ class OperationStepView(Contract):
     step_key: Annotated[
         str,
         Field(
-            pattern=r"^(inspect_target|apply_lifecycle|handoff|inspect_bootstrap|establish_automation|verify_automation|configure_required|verify_required|retire_temporary|configure_baseline|verify_configured_access|capture_required_users|prepare_automation_signer|prepare_recovery_password|configuration_check:[0-9a-f-]{36}|required_users:[0-9a-f-]{36}|recovery_network:[0-9a-f-]{36}|recovery_password:[0-9a-f-]{36}|signing_key:[0-9a-f-]{36}|cost:[0-9a-f-]{36}|(remove_member_groups|delete_member_user):[0-9a-f-]{36}|configuration:[0-9a-f-]{36})$"
+            pattern=r"^(oci:(create_child|prepare_bootstrap|prepare_automation|prepare_recovery|observe_child|verify_handoff|user:(automation|recovery|owner)|access:(automation|recovery|owner):(group|role|key)|baseline:[a-f0-9]{64}|verify_recovery|set_recovery_password|retire:(bootstrap_key|bootstrap_user|activation_user|bootstrap_secret)|console:(group|group_ownership|perimeter|subject|network|allow_conditions|deny_conditions|allow|deny|policy))|inspect_target|apply_lifecycle|handoff|inspect_bootstrap|establish_automation|verify_automation|configure_required|verify_required|retire_temporary|configure_baseline|verify_configured_access|capture_required_users|prepare_automation_signer|prepare_recovery_password|configuration_check:[0-9a-f-]{36}|required_users:[0-9a-f-]{36}|recovery_network:[0-9a-f-]{36}|recovery_password:[0-9a-f-]{36}|signing_key:[0-9a-f-]{36}|cost:[0-9a-f-]{36}|(remove_member_groups|delete_member_user):[0-9a-f-]{36}|configuration:[0-9a-f-]{36})$"
         ),
     ]
     state: Literal["running", "verified", "needs_attention"]
@@ -182,8 +182,18 @@ class RecoveryPasswordProgress(Contract):
         return self
 
 
+# Retain reviewed choices for a fresh name without granting another operation or OCI identity.
+class CreationCorrection(Contract):
+    person_id: UUID
+    name: Text
+    home_region: Text
+    tenancy_kind: Literal["individual", "shared"]
+
+
 # Keep status, logical steps and recent history from one read-only database snapshot.
 class OperationDetail(Contract):
+    # Only a proven no-child name rejection can reopen the existing creation form.
+    creation_correction: CreationCorrection | None = None
     recovery_password: RecoveryPasswordProgress | None = None
     notifications: tuple[NotificationSummary, ...] = ()
     operation: OperationSummary

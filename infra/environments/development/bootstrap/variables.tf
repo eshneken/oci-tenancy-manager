@@ -59,14 +59,12 @@ variable "github_repository" {
 
 # Opt in after verifying the Default domain and the laptop's public signing key.
 variable "local_app_iam" {
-  description = "Optional development laptop identity, public key and enrollment IAM policy."
+  description = "Optional development laptop identity, membership and public signing key."
   type = object({
     # Exact root domain OCID. Never accept a name, wildcard, or free-form policy fragment.
     domain_ocid = string
     # RSA public key in PEM format. The laptop's private key stays in its named OCI profile.
     signing_public_key_pem = string
-    # Include the explicit user-create permission only after separate review.
-    create_federated_users = optional(bool, false)
   })
   default = null
   validation {

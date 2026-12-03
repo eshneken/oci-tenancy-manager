@@ -1,29 +1,51 @@
 # IAM statements are planned synthetically; no live identity or authorization is exercised.
-mock_provider "oci" {}
-variables {
-  environment              = "staging"
-  hosting_compartment_ocid = "ocid1.compartment.oc1..syntheticstaging"
-  cluster_ocid             = "ocid1.cluster.oc1.iad.synthetic"
-  application_vault_ocid   = "ocid1.vault.oc1.iad.syntheticapplication"
+mock_provider "oci" {
+  override_during = plan
+  mock_resource "oci_identity_policy" {
+    defaults = { id = "ocid1.policy.oc1..synthetic" }
+  }
 }
-run "exact_staging_readers" {
+variables {
+  environment            = "staging"
+  tenancy_ocid           = "ocid1.tenancy.oc1..syntheticstaging"
+  cluster_ocid           = "ocid1.cluster.oc1.iad.synthetic"
+  application_vault_ocid = "ocid1.vault.oc1.iad.syntheticapplication"
+}
+run "consolidated_staging_runtime_permissions" {
   command = plan
   assert {
-    condition     = toset(keys(oci_identity_policy.reader)) == toset(["api", "worker"])
-    error_message = "No migration, node or wildcard workload should receive Vault permissions."
+    condition = (
+      oci_identity_policy.application.name == "otm-staging-application" &&
+      oci_identity_policy.application.compartment_id == var.tenancy_ocid &&
+      output.access.policy_ocids.api == oci_identity_policy.application.id &&
+      output.access.policy_ocids.worker == oci_identity_policy.application.id
+    )
+    error_message = "Staging must attach one policy at its tenancy root and preserve both workload output bindings."
   }
   assert {
-    condition = alltrue([for role in ["api", "worker"] : toset(oci_identity_policy.reader[role].statements) == toset([
-      "Allow any-user to read secret-family in compartment otm-${var.environment} where all {request.principal.type = 'workload', request.principal.cluster_id = '${var.cluster_ocid}', request.principal.namespace = 'otm-staging', request.principal.service_account = 'otm-${role}', target.vault.id = '${var.application_vault_ocid}'}"
-    ])])
-    error_message = "Reader grants must bind every identity and target condition, without writes."
+    condition = toset(oci_identity_policy.application.statements) == toset(concat([
+      for role in ["api", "worker"] :
+      "Allow any-user to read secret-family in compartment otm-staging where all {request.principal.type = 'workload', request.principal.cluster_id = '${var.cluster_ocid}', request.principal.namespace = 'otm-staging', request.principal.service_account = 'otm-${role}', target.vault.id = '${var.application_vault_ocid}'}"
+      ], [
+      "Allow any-user to inspect organizations-entity in tenancy where all {request.principal.type = 'workload', request.principal.cluster_id = '${var.cluster_ocid}', request.principal.namespace = 'otm-staging', request.principal.service_account = 'otm-api'}",
+      "Allow any-user to inspect organizations-tenancy in tenancy where all {request.principal.type = 'workload', request.principal.cluster_id = '${var.cluster_ocid}', request.principal.namespace = 'otm-staging', request.principal.service_account = 'otm-api'}",
+    ]))
+    error_message = "Consolidation retains exact API and worker Vault grants and only the API's two discovery grants."
   }
 }
 run "exact_production_namespace" {
   command = plan
-  variables { environment = "production" }
+  variables {
+    environment  = "production"
+    tenancy_ocid = "ocid1.tenancy.oc1..syntheticproduction"
+  }
   assert {
-    condition     = output.access.namespace == "otm-production" && strcontains(oci_identity_policy.reader["api"].statements[0], "namespace = 'otm-production'")
+    condition = (
+      oci_identity_policy.application.name == "otm-production-application" &&
+      oci_identity_policy.application.compartment_id == var.tenancy_ocid &&
+      output.access.namespace == "otm-production" &&
+      alltrue([for statement in oci_identity_policy.application.statements : strcontains(statement, "namespace = 'otm-production'")])
+    )
     error_message = "Production IAM must not use staging's namespace."
   }
 }
@@ -37,13 +59,63 @@ run "reject_cluster_injection" {
   variables { cluster_ocid = "bad' or anything" }
   expect_failures = [var.cluster_ocid]
 }
-run "reject_compartment_injection" {
+run "reject_non_tenancy_attachment" {
   command = plan
-  variables { hosting_compartment_ocid = "bad' compartment" }
-  expect_failures = [var.hosting_compartment_ocid]
+  variables { tenancy_ocid = "ocid1.compartment.oc1..synthetic" }
+  expect_failures = [var.tenancy_ocid]
 }
 run "reject_wrong_vault_type" {
   command = plan
   variables { application_vault_ocid = "ocid1.compartment.oc1..synthetic" }
   expect_failures = [var.application_vault_ocid]
+}
+
+# Onboarding authority is an explicit opt-in and is confined to the worker identity.
+run "onboarding_worker_permissions" {
+  command = plan
+  variables {
+    application_tenancy_onboarding = true
+    application_key_ocid           = "ocid1.key.oc1.iad.syntheticsoftware"
+  }
+  assert {
+    condition = alltrue([
+      for statement in oci_identity_policy.application.statements :
+      alltrue([for permission in ["KEY_EXPORT", "KEY_SIGN", "KEY_VERIFY"] : !strcontains(statement, permission)])
+    ])
+    error_message = "Onboarding must not add master-key export, signing or verification authority."
+  }
+  assert {
+    condition = (
+      length(oci_identity_policy.application.statements) == 13 &&
+      length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "service_account = 'otm-worker'")]) == 10 &&
+      length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "manage organizations-tenancy") && strcontains(statement, "request.operation = 'CreateChildTenancy'") && strcontains(statement, "request.permission = 'ORGANIZATIONS_TENANCY_CREATE'")]) == 1 &&
+      length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "ScheduleSecretDeletion") && strcontains(statement, "target.secret.name = /otm-bootstrap-key-*/")]) == 1 &&
+      alltrue([for statement in oci_identity_policy.application.statements : !strcontains(statement, " to manage ") || strcontains(statement, "service_account = 'otm-worker'")]) &&
+      alltrue([for statement in oci_identity_policy.application.statements : !strcontains(statement, " to use keys ") || (strcontains(statement, var.application_key_ocid) && strcontains(statement, "KEY_ENCRYPT") && strcontains(statement, "KEY_DECRYPT"))]) &&
+      alltrue([for statement in oci_identity_policy.application.statements : !(strcontains(statement, "secret-family") || strcontains(statement, "manage secrets")) || strcontains(statement, var.application_vault_ocid)])
+    )
+    error_message = "Only the exact worker receives onboarding and exact Vault/key writes; API discovery stays read-only."
+  }
+}
+run "production_onboarding_isolated" {
+  command = plan
+  variables {
+    environment                    = "production"
+    application_tenancy_onboarding = true
+    application_key_ocid           = "ocid1.key.oc1.iad.syntheticsoftware"
+  }
+  assert {
+    condition     = alltrue([for statement in oci_identity_policy.application.statements : strcontains(statement, "namespace = 'otm-production'") && !strcontains(statement, "otm-staging") && strcontains(statement, var.cluster_ocid)])
+    error_message = "All production permissions must preserve the exact production namespace and cluster."
+  }
+}
+run "onboarding_requires_key" {
+  command = plan
+  variables { application_tenancy_onboarding = true }
+  expect_failures = [oci_identity_policy.application]
+}
+run "reject_wrong_key_type" {
+  command = plan
+  variables { application_key_ocid = "ocid1.vault.oc1..a" }
+  expect_failures = [var.application_key_ocid]
 }

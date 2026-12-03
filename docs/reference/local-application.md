@@ -208,6 +208,16 @@ absolute expiry. Expiry clears the directory view and returns to sign-in. Sign-o
 presented handle with audit and clears its cookie; an unavailable confirmation is shown honestly.
 No corporate provider is required for local sign-out.
 
+The OCI-connected laptop advertises its authenticated discovery capability through
+`GET /api/oci/discovery/status` and serves the **Parent Tenancy Info** settings screen at `/oci/discovery`.
+The shared navigation/page observation exposes `GET /api/oci/discovery` (the `tenancies` array
+contains only children absent by exact OCID from this workspace/parent registry) and
+`GET /api/oci/discovery/{tenancy_ocid}/compartments` to active administrators.
+The badge triggers the initial inventory read; explicit refresh renews it. These reads use the configured platform profile, tenancy and region. A fresh
+organization observation scopes child compartment reads. Provider errors return the fixed
+`OCI_DISCOVERY_UNAVAILABLE` code with HTTP 503. Laptop organization and READY-region reads have been verified. Operator screen acceptance,
+active-child compartment access and hosted qualification remain pending. See the [manual discovery procedure](../how-to/laptop-oci-development.md#what-is-implemented-and-what-comes-next).
+
 ## Implemented HTTP and model boundary
 
 The default `create_app()` is still health-only. The explicitly configured local factory adds:

@@ -667,3 +667,77 @@ def test_cost_worker_rejects_forged_audit_actor(field, value):
     row[field] = value
     with pytest.raises(ValueError, match="INVALID_AUDIT_ACTOR"):
         entry(row)
+
+
+# OCI publication never inherits simulated/USD claims from the retained historical projection.
+@pytest.mark.parametrize("default_for_new", [False, True])
+def test_oci_baseline_audit_provenance(default_for_new):
+    row = event("baseline_published")
+    data = row["data"]
+    data["qualification_version"] = "baseline-structure-oci-1"
+    data["default_for_new"] = default_for_new
+    baseline = data["baseline"]
+    baseline["publication_mode"] = "oci"
+    baseline["content"]["budget_currency"] = "EUR"
+    baseline["content_hash"] = canonical_hash(baseline["content"])
+    row["data_hash"] = canonical_hash(data)
+    value = entry(row)
+    assert value.summary == "Published baseline v1 (OCI structural recipe)"
+    assert (
+        "Structure checked; OCI grammar, billing currency and application remain pending."
+        in value.changes
+    )
+    assert not any("simulated" in change or "USD" in change for change in value.changes)
+    assert ("Default for new OCI create/import operations." in value.changes) == default_for_new
+
+
+# OCI outcomes use their own exact worker actor and closed metadata without exposing receipts.
+def test_oci_creation_audit_projection():
+    from otm.tenancies.creation_contracts import OciCreationEvidence
+
+    row = event("onboarding_outcome")
+    row.update(
+        contract_version="oci-creation-1",
+        actor_subject="otm-worker:oci-onboarding",
+        actor_snapshot={"kind": "worker", "subject": "oci-onboarding"},
+        data=OciCreationEvidence(
+            safe_code="OCI_CREATE_UNCERTAIN", request_key=uuid4(), attempt_id=uuid4()
+        ).model_dump(mode="json"),
+    )
+    row["data_hash"] = canonical_hash(row["data"])
+    actual = entry(row)
+    assert actual.actor_name == "OCI onboarding worker"
+    assert actual.safe_code == "OCI_CREATE_UNCERTAIN"
+    assert "attempt_id" not in actual.model_dump_json()
+    assert "request_key" not in actual.model_dump_json()
+    for change in (
+        {"actor_subject": "otm-worker:organization"},
+        {"actor_snapshot": {"kind": "worker", "subject": "organization"}},
+        {"contract_version": "organization-1"},
+        {"data_hash": "invalid"},
+    ):
+        with pytest.raises(ValueError):
+            entry({**row, **change})
+
+
+# Future or one-off audit formats retain provenance but never expose unvalidated payload outcomes.
+@pytest.mark.parametrize("version", ["oci-operator-recovery-1", "oci-future-9"])
+def test_unknown_onboarding_audit_projection(version):
+    row = event("onboarding_outcome")
+    row.update(
+        contract_version=version,
+        actor_subject="otm-worker:oci-onboarding",
+        actor_snapshot={"kind": "worker", "subject": "oci-onboarding"},
+        data={
+            "contract_version": version,
+            "safe_code": "UNTRUSTED_SUCCESS",
+            "private": "synthetic-private",
+        },
+    )
+    row["data_hash"] = canonical_hash(row["data"])
+    result = entry(row)
+    assert result.actor_name == "OCI onboarding worker"
+    assert result.safe_code is None and result.summary == "Historical onboarding record"
+    assert "synthetic-private" not in result.model_dump_json()
+    with pytest.raises(ValueError):
+        entry({**row, "actor_subject": "otm-worker:organization"})

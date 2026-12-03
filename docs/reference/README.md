@@ -1,5 +1,16 @@
 # Implemented application reference
 
+- [Bootstrap through full setup](tenancy-onboarding.md#bootstrap-through-full-setup--2-december-2026) — bootstrap writes all initial child setup; permanent access verifies before temporary retirement.
+
+- [OCI creation read retry audit](oci-read-retry-audit.md) — shared retry ownership, exact guards, cache invalidation and intentional exceptions. [Vault retirement readback](oci-read-retry-audit.md#vault-deletion-schedule-readback) covers asynchronous scheduling without another write.
+
+- [Recovery installation and ordered OCI setup](tenancy-onboarding.md#recovery-password-and-orchestration-qualification-follow-up) — qualified password-state/changer behavior, positive authentication held for child recovery policy, no saved-instance update.
+- [First-child recovery and password replacement](tenancy-onboarding.md#first-child-recovery-and-password-replacement) — approved one-time operator checks, the source pilot contracts, the unmounted OCI adapter, and the remaining genesis, rotation and retirement gates.
+
+- [Conditional OCI writes and pending registry](tenancy-onboarding.md#conditional-writes-and-pending-registry-source-follow-up) — isolated canaries cleaned up; worker-only evidence, billing pin and pending registration; live workflow still held.
+
+- [Durable OCI bootstrap preparation](tenancy-onboarding.md#oci-creation-implementation-boundary--30-november-2026) — exact Vault evidence, ordered creation prerequisite and no-send fencing. The [first manual child checkpoint](tenancy-onboarding.md#optional-laptop-api-and-worker-composition) is installed on 8445; the [existing-child follow-up](../how-to/laptop-oci-development.md#existing-child-setup-qualification) adds scoped setup approval after fresh handoff verification.
+
 - [Temporary frontend dependency exception](frontend-security-exception.md) — exact approved development-only picomatch advisory; all other audit findings remain blocking.
 
 These guides describe the current local application, its public fields and durable boundaries.
@@ -17,7 +28,7 @@ is in [the engineering chapters](../engineering-design/README.md).
 - [Audit History read directory](audit-history.md)
 - [Session verification and request authorization](authentication.md)
 - [Atlas corporate sign-in, Terraform ownership and administrator onboarding](corporate-sso.md)
-- [Baseline authoring and publication history](baseline-authoring.md)
+- [Baseline authoring and publication history](baseline-authoring.md), including [approved OCI tag variables](baseline-authoring.md#approved-oci-tag-variables).
 - [Configuration drift: read-only on-demand checks](configuration-drift.md)
 - [Selected configuration repair](configuration-repair.md), including
   [all-category/override qualification](configuration-repair.md#all-category-repair-qualification--6-november-2026)
@@ -97,7 +108,7 @@ Operations now supports [type/state/search filtering](operations.md#operation-ty
 
 - [Create/import public bootstrap key and candidate-password refinement](tenancy-onboarding.md#public-bootstrap-handoff--12-november-2026) — current bundle targeted qualification PASS; saved publication PASS.
 
-- [Secret inventory, naming and version cleanup](secret-lifecycle.md) — approved keep-five policy, protected exceptions and tested metadata executor; OCI/worker/settings/CronJob integration pending.
+- [Secret inventory, naming and version cleanup](secret-lifecycle.md) — bootstrap attempt suffix, stable permanent names, exact legacy compatibility and the keep-five policy. Live qualification of the new bootstrap naming remains pending.
 
 
 - [OCI Vault retrieval and OKE identity](vault-retrieval.md) — scoped CURRENT/immutable reads, redacted results and explicit identity; hosted activation pending.
@@ -120,3 +131,17 @@ Operations now supports [type/state/search filtering](operations.md#operation-ty
   single-attempt custody and safe public plan/apply receipts; live OCI Pending.
 
 [Recovery access audit](audit-history.md#recovery-access-audit) covers password requests and their rotation links.
+
+OCI creation adapters and remaining composition: [source boundary](tenancy-onboarding.md#oci-creation-implementation-boundary--30-november-2026).
+
+- [Recovery SignOn grammar, permanent-signer gate and child-worker transport](tenancy-onboarding.md#recovery-signon-grammar-qualification) — disposable qualification cleaned up; active enforcement and full worker deployment Pending.
+- [Ownerless recovery group](tenancy-onboarding.md#ownerless-recovery-group) — conditional ownership removal, preserved static membership and compatibility with legacy receipts.
+- [Clean laptop creation qualification](../how-to/real-oci-test-manifest.md#clean-laptop-creation-qualification--2-december-2026-et) — live creation, exact retirement and Active registration without repair.
+
+- [Bounded finalization verification](tenancy-onboarding.md#bounded-finalization-verification) — proof lifetime, deduplicated reads and exact cleanup guards.
+
+[Owner identity and Oracle welcome notifications](tenancy-onboarding.md#owner-identity-and-oracle-welcome-notifications) records the current owner-profile and temporary-user cleanup qualification.
+
+[Asynchronous creation polling](tenancy-onboarding.md#asynchronous-creation-polling) documents the bounded wait and verified-result recovery.
+
+[Setup propagation backoff](tenancy-onboarding.md#propagation-backoff-during-child-setup) describes bounded read-only retries and per-attempt authority checks.

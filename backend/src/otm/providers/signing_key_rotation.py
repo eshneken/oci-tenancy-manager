@@ -101,6 +101,11 @@ class SigningKeyCustody(Protocol):
         self, old: ManagedSigningKey, context: RequiredUserReadContext
     ) -> SigningKeyVersion: ...
 
+    # A durable stage claim permits lookup only; missing eventual evidence must not cause a write.
+    def reconcile_stage(
+        self, old: ManagedSigningKey, context: RequiredUserReadContext
+    ) -> SigningKeyVersion | None: ...
+
     # Resolve only the requested immutable version; CURRENT/LATEST and old-version fallback forbid.
     def material(self, version: SigningKeyVersion) -> SigningKeyMaterial: ...
 
@@ -173,7 +178,8 @@ def retired_inventory(facts, replacement, at):
     old = replacement.old
     candidate = replacement.candidate
     return (
-        old.provider_key_id not in {key.provider_key_id for key in facts.keys}
+        len(facts.keys) == 1
+        and old.provider_key_id not in {key.provider_key_id for key in facts.keys}
         and old.version.fingerprint not in {key.fingerprint for key in facts.keys}
         and any(
             key.fingerprint == candidate.fingerprint

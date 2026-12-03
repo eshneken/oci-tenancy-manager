@@ -109,7 +109,7 @@ class TenancyView(Contract):
     kind: Literal["individual", "shared"]
     status: str
     origin: Literal["create", "import"]
-    provider_mode: Literal["simulated"]
+    provider_mode: Literal["simulated", "oci"]
     owner_person_id: UUID | None
     owner_name: str | None
     owner_email: str | None
@@ -144,7 +144,7 @@ class PersonWorkflow(Contract):
     is_manager: bool
     directory_status: str
     pending_operation_id: UUID | None
-    provider_mode: Literal["simulated", "unavailable"]
+    provider_mode: Literal["simulated", "unavailable", "oci"]
     actions: tuple[Action, ...]
     associations: tuple[AssociationView, ...]
     shared_tenancies: tuple[TenancyView, ...]
@@ -173,6 +173,9 @@ class TenancyQuery(Contract):
 
 # Inventory cards count active/pending registered children rather than organization employees.
 class TenancyDirectory(Contract):
+    provider_mode: Literal["simulated", "oci", "unavailable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     costs_pending_count: int = 0
     can_refresh_costs: bool = False
     latest_baseline_id: UUID | None = None
