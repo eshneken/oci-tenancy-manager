@@ -6,7 +6,14 @@ export async function recoveryAccess(page:Page){
  const tenancyUrl=page.url();
  const users=page.getByRole("region",{name:"Required users",exact:true});
  const refreshed=page.waitForResponse(response=>response.request().method()==="POST"&&response.url().endsWith("/required-users/check"));
- await users.getByRole("button",{name:"Refresh user data",exact:true}).click();await refreshed;
+ await users.getByRole("button",{name:"Refresh user data",exact:true}).click();
+ const userCheck=await refreshed;
+ expect(userCheck.status()).toBe(202);
+ const {operation_id:checkId}=await userCheck.json();
+ // Existing presence can stay visible while the new check is running. Wait for its own links.
+ const freshPresence=users.getByRole("link",{name:/^View presence check, /})
+  .and(users.locator('a[href^="/operations/'+checkId+'?"]'));
+ await expect(freshPresence).toHaveCount(2,{timeout:20000});
  await expect(users.getByText("Present",{exact:true})).toHaveCount(2,{timeout:20000});
  const launcher=users.getByRole("button",{name:"Request password",exact:true});
  await expect(users.getByText("Ready",{exact:true})).toBeVisible({timeout:10000});
