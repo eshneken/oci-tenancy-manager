@@ -1,0 +1,14 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "verified": {
+      "title": "Verified",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "verified"
+  ],
+  "title": "AutomationRecoveryResult",
+  "type": "object"
+}

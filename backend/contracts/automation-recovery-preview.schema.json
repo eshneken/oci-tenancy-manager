@@ -1,0 +1,46 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "fingerprint": {
+      "title": "Fingerprint",
+      "type": "string"
+    },
+    "preview_hash": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Preview Hash",
+      "type": "string"
+    },
+    "public_key": {
+      "title": "Public Key",
+      "type": "string"
+    },
+    "tenancy_id": {
+      "format": "uuid",
+      "title": "Tenancy Id",
+      "type": "string"
+    },
+    "tenancy_name": {
+      "title": "Tenancy Name",
+      "type": "string"
+    },
+    "user_name": {
+      "title": "User Name",
+      "type": "string"
+    },
+    "user_ocid": {
+      "title": "User Ocid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tenancy_id",
+    "tenancy_name",
+    "user_ocid",
+    "user_name",
+    "fingerprint",
+    "public_key",
+    "preview_hash"
+  ],
+  "title": "AutomationRecoveryPreview",
+  "type": "object"
+}

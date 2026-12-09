@@ -38,7 +38,9 @@ class UserPresenceWorker:
         key_inspection_factory=None,
         signing_dispatch=None,
         import_inspector=None,
+        provider_mode="simulated",
     ):
+        self.provider_mode = provider_mode
         self.administrator_inspection_factory = administrator_inspection_factory
         self.import_inspector = import_inspector
         self.key_inspection_factory = key_inspection_factory
@@ -63,7 +65,15 @@ class UserPresenceWorker:
         inspection = None
         if source is not None:
             try:
-                inspection = self.inspection_factory(frozen.intent.snapshot, source, self.clock)
+                if self.provider_mode == "oci":
+                    inspection = self.inspection_factory(
+                        frozen.intent.snapshot,
+                        source,
+                        commands[0].context,
+                        lambda: self.check_read_attempt(commands[0].context),
+                    )
+                else:
+                    inspection = self.inspection_factory(frozen.intent.snapshot, source, self.clock)
             except Exception:
                 inspection = None
         for command in commands:
@@ -77,10 +87,13 @@ class UserPresenceWorker:
             except Exception:
                 result = unknown(command, self.clock())
             results.append(result)
-        console = self.read_console(commands[1], source, frozen.intent.snapshot)
-        assignments = self.read_administrator(commands[0], source)
-        recovery_assignments = self.read_administrator(commands[1], source)
-        keys = self.read_keys(commands[0], source)
+        if self.provider_mode == "oci" and inspection is not None:
+            console, assignments, recovery_assignments, keys = inspection.details(commands)
+        else:
+            console = self.read_console(commands[1], source, frozen.intent.snapshot)
+            assignments = self.read_administrator(commands[0], source)
+            recovery_assignments = self.read_administrator(commands[1], source)
+            keys = self.read_keys(commands[0], source)
         imported = None
         scope = frozen.intent.snapshot.import_access
         if scope is not None:
@@ -155,10 +168,10 @@ class UserPresenceWorker:
             checked_at=self.clock(),
             result=unknown_result,
         )
-        capture = (
-            getattr(source, subject_command.target.purpose + "_administrator") if source else None
-        )
-        if capture is None or self.administrator_inspection_factory is None:
+        if self.administrator_inspection_factory is None:
+            return fallback
+        capture = getattr(source, subject_command.target.purpose + "_administrator", None)
+        if capture is None:
             return fallback
         try:
             command = InspectAdministratorAccess(
@@ -308,15 +321,46 @@ class UserPresenceWorker:
             return False
         console = self.recovery_console_loader() if self.recovery_console_loader else None
         return (
-            capture_snapshot(connection, self.workspace, child, policy.policy, console)
+            capture_snapshot(
+                connection,
+                self.workspace,
+                child,
+                policy.policy,
+                console,
+                provider_mode=self.provider_mode,
+            )
             == intent.snapshot
         )
 
     # Shared source authentication preserves exact setup/repair evidence for every read and repair.
     def source(self, connection, snapshot):
+        if self.provider_mode == "oci":
+            from otm.tenancies.presence_source import load_oci_presence_source
+
+            return load_oci_presence_source(connection, snapshot)
         from otm.tenancies.presence_source import load_presence_source
 
         return load_presence_source(connection, snapshot)
+
+    # Recheck the native claim and grant before each external read without holding locks over I/O.
+    def check_read_attempt(self, context):
+        with self.engine.begin() as connection:
+            locked = self.locked(connection, context.operation_id)
+            if locked is None:
+                raise ValueError("OCI_PRESENCE_ATTEMPT_CHANGED")
+            row, frozen, child, check = locked
+            if (
+                row["state"] != "running"
+                or check["state"] != "reading"
+                or check["attempt_id"] != context.attempt_id
+                or check["attempt_number"] != context.execution_generation
+                or row["current_intent_revision"] != context.intent_revision
+                or not self.current(connection, frozen, child)
+                or self.signing_dispatch is not None
+                and not self.signing_dispatch(connection, self.workspace, child["id"], self.clock())
+                or not check["started_at"] <= self.clock() < check["started_at"] + READ_WINDOW
+            ):
+                raise ValueError("OCI_PRESENCE_ATTEMPT_CHANGED")
 
     # Persist attempt identity before dispatch, then release the transaction and all row locks.
     def begin(self, identifier):
@@ -374,7 +418,7 @@ class UserPresenceWorker:
                     or self.signing_dispatch(connection, self.workspace, child["id"], self.clock())
                 ):
                     source = self.source(connection, frozen.intent.snapshot)
-            except (ValueError, RuntimeError):
+            except (ValueError, RuntimeError, LookupError):
                 source = None
             return frozen, check, commands, source
 
@@ -401,6 +445,7 @@ class UserPresenceWorker:
             at = self.clock()
             clock_invalid = at < check["started_at"]
             at = max(at, check["started_at"])
+            deadline = check["started_at"] + READ_WINDOW
             try:
                 current = self.current(connection, frozen, child)
             except (ValueError, RuntimeError):
@@ -408,18 +453,29 @@ class UserPresenceWorker:
             if not current:
                 results = tuple(unknown(c, at) for c in commands)
                 state = "superseded"
-            elif clock_invalid or at - check["started_at"] > READ_WINDOW:
+            elif clock_invalid or self.provider_mode != "oci" and at > deadline:
                 # A read that returned too late cannot establish current presence or absence.
                 at = max(at, check["started_at"])
                 results = tuple(unknown(c, at, "READ_TIMEOUT") for c in commands)
                 state = "unavailable"
             else:
+                results = tuple(
+                    unknown(command, at, "READ_TIMEOUT")
+                    if result.captured_at > deadline
+                    else result
+                    for command, result in zip(commands, results, strict=True)
+                )
                 state = "complete" if all(r.state != "unknown" for r in results) else "unavailable"
-            if (
-                console is not None
-                and state in {"superseded", "unavailable"}
-                and (not current or clock_invalid or at - check["started_at"] > READ_WINDOW)
-            ):
+
+            # A late independent OCI section must not erase timely facts from other reads.
+            def invalid_observation(item):
+                return item is not None and (
+                    not current
+                    or clock_invalid
+                    or (item.checked_at if self.provider_mode == "oci" else at) > deadline
+                )
+
+            if invalid_observation(console):
                 from otm.providers.recovery_console import RecoveryConsoleResult
 
                 console = console.model_copy(
@@ -434,9 +490,7 @@ class UserPresenceWorker:
                         ),
                     }
                 )
-            if (assignments is not None or recovery_assignments is not None) and (
-                not current or clock_invalid or at - check["started_at"] > READ_WINDOW
-            ):
+            if invalid_observation(assignments) or invalid_observation(recovery_assignments):
                 from otm.providers.administrator_access import AdministratorResult
 
                 assignments, recovery_assignments = (
@@ -446,15 +500,12 @@ class UserPresenceWorker:
                             "result": AdministratorResult(group="unknown", domain_role="unknown"),
                         }
                     )
-                    if item is not None
-                    else None
+                    if invalid_observation(item)
+                    else item
                     for item in (assignments, recovery_assignments)
                 )
             if keys is not None and (
-                not current
-                or clock_invalid
-                or at - check["started_at"] > READ_WINDOW
-                or not check["started_at"] <= keys.checked_at <= at
+                invalid_observation(keys) or not check["started_at"] <= keys.checked_at <= at
             ):
                 keys = keys.model_copy(
                     update={"checked_at": at, "state": "unavailable", "keys": ()}

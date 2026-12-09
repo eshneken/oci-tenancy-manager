@@ -118,6 +118,13 @@ controls and workflow presentation. Reviewer recommendations do not authorize UI
 Keep pilot qualification procedures, manual test attestations and development-only instructions in
 operator/testing documentation; do not inject them into the product UI. Preserve approved wording
 and workflows unless the user explicitly approves a change.
+Keep Atlas-only background procedures and implementation explanations in documentation.
+Product UI should present actions the user can take, essential confirmation consequences,
+user-visible status, and recovery guidance. The main agent and UI/UX reviewer must actively
+look for background procedures presented as interface guidance during UI reviews, including
+in existing copy in the affected flow. The reviewer alerts the main agent, who promptly tells
+the user where the copy appears, why it belongs in documentation, and what removal is proposed.
+Wait for the user's explicit confirmation before removing or moving the flagged copy.
 
 Prioritize connecting existing simulated screens and workflows to real OCI data and operations.
 Discuss and obtain the user's agreement before adding a new screen. The OCI discovery screen
@@ -276,6 +283,10 @@ settings-preservation checks. Never publish partial snapshots. Record targeted v
 explicitly; a targeted UI checkpoint is not a new full-suite/milestone qualification. Keep live-only
 cases Pending in the manual manifest.
 
+For local changes limited to an already-tested delay/timeout value, use focused unit and relevant
+database timing checks. Do not rerun browser tests solely for that value change. Run browser
+regressions when queue, UI or other behavior changes, and retain all required milestone/CI gates.
+
 Run frontend unit tests and browser tooling **sequentially** with
 `scripts/run_backend_postgres_tests.py`. That runner executes `npm ci`, replacing the shared
 `frontend/node_modules`; concurrent Vitest/tool writes have caused ENOTEMPTY reinstall failures
@@ -285,6 +296,25 @@ no tests, required gates, coverage threshold or timeout.
 
 
 ## OCI read retries and eventual consistency
+
+For signing-key rotation, allow at least 240 seconds after independently confirming the uploaded
+replacement key before first authenticating it, then retain bounded exponential backoff for
+eligible reads. Use the existing durable queue timestamp rather than blocking a worker. Successful
+reads and unrelated operations incur no fixed pause. Keep this change scoped to rotation;
+onboarding, bootstrap and other working identity flows are deferred unless separately requested.
+Do not retry mutations or authentication attempts inside read callbacks, extend readiness proofs,
+or treat every 401 as transient. Negative authentication caching remains an unverified mechanism.
+
+Use the fewest OCI API calls needed to establish the required facts. Inventory expected calls
+and pagination for the normal path, reuse already verified reads within the same operation
+when their scope and freshness still match, and avoid duplicate discovery, credential reads,
+or repeated verification of successful checks. Account for concurrent users and background
+workers when choosing fan-out and polling intervals. Measure call counts in qualification
+and test that unaffected work does not run again after a transient failure.
+Use the read-only `astra_read_backoff` subagent to review OCI call efficiency for each provider
+change across the application. The user authorizes reuse or recreation of this reviewer.
+Ask for normal and retry call counts, pagination and fan-out bounds, and evidence that a
+throttled request does not repeat successful reads or send an additional mutation.
 
 For every new OCI operation, inventory all provider interactions in its design: preflight reads,
 asynchronous work-request polling, post-acknowledgement readback, inter-step checkpoints, readiness
@@ -297,6 +327,10 @@ revision and immutable-target check before each attempt. Successful reads must n
 pauses. Do not stack SDK retries with application retries or repeat an entire verified baseline.
 SDK operation defaults differ; inspect and explicitly configure them. Account for throttling,
 transport failures and successful responses whose exact expected state is not visible yet.
+Treat OCI HTTP 429 as temporary throttling. Use bounded exponential backoff with jitter for
+the affected eligible read and preserve prior results after the retry budget is exhausted.
+A 429 on a mutation does not authorize resending it. Follow the operation's existing
+acknowledgement and reconciliation rules.
 
 Never put a create, update, authentication attempt, grant, password write or deletion inside a retry
 callback. Retain the original receipt, request token, immutable IDs, version/digest and CAS guards.

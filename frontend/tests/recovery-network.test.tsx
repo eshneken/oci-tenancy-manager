@@ -11,14 +11,14 @@ const policy:RecoveryConsoleView={state:"drift",mfa_exemption:"verified",network
 const preview:RecoveryNetworkPreview={tenancy_id:id,tenancy_name:"Example shared tenancy",preview_hash:"c".repeat(64),desired_fingerprint:"a".repeat(64),observed_fingerprint:"b".repeat(64),current_network_count:2,desired_network_count:1,expires_at:"2026-11-10T00:00:00Z",provider_mode:"simulated"};
 
 // Exercise the real modal with an isolated cache and independently controlled admission/progress.
-function mount(eligible=true){
+function mount(eligible=true,simulated=true){
  const read=vi.spyOn(api,"previewRecoveryNetworks").mockResolvedValue(preview);
  const write=vi.spyOn(api,"repairRecoveryNetworks").mockResolvedValue({operation_id:op,state:"queued",provider_mode:"simulated",accepted_at:"2026-11-09T00:00:00Z"});
  const progress=vi.spyOn(api,"operation").mockResolvedValue({operation:{state:"queued"}} as OperationDetail);
  const refresh=vi.spyOn(api,"checkRequiredUsers").mockResolvedValue({operation_id:op,state:"queued",provider_mode:"simulated",accepted_at:"2026-11-09T00:00:00Z"});
  const expired=vi.fn(),navigate=vi.fn(),client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
  const invalidate=vi.spyOn(client,"invalidateQueries");
- const props={tenancyId:id,eligible,policy,expired,navigate};
+ const props={tenancyId:id,eligible,policy,expired,navigate,simulated};
  const view=render(<QueryClientProvider client={client}><h2 id="required-users-title" tabIndex={-1}>Required users</h2><RecoveryNetworkRepair {...props}/></QueryClientProvider>);
  return {read,write,progress,refresh,expired,navigate,client,invalidate,view,props};
 }
@@ -38,6 +38,46 @@ it("requires unchecked consent for click, Enter and programmatic submit",async()
 });
 
 it("hides repair without eligible current network-only drift",()=>{mount(false);expect(screen.queryByRole("button",{name:"Repair approved networks"})).not.toBeInTheDocument();});
+
+// A successful live repair returns to the normal card after the follow-up is queued.
+it("dismisses completed OCI repair progress and restores focus",async()=>{
+ const c=mount(true,false);
+ c.read.mockResolvedValue({...preview,provider_mode:"oci",full_replacement:true,current_network_count:null});
+ c.progress.mockResolvedValue({operation:{state:"succeeded"}} as OperationDetail);
+ await userEvent.click(screen.getByRole("button",{name:"Repair recovery access"}));
+ await screen.findByText("Example shared tenancy");
+ expect(screen.queryByText(/Local simulation only/)).not.toBeInTheDocument();
+ expect(screen.getByText(/Recovery sign-in will be briefly interrupted/)).toBeVisible();
+ expect(screen.getByRole("button",{name:"Confirm recovery repair"})).toBeDisabled();
+ await userEvent.click(screen.getByRole("checkbox"));
+ await userEvent.click(screen.getByRole("button",{name:"Confirm recovery repair"}));
+ expect(c.write).toHaveBeenCalledWith(id,expect.objectContaining({acknowledge_replacement:true}),expect.any(AbortSignal));
+ await waitFor(()=>expect(c.refresh).toHaveBeenCalledTimes(1));
+ await waitFor(()=>expect(screen.queryByRole("link",{name:"View operation"})).not.toBeInTheDocument());
+ expect(screen.getByRole("heading",{name:"Required users"})).toHaveFocus();
+});
+
+it("rejects a network-only preview on the live account replacement dialog",async()=>{
+ const c=mount(true,false);
+ c.read.mockResolvedValue({...preview,provider_mode:"oci"});
+ await userEvent.click(screen.getByRole("button",{name:"Repair recovery access"}));
+ expect(await screen.findByRole("alert")).toHaveTextContent("Repair is unavailable");
+ expect(screen.getByRole("button",{name:"Confirm recovery repair"})).toBeDisabled();
+ expect(c.write).not.toHaveBeenCalled();
+});
+
+it("invalidates consent when the active provider mode changes",async()=>{
+ const c=mount();
+ await userEvent.click(screen.getByRole("button",{name:"Repair approved networks"}));
+ await screen.findByText("Example shared tenancy");
+ await userEvent.click(screen.getByRole("checkbox"));
+ c.view.rerender(<QueryClientProvider client={c.client}><h2 id="required-users-title" tabIndex={-1}>Required users</h2><RecoveryNetworkRepair {...c.props} simulated={false}/></QueryClientProvider>);
+ expect(await screen.findByRole("alert")).toHaveTextContent("The preview is out of date");
+ const submit=screen.getByRole("button",{name:"Confirm recovery repair"});
+ fireEvent.submit(submit.closest("form")!);
+ expect(submit).toBeDisabled();
+ expect(c.write).not.toHaveBeenCalled();
+});
 
 it("clears consent and preview when reviewed evidence changes",async()=>{
  const c=mount();await userEvent.click(screen.getByRole("button",{name:"Repair approved networks"}));
@@ -103,6 +143,7 @@ it("cancels a pending preview and restores launcher focus after it is enabled",a
  const c=mount();c.read.mockImplementation(()=>new Promise(()=>{}));
  const launch=screen.getByRole("button",{name:"Repair approved networks"});
  await userEvent.click(launch);expect(launch).toBeDisabled();
+ expect(screen.getByRole("status")).toHaveTextContent("Loading the repair preview");
  const signal=c.read.mock.calls[0][1]!;
  await userEvent.click(screen.getByRole("button",{name:"Cancel"}));
  expect(signal.aborted).toBe(true);await waitFor(()=>expect(launch).toHaveFocus());

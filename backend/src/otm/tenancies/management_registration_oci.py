@@ -40,6 +40,9 @@ def management_identifiers(operation_id):
 
 # Construct exact provider subjects from authenticated identities and the same canonical bindings.
 def management_target(proof, purpose):
+    replacement = getattr(proof, "automation_replacement", None)
+    if purpose == "automation" and replacement is not None:
+        return replacement.target
     ids = management_identifiers(proof.operation_id)
     subject = getattr(proof.required_users, purpose)
     users = proof.required_users

@@ -465,13 +465,14 @@
           "enum": [
             "running",
             "verified",
-            "needs_attention"
+            "needs_attention",
+            "failed"
           ],
           "title": "State",
           "type": "string"
         },
         "step_key": {
-          "pattern": "^(oci:(create_child|prepare_bootstrap|prepare_automation|prepare_recovery|observe_child|verify_handoff|user:(automation|recovery|owner)|access:(automation|recovery|owner):(group|role|key)|baseline:[a-f0-9]{64}|verify_recovery|set_recovery_password|retire:(bootstrap_key|bootstrap_user|activation_user|bootstrap_secret)|console:(group|group_ownership|perimeter|subject|network|allow_conditions|deny_conditions|allow|deny|policy))|inspect_target|apply_lifecycle|handoff|inspect_bootstrap|establish_automation|verify_automation|configure_required|verify_required|retire_temporary|configure_baseline|verify_configured_access|capture_required_users|prepare_automation_signer|prepare_recovery_password|configuration_check:[0-9a-f-]{36}|required_users:[0-9a-f-]{36}|recovery_network:[0-9a-f-]{36}|recovery_password:[0-9a-f-]{36}|signing_key:[0-9a-f-]{36}|cost:[0-9a-f-]{36}|(remove_member_groups|delete_member_user):[0-9a-f-]{36}|configuration:[0-9a-f-]{36})$",
+          "pattern": "^(oci:(create_child|terminate_tenancy|prepare_bootstrap|prepare_automation|prepare_recovery|observe_child|verify_handoff|user:(automation|recovery|owner)|access:(automation|recovery|owner):(group|role|key)|baseline:[a-f0-9]{64}|verify_recovery|set_recovery_password|retire:(bootstrap_key|bootstrap_user|activation_user|bootstrap_secret)|console:(group|group_ownership|perimeter|subject|network|allow_conditions|deny_conditions|allow|deny|policy)|recovery_replace:(stage|retire|create|grant_group|grant_role|install|authenticate|promote|retired_(allow|deny|allow_conditions|deny_conditions|network|subject|group|group_member|perimeter)|(cleanup_ref|cleanup_link|retired_temp)_(allow|deny)_conditions|named_(group|subject|network|allow_conditions|deny_conditions|allow|deny)|console_(group|group_ownership|perimeter|subject|network|allow_conditions|deny_conditions|allow|deny|policy)))|inspect_target|apply_lifecycle|handoff|inspect_bootstrap|establish_automation|verify_automation|configure_required|verify_required|retire_temporary|configure_baseline|verify_configured_access|capture_required_users|prepare_automation_signer|prepare_recovery_password|configuration_check:[0-9a-f-]{36}|required_users:[0-9a-f-]{36}|recovery_network:[0-9a-f-]{36}|recovery_password:[0-9a-f-]{36}|signing_key:[0-9a-f-]{36}|cost:[0-9a-f-]{36}|(remove_member_groups|delete_member_user):[0-9a-f-]{36}|configuration:[0-9a-f-]{36})$",
           "title": "Step Key",
           "type": "string"
         },

@@ -4,18 +4,25 @@ import json
 from typing import Literal
 from uuid import UUID, uuid5
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from sqlalchemy import select
 
+from otm.configuration.service import published_baseline
 from otm.contracts import Contract
 from otm.operations.contracts import canonical_hash
 from otm.providers.lifecycle import OnboardingUsers
-from otm.providers.onboarding_baseline_oci import ChildBaselineScope, ChildBaselineWriter
+from otm.providers.onboarding_baseline_oci import (
+    BaselineObjectBinding,
+    ChildBaselineScope,
+    ChildBaselineWriter,
+)
 from otm.providers.onboarding_password_oci import ChildRecoveryPasswordInstalled
 from otm.providers.onboarding_signer_oci import ChildSignerCandidate
 from otm.providers.required_user_contracts import ObservedRequiredUser
-from otm.storage.tables import audit_event
-from otm.tenancies.setup_oci_inputs import ChildUserInput
+from otm.storage.tables import audit_event, tenancy
+from otm.tenancies.automation_replacement_records import AutomationReplacement
+from otm.tenancies.setup_oci_contracts import ChildSetupEvidence
+from otm.tenancies.setup_oci_inputs import ChildBaselineInput, ChildUserInput
 from otm.tenancies.signer_oci import OciAutomationSigner
 
 
@@ -32,6 +39,8 @@ class OciManagementGenesis(Contract):
     recovery: ChildRecoveryPasswordInstalled
     recovery_input: ChildUserInput
     source_event_ids: tuple[UUID, ...]
+    # A current-principal projection is never serialized back into onboarding genesis.
+    automation_replacement: AutomationReplacement | None = Field(default=None, exclude=True)
 
     # Genesis binds the same immutable child, permanent identities, secret purposes and source op.
     @model_validator(mode="after")
@@ -81,6 +90,8 @@ def read_management_genesis(connection, workspace, operation_id, event_id):
         .mappings()
         .one()
     )
+    if "automation_replacement" in row["data"]:
+        raise ValueError("OCI_MANAGEMENT_SOURCE_CHANGED")
     proof = OciManagementGenesis.model_validate_json(json.dumps(row["data"]))
     if (
         canonical_hash(row["data"]) != row["data_hash"]
@@ -91,6 +102,131 @@ def read_management_genesis(connection, workspace, operation_id, event_id):
     ):
         raise ValueError("OCI_MANAGEMENT_SOURCE_CHANGED")
     return proof
+
+
+# Resolve the exact audited baseline receipts pinned by management registration, never latest.
+def registered_baseline_receipts(connection, proof, baseline_id):
+    rows = connection.execute(
+        select(audit_event).where(
+            audit_event.c.workspace_id == proof.required_users.workspace_id,
+            audit_event.c.operation_id == proof.operation_id,
+            audit_event.c.id.in_(proof.source_event_ids),
+            audit_event.c.kind == "onboarding_outcome",
+            audit_event.c.contract_version == "oci-setup-1",
+        )
+    ).mappings()
+    scope, baseline, bindings = None, None, []
+    for row in rows:
+        if (
+            canonical_hash(row["data"]) != row["data_hash"]
+            or row["actor_subject"] != "otm-worker:oci-onboarding"
+            or row["actor_snapshot"] != {"kind": "worker", "subject": "oci-onboarding"}
+        ):
+            raise ValueError("OCI_BASELINE_SOURCE_CHANGED")
+        evidence = ChildSetupEvidence.model_validate_json(json.dumps(row["data"]))
+        inputs = evidence.plan.inputs
+        if not isinstance(inputs, ChildBaselineInput):
+            continue
+        if (
+            evidence.operation_id != proof.operation_id
+            or evidence.safe_code != "OCI_SETUP_VERIFIED"
+            or not isinstance(evidence.receipt, BaselineObjectBinding)
+            or inputs.scope.tenancy_ocid != proof.required_users.tenancy_ocid
+            or inputs.scope.parent_tenancy_ocid != proof.required_users.parent_tenancy_ocid
+            or scope is not None
+            and inputs.scope != scope
+            or baseline is not None
+            and inputs.baseline != baseline
+        ):
+            raise ValueError("OCI_BASELINE_SOURCE_CHANGED")
+        scope, baseline = inputs.scope, inputs.baseline
+        bindings.append(evidence.receipt)
+    if scope is None:
+        raise ValueError("OCI_BASELINE_SOURCE_UNAVAILABLE")
+    observation = _baseline_observation(connection, proof, scope)
+    assignment = observation.get("oci_assignment")
+    if assignment is None:
+        if baseline.id != baseline_id:
+            raise ValueError("OCI_BASELINE_SOURCE_CHANGED")
+    else:
+        if assignment.get("baseline_id") != str(baseline_id):
+            raise ValueError("OCI_BASELINE_SOURCE_CHANGED")
+        scope = scope.model_copy(update={"ownership_baseline_id": baseline.id})
+        baseline = published_baseline(connection, proof.required_users.workspace_id, baseline_id)
+        writer = ChildBaselineWriter(scope, baseline, None, None, None, None)
+        parsed = {
+            key: BaselineObjectBinding.model_validate_json(json.dumps(value))
+            for key, value in assignment["bindings"].items()
+        }
+        if parsed != writer.assignment_bindings(parsed):
+            raise ValueError("OCI_BASELINE_SOURCE_CHANGED")
+        bindings = tuple(parsed.values())
+    return (
+        scope,
+        baseline,
+        current_baseline_bindings(
+            connection,
+            proof,
+            scope,
+            bindings,
+            observation=observation,
+            qualified=assignment is not None,
+        ),
+    )
+
+
+# Read the one exact managed registration for both assignment and later repair bindings.
+def _baseline_observation(connection, proof, scope):
+    return (
+        connection.scalar(
+            select(tenancy.c.configuration_observation).where(
+                tenancy.c.workspace_id == proof.required_users.workspace_id,
+                tenancy.c.id == proof.tenancy_id,
+                tenancy.c.tenancy_ocid == scope.tenancy_ocid,
+            )
+        )
+        or {}
+    )
+
+
+# Overlay exact child replacements and validate the tag hierarchy of a promoted assignment.
+def current_baseline_bindings(
+    connection, proof, scope, bindings, *, observation=None, qualified=False
+):
+    if observation is None:
+        observation = _baseline_observation(connection, proof, scope)
+    replacements = observation.get("oci_replacements", {})
+    if replacements:
+        originals = {binding.logical_key: binding for binding in bindings}
+        if not replacements.keys() <= originals.keys():
+            raise ValueError("OCI_BASELINE_REPLACEMENT_CHANGED")
+        for key, value in replacements.items():
+            binding = BaselineObjectBinding.model_validate_json(json.dumps(value))
+            original = originals[key]
+            if original.model_dump(
+                exclude={"object_ocid", "parent_ocid", "revision"}
+            ) != binding.model_dump(exclude={"object_ocid", "parent_ocid", "revision"}):
+                raise ValueError("OCI_BASELINE_REPLACEMENT_CHANGED")
+        bindings = [
+            BaselineObjectBinding.model_validate_json(json.dumps(replacements[binding.logical_key]))
+            if binding.logical_key in replacements
+            else binding
+            for binding in bindings
+        ]
+    if replacements or qualified:
+        live = {binding.logical_key: binding for binding in bindings}
+        for binding in bindings:
+            key = binding.logical_key
+            parent = (
+                live.get("namespace")
+                if key.startswith("tag:")
+                else live.get("tag:" + key.removeprefix("default:"))
+                if key.startswith("default:")
+                else None
+            )
+            if binding.parent_ocid != (parent.object_ocid if parent else None):
+                raise ValueError("OCI_BASELINE_REPLACEMENT_CHANGED")
+    return tuple(bindings)
 
 
 # Authenticate every original setup source before genesis; no browser field can select credentials.

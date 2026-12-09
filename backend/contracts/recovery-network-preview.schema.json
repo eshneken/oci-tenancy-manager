@@ -2,10 +2,17 @@
   "additionalProperties": false,
   "properties": {
     "current_network_count": {
-      "maximum": 64,
-      "minimum": 1,
-      "title": "Current Network Count",
-      "type": "integer"
+      "anyOf": [
+        {
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Current Network Count"
     },
     "desired_fingerprint": {
       "pattern": "^[0-9a-f]{64}$",
@@ -23,6 +30,11 @@
       "title": "Expires At",
       "type": "string"
     },
+    "full_replacement": {
+      "default": false,
+      "title": "Full Replacement",
+      "type": "boolean"
+    },
     "observed_fingerprint": {
       "pattern": "^[0-9a-f]{64}$",
       "title": "Observed Fingerprint",
@@ -34,8 +46,11 @@
       "type": "string"
     },
     "provider_mode": {
-      "const": "simulated",
       "default": "simulated",
+      "enum": [
+        "simulated",
+        "oci"
+      ],
       "title": "Provider Mode",
       "type": "string"
     },

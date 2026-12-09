@@ -90,3 +90,31 @@ it("observes a later worker state on the five-second fallback without navigation
   expect(read).toHaveBeenCalledTimes(2);
   c.client.clear();
 });
+
+it("shows the unfiltered number of tenancies with confirmed drift and clears at zero",async()=>{
+ const base={items:[],total:0,page:1,pages:1,page_size:10,confirmed_count:2,unavailable_count:4,unchecked_count:0,checking_count:0,provider_mode:"oci" as const};
+ const read=vi.spyOn(api,"configurationDrift").mockResolvedValue(base);
+ const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+ const {container}=render(<QueryClientProvider client={client}><NavigationCount kind="configuration" expired={vi.fn()} /></QueryClientProvider>);
+ expect(await screen.findByText("2 tenancies with confirmed configuration drift")).toBeInTheDocument();
+ expect(container.querySelector(".nav-count")).toHaveTextContent("2");
+ expect(read).toHaveBeenCalledWith(expect.objectContaining({tab:"confirmed",state:"all"}),expect.any(AbortSignal));
+ read.mockResolvedValue({...base,confirmed_count:0});
+ await client.invalidateQueries({queryKey:["configuration-drift"]});
+ await waitFor(()=>expect(container.querySelector(".nav-count")).toBeNull());
+ client.clear();
+});
+
+// The tenancy badge uses the workspace count, independent of the paginated dashboard rows.
+it("shows and clears the deduplicated required-user access count",async()=>{
+ const read=vi.spyOn(api,"tenancyAttention").mockResolvedValue({recovery_policy_drift_count:0,recovery_access_issue_count:1,access_issue_count:2});
+ const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+ const {container}=render(<QueryClientProvider client={client}><NavigationCount kind="tenancies" expired={vi.fn()}/></QueryClientProvider>);
+ expect(await screen.findByText("2 tenancies with required user access issues")).toBeInTheDocument();
+ expect(container.querySelector(".nav-count")).toHaveTextContent("2");
+ expect(read).toHaveBeenCalledWith(expect.any(AbortSignal));
+ read.mockResolvedValue({recovery_policy_drift_count:0,recovery_access_issue_count:0,access_issue_count:0});
+ await client.invalidateQueries({queryKey:["tenancies","attention"]});
+ await waitFor(()=>expect(container.querySelector(".nav-count")).toBeNull());
+ client.clear();
+});

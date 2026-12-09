@@ -58,3 +58,10 @@ it.each(["failed","needs_attention","cancelled"] as const)("explains %s setup wi
  expect(screen.getByRole("alert")).toHaveTextContent("Password custody has not been verified");
  expect(screen.getByRole("alert")).not.toHaveTextContent("rotation obligation");
 });
+
+// Completed OCI operations retain their provider-specific labels without simulation language.
+it("labels a completed OCI rotation",()=>{
+ render(<RecoveryPasswordOperation operation={{...operation,provider_mode:"oci",state:"succeeded",completed_at:due}} progress={progress} navigate={vi.fn()}/>);
+ expect(screen.getByText("Rotated",{exact:true})).toBeVisible();
+ expect(screen.queryByText(/simulation/i)).not.toBeInTheDocument();
+});

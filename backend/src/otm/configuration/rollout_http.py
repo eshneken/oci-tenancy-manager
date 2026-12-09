@@ -70,8 +70,9 @@ async def bounded_command(request, model, limit):
 
 
 # Global session/admin and Origin/header middleware remains mandatory for every registered command.
-def rollout_router(service):
+def rollout_router(service, *, overrides_only=False):
     router = APIRouter()
+    overrides = APIRouter()
     plans = ConfigurationPlans(service)
 
     # Preview is read-only and cannot choose a baseline version or skip a blocked batch member.
@@ -80,7 +81,7 @@ def rollout_router(service):
         return guarded(lambda: service.preview(request.user, tenancy_id))
 
     # Only a fresh same-assignment exact-object preview can authorize selected-category repair.
-    @router.post("/api/configuration/repairs/preview", response_model=ConfigurationPreview)
+    @overrides.post("/api/configuration/repairs/preview", response_model=ConfigurationPreview)
     async def repair_preview(request: Request):
         command = await bounded_command(request, ConfigurationRepairRequest, 4096)
         if isinstance(command, JSONResponse):
@@ -91,7 +92,7 @@ def rollout_router(service):
 
     # A small closed command contains no policies, credentials, arbitrary target set or
     # actor claims.
-    @router.post(
+    @overrides.post(
         "/api/configuration/updates",
         response_model=ActionReceipt,
         status_code=202,
@@ -109,7 +110,7 @@ def rollout_router(service):
             command = ConfigurationUpdate.model_validate_json(body)
         except ValueError:
             return JSONResponse({"code": "INVALID_CONFIGURATION_UPDATE"}, status_code=400)
-        if command.override_mode:
+        if command.override_mode or (overrides_only and not command.repair_categories):
             return JSONResponse({"code": "INVALID_CONFIGURATION_UPDATE"}, status_code=400)
         response = await run_in_threadpool(guarded, lambda: service.start(request.user, command))
         return (
@@ -122,12 +123,12 @@ def rollout_router(service):
         )
 
     # Progress belongs alongside tenancy/configuration work, independently of the history directory.
-    @router.get("/api/configuration/updates/{identifier}", response_model=ConfigurationProgress)
+    @overrides.get("/api/configuration/updates/{identifier}", response_model=ConfigurationProgress)
     def progress(identifier: UUID, request: Request):
         return guarded(lambda: service.progress(request.user, identifier))
 
     # Retry accepts no changed baseline or targets and never re-applies verified children.
-    @router.post(
+    @overrides.post(
         "/api/configuration/updates/{identifier}/retry",
         response_model=ActionReceipt,
         status_code=202,
@@ -148,12 +149,12 @@ def rollout_router(service):
         )
 
     # The editor returns only assigned-version context and authored values, never OCI credentials.
-    @router.get("/api/configuration/overrides/{identifier}", response_model=OverrideEditor)
+    @overrides.get("/api/configuration/overrides/{identifier}", response_model=OverrideEditor)
     def override_editor(identifier: UUID, request: Request):
         return guarded(lambda: service.override_editor(request.user, identifier))
 
     # Statement previews are explicit read-only POSTs to preserve the bounded JSON trust boundary.
-    @router.post("/api/configuration/overrides/preview", response_model=ConfigurationPreview)
+    @overrides.post("/api/configuration/overrides/preview", response_model=ConfigurationPreview)
     async def override_preview(request: Request):
         command = await bounded_command(request, OverridePreviewRequest, 2097152)
         if isinstance(command, JSONResponse):
@@ -163,7 +164,7 @@ def rollout_router(service):
         )
 
     # An override applies to one assigned baseline; it cannot choose another version or a batch.
-    @router.post(
+    @overrides.post(
         "/api/configuration/overrides",
         response_model=ActionReceipt,
         status_code=202,
@@ -210,4 +211,7 @@ def rollout_router(service):
             guarded, lambda: plans.review(request.user, identifier, command)
         )
 
+    if overrides_only:
+        return overrides
+    router.include_router(overrides)
     return router

@@ -35,8 +35,10 @@ class RecoveryNetworkWorker:
         factory,
         *,
         signing_dispatch=None,
+        source_loader=None,
     ):
         self.signing_dispatch = signing_dispatch
+        self.source_loader = source_loader
         self.engine, self.workspace, self.clock = engine, workspace, clock
         self.policy_loader, self.console_loader, self.factory = (
             policy_loader,
@@ -136,10 +138,17 @@ class RecoveryNetworkWorker:
         ):
             return None
         target = dict(child, operation_id=None)
-        snapshot = capture_snapshot(connection, self.workspace, target, policy.policy, desired)
+        snapshot = capture_snapshot(
+            connection,
+            self.workspace,
+            target,
+            policy.policy,
+            desired,
+            provider_mode=intent.snapshot.provider_mode,
+        )
         if snapshot != intent.snapshot:
             return None
-        source = load_presence_source(connection, snapshot)
+        source = (self.source_loader or load_presence_source)(connection, snapshot)
         if canonical_hash(source.model_dump(mode="json")) != intent.source_hash:
             return None
         return source, desired
@@ -238,8 +247,15 @@ class RecoveryNetworkWorker:
         if ticket is None:
             return
         command, capture, observed = ticket
+
+        # Live retries keep the original attempt, administrator and child reservation current.
+        def read_guard():
+            if not self.write_allowed(identifier):
+                raise ValueError("RECOVERY_NETWORK_CONTEXT_CHANGED")
+
         try:
-            facade = self.factory(command, capture, self.clock)
+            options = {"guard": read_guard} if self.source_loader is not None else {}
+            facade = self.factory(command, capture, self.clock, **options)
             authority = facade.preview(command)
             if observed_fingerprint(authority.facts) != observed:
                 raise ValueError("RECOVERY_NETWORK_PREVIEW_CHANGED")
@@ -249,7 +265,10 @@ class RecoveryNetworkWorker:
         if not self.dispatch(identifier, authority):
             return
         try:
-            outcome = facade.apply(authority, before_write=lambda: self.write_allowed(identifier))
+            verified = {"just_verified": True} if self.source_loader is not None else {}
+            outcome = facade.apply(
+                authority, before_write=lambda: self.write_allowed(identifier), **verified
+            )
         except Exception:
             outcome = RecoveryNetworkOutcome(effect="unknown")
         self.finish(identifier, outcome)

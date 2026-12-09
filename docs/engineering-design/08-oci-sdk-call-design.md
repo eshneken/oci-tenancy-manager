@@ -49,9 +49,9 @@ Important findings:
 | Context | Credential and purpose | Boundary |
 |---|---|---|
 | Hosting | Qualified workload identity for OKE, or configured credential; accesses OTM's Vault compartment and supporting services | Hosting tenancy may be different from parent. It gains no implicit child/parent administration |
-| Parent | Configured parent API identity or qualified same-tenancy workload identity | Organization reads/create/termination; parent region subscriptions and qualified billing queries |
+| Parent | Configured parent API identity or qualified same-tenancy workload identity | Organization reads and creation, including termination preflight and readback; parent region subscriptions and qualified billing queries |
 | Bootstrap child | Temporary API identity; private key only in Vault, public key handed to admin | Complete initial users, assignments, recovery policy and baseline; retain until permanent access verifies during finalization |
-| Permanent child | Bound automation identity and exact Vault key version | Verify completed setup before temporary retirement, then perform retirement and subsequent managed operations |
+| Permanent child | Bound automation identity and exact Vault key version | Verify completed setup before temporary retirement, then perform retirement and subsequent managed operations. Created-child termination dispatch uses the verified child home region and remains under live qualification |
 | Independent recovery | Custodied human account and out-of-band runbook | Not a background-job signer or a dependency on the availability of OTM |
 
 A provider request identifies the intended tenancy, domain, region, item binding and credential

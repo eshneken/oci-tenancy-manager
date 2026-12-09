@@ -10,6 +10,8 @@ test("administrator inspects organization configuration with paged regions",asyn
   await page.route("**/api/session/activity",r=>r.fulfill({json:session}));
   await page.route("**/api/email-policy",r=>r.fulfill({json:{redirected:false}}));
   await page.route("**/api/operations?*",r=>r.fulfill({json:{attention_count:0}}));
+  await page.route("**/api/tenancies/attention",r=>r.fulfill({json:{access_issue_count:0}}));
+  await page.route("**/api/configuration/drift?*",r=>r.fulfill({json:{confirmed_count:0}}));
   await page.route("**/api/organization/reviews?*",r=>r.fulfill({json:{actionable_count:0}}));
   await page.route("**/api/oci/discovery/status",r=>r.fulfill({json:{enabled:true}}));
   await page.route("**/api/oci/discovery",r=>{methods.push(r.request().method());return r.fulfill(fail?{status:503,json:{code:"OCI_DISCOVERY_UNAVAILABLE"}}:{json:snapshot});});
@@ -60,6 +62,8 @@ test("simulated review deployment identifies synthetic OCI discovery",async({pag
   await page.route("**/api/session/activity",r=>r.fulfill({json:session}));
   await page.route("**/api/email-policy",r=>r.fulfill({json:{redirected:false}}));
   await page.route("**/api/operations?*",r=>r.fulfill({json:{attention_count:0}}));
+  await page.route("**/api/tenancies/attention",r=>r.fulfill({json:{access_issue_count:0}}));
+  await page.route("**/api/configuration/drift?*",r=>r.fulfill({json:{confirmed_count:0}}));
   await page.route("**/api/organization/reviews?*",r=>r.fulfill({json:{actionable_count:0}}));
   await page.route("**/api/oci/discovery/status",r=>r.fulfill({json:{enabled:true,provider_mode:"simulated"}}));
   await page.route("**/api/oci/discovery",r=>r.fulfill({json:{parent_tenancy_ocid:"ocid1.tenancy.oc1..syntheticparent",organization_id:"ocid1.organization.oc1..synthetic",observed_at:"2026-11-30T12:00:00Z",regions:[{identifier:"us-ashburn-1",name:"Ashburn"}],tenancies:[]}}));

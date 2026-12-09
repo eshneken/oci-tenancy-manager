@@ -194,6 +194,8 @@ def run_worker(*, once=False):
                 signing_queue,
                 InspectionEnqueuer(queue=queue, task=ORGANIZATION_TASK),
                 notifier=notifier,
+                promote_rotation=signing_provider.promote_rotation,
+                pause_candidate_auth=True,
             ),
             queue,
         )

@@ -48,6 +48,19 @@ class ConfigurationTarget(Contract):
     source_baseline_id: UUID | None
     source_verified_id: UUID | None
 
+    # Older onboarding may have sealed bindings but no verified pointer or override revision.
+    @property
+    def rollout_source_available(self):
+        return (
+            self.source_baseline_id is not None
+            and self.source_configuration_id == self.source_verified_configuration_id
+            and (
+                self.source_verified_id == self.source_baseline_id
+                or self.source_verified_id is None
+                and self.source_configuration_id is None
+            )
+        )
+
 
 # One accepted operation owns the complete batch; later publication never retargets it.
 class ConfigurationIntent(Contract):
@@ -67,9 +80,21 @@ class ConfigurationIntent(Contract):
     # Duplicate or foreign target scopes cannot be hidden within an otherwise valid batch.
     @model_validator(mode="after")
     def scoped_targets(self):
-        if self.baseline.publication_mode != "simulated" or len(
-            {t.tenancy_id for t in self.targets}
-        ) != len(self.targets):
+        if (
+            len({t.tenancy_id for t in self.targets}) != len(self.targets)
+            or self.baseline.publication_mode == "oci"
+            and (
+                self.change_kind in {"override_change", "repair"}
+                and (
+                    len(self.targets) != 1
+                    or self.change_kind == "override_change"
+                    and self.targets[0].configuration is None
+                    or self.targets[0].source_baseline_id != self.baseline.id
+                )
+                or self.change_kind == "baseline_update"
+                and any(not target.rollout_source_available for target in self.targets)
+            )
+        ):
             raise ValueError("INVALID_CONFIGURATION_TARGETS")
         if any(
             t.configuration
@@ -191,6 +216,9 @@ class ConfigurationOutcome(Contract):
     safe_code: Literal[
         "CONFIGURATION_VERIFIED",
         "CONFIGURATION_UNVERIFIED",
+        "CONFIGURATION_REJECTED",
+        "CONFIGURATION_REPAIR_STALE",
+        "PROVIDER_UNAVAILABLE",
         "AUTHORIZATION_CHANGED",
         "TARGET_CHANGED",
         "LIFECYCLE_UNAVAILABLE",

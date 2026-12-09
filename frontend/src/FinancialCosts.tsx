@@ -28,6 +28,13 @@ export function formatCost(value: string | null | undefined, currency: string | 
   return `${negative ? "−" : ""}${currency === "USD" ? "$" : ""}${(rounded / base).toLocaleString("en-US")}.${(rounded % base).toString().padStart(places, "0")}`;
 }
 
+// Show provider timestamps at minute precision in UTC while preserving the underlying evidence.
+function costTimestamp(value: string | null | undefined, unavailable: string) {
+  if (!value) return unavailable;
+  const time = new Date(value);
+  return Number.isNaN(time.getTime()) ? unavailable : time.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+}
+
 // Retain a single OTM retrieval timestamp in a keyboard/touch-accessible, viewport-clamped popover.
 export function CostFreshness({ cost, name }: { cost: CostView; name?: string }) {
   const [open, setOpen] = useState(false);
@@ -74,7 +81,7 @@ export function CostFreshness({ cost, name }: { cost: CostView; name?: string })
   }
   return <span ref={container} className="cost-freshness" onMouseEnter={show} onMouseLeave={hideSoon}>
     <button ref={trigger} type="button" className="cost-info" aria-label={"Cost retrieval time" + (name ? " for " + name : "")} aria-describedby={open ? id : undefined} aria-expanded={open} onFocus={show} onBlur={() => setOpen(false)} onPointerDown={() => { pointerWasOpen.current = open; }} onClick={event => { if (event.detail > 0 && pointerWasOpen.current) setOpen(false); else show(); }} onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}>ⓘ</button>
-    {open && <span id={id} role="tooltip" className="cost-tooltip" onMouseEnter={keepOpen} onMouseLeave={hideSoon} style={position}>{cost.retrieved_at ? `OTM retrieved ${new Date(cost.retrieved_at).toLocaleString("en-US", { timeZone: "UTC", timeZoneName: "short" })}` : "No cost retrieval recorded"}</span>}
+    {open && <span id={id} role="tooltip" className="cost-tooltip" onMouseEnter={keepOpen} onMouseLeave={hideSoon} style={position}>{cost.retrieved_at ? `OTM retrieved ${costTimestamp(cost.retrieved_at, "Unavailable")}` : "No cost retrieval recorded"}</span>}
   </span>;
 }
 
@@ -110,6 +117,33 @@ export function RefreshCosts({ tenancyId, disabled, expired }: { tenancyId?: str
 }
 
 // Details expose desired-vs-observed budget and provenance without duplicating another tenancy list.
-export function CostPanel({ cost = { state: "not_collected" }, tenancyId, expired }: { cost?: CostView; tenancyId: string; expired: () => void }) {
-  return <section className="operation-panel" aria-labelledby="monthly-cost-heading"><div className="cost-panel-heading"><h2 id="monthly-cost-heading">Current month costs</h2><RefreshCosts tenancyId={tenancyId} disabled={!cost.can_refresh || cost.pending} expired={expired}/></div><p className="muted">Simulated Budget read · {cost.currency ?? "Currency unverified"}</p><dl className="cost-detail-values">{(["actual", "budget", "forecast"] as const).map(field => <div key={field}><dt>{field === "actual" ? "Actual" : field === "budget" ? "Observed budget" : "Month-end forecast"}</dt><dd><CostNumber cost={cost} field={field}/>{cost[field] == null && <span className="cell-secondary">Unavailable</span>}</dd></div>)}</dl><div className="cost-detail-health">{labels[cost.state ?? "not_collected"] && <span className="badge review-open">{labels[cost.state ?? "not_collected"]}</span>}{cost.pending && <span role="status">Refreshing…</span>}<CostFreshness cost={cost}/></div>{cost.desired_budget != null && cost.desired_budget !== cost.budget && <p className="notice">Desired budget: {formatCost(cost.desired_budget, cost.currency)}. This is not the observed budget used for spend comparisons.</p>}{cost.retrieved_at && <details><summary>Source details</summary><dl className="operation-facts"><div><dt>OTM retrieved</dt><dd>{cost.retrieved_at}</dd></div><div><dt>OCI calculation time</dt><dd>{cost.computed_at ?? "Unavailable"}</dd></div><div><dt>Source period (UTC)</dt><dd>{cost.period_start ?? "Unverified"} → {cost.period_end ?? "Unverified"}</dd></div><div><dt>Budget cycle</dt><dd>{cost.cycle_facts ? `${cost.cycle_facts.reset_period} · ${cost.cycle_facts.processing_period_type} · day ${cost.cycle_facts.budget_processing_period_start_offset ?? "unknown"}` : "Unverified"}</dd></div></dl></details>}</section>;
+export function CostPanel({ cost = { state: "not_collected" }, tenancyId, providerMode = "simulated", expired }: { cost?: CostView; tenancyId: string; providerMode?: "oci" | "simulated"; expired: () => void }) {
+  const health = labels[cost.state ?? "not_collected"];
+  return <section className="operation-panel" aria-labelledby="monthly-cost-heading">
+    <div className="cost-panel-heading">
+      <div className="cost-panel-title"><h2 id="monthly-cost-heading">Current month costs</h2><CostFreshness cost={cost}/></div>
+      <RefreshCosts tenancyId={tenancyId} disabled={!cost.can_refresh || cost.pending} expired={expired}/>
+    </div>
+    <p className="muted">{providerMode === "oci" ? "OCI Budget" : "Simulated Budget read"} · {cost.currency ?? "Currency unverified"}</p>
+    <dl className="cost-detail-values">
+      {(["actual", "budget", "forecast"] as const).map(field => <div key={field}>
+        <dt>{field === "actual" ? "Actual" : field === "budget" ? "Observed budget" : "Month-end forecast"}</dt>
+        <dd><CostNumber cost={cost} field={field}/>{cost[field] == null && <span className="cell-secondary">Unavailable</span>}</dd>
+      </div>)}
+    </dl>
+    {(health || cost.pending) && <div className="cost-detail-health">
+      {health && <span className="badge review-open">{health}</span>}
+      {cost.pending && <span role="status">Refreshing…</span>}
+    </div>}
+    {cost.desired_budget != null && cost.desired_budget !== cost.budget && <p className="notice">Desired budget: {formatCost(cost.desired_budget, cost.currency)}. This is not the observed budget used for spend comparisons.</p>}
+    {cost.retrieved_at && <details>
+      <summary>Source details</summary>
+      <dl className="operation-facts">
+        <div><dt>OTM retrieved</dt><dd>{costTimestamp(cost.retrieved_at, "Unavailable")}</dd></div>
+        <div><dt>OCI calculation time</dt><dd>{costTimestamp(cost.computed_at, "Unavailable")}</dd></div>
+        <div><dt>Source period</dt><dd>{costTimestamp(cost.period_start, "Unverified")} → {costTimestamp(cost.period_end, "Unverified")}</dd></div>
+        <div className="cost-budget-cycle"><dt>Budget cycle</dt><dd>{cost.cycle_facts ? `${cost.cycle_facts.reset_period} · ${cost.cycle_facts.processing_period_type} · day ${cost.cycle_facts.budget_processing_period_start_offset ?? "unknown"}` : "Unverified"}</dd></div>
+      </dl>
+    </details>}
+  </section>;
 }

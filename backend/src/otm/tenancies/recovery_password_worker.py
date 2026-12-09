@@ -36,7 +36,7 @@ from otm.tenancies.recovery_password_contracts import (
     RecoveryPasswordEvidence,
     RecoveryPasswordIntent,
 )
-from otm.tenancies.recovery_password_records import location_of, record_event
+from otm.tenancies.recovery_password_records import location_of, record_event, version_of
 
 
 # Rotation is a system obligation even if the requesting human no longer has access.
@@ -60,6 +60,7 @@ class RecoveryPasswordWorker:
         self.policy_loader, self.vault, self.target = policy_loader, vault, target
         self.enqueuer, self.organization_enqueuer = enqueuer, organization_enqueuer
         self.notifier = notifier
+        self.oci_rotation = None
         if provider_mode not in {"simulated", "oci"}:
             raise ValueError("RECOVERY_PASSWORD_PROVIDER_INVALID")
         self.provider_mode = provider_mode
@@ -144,7 +145,37 @@ class RecoveryPasswordWorker:
             .mappings()
             .one()
         )
+        if (
+            self.provider_mode == "oci"
+            and intent.phase == "rotation"
+            and row["state"] in {"queued", "waiting", "running", "needs_attention"}
+            and head["rotation_operation_id"] == identifier
+            and head["principal_binding_id"] != intent.location.target.subject_binding_id
+        ):
+            intent = self.retarget_repaired_rotation(connection, head, intent)
+            frozen = frozen.model_copy(update={"intent": intent})
         return row, frozen, child, head
+
+    # A verified repair may rebind the identity while preserving the physical CURRENT and deadline.
+    def retarget_repaired_rotation(self, connection, head, intent):
+        from otm.tenancies.recovery_replacement_records import read_recovery_replacement
+
+        location = location_of(head)
+        replacement = read_recovery_replacement(connection, location.target)
+        current = version_of(connection, head, head["current_version_id"])
+        if (
+            replacement.next != current
+            or replacement.plan.previous != replacement.result.current
+            or replacement.plan.registration_id != intent.onboarding_operation_id
+            or replacement.prior_generation + 1 != head["generation"]
+            or intent.generation >= head["generation"]
+            or location.secret_reference != intent.location.secret_reference
+            or current.version != intent.expected_current
+            or head["rotation_due_at"] != intent.due_at
+            or head["exposure_generation"] != intent.exposure_generation
+        ):
+            raise ValueError("OCI_RECOVERY_REPAIRED_ROTATION_CHANGED")
+        return intent.model_copy(update={"location": location, "generation": head["generation"]})
 
     # Machine binding/lifecycle guards do not depend on human readiness dates for due rotation.
     def current(self, connection, row, intent, child, head):
@@ -187,7 +218,9 @@ class RecoveryPasswordWorker:
                 bindings.c.identity_domain_binding_id == subject.identity_domain_binding_id,
                 bindings.c.scim_resource_id == subject.scim_resource_id,
                 bindings.c.provider_ocid == subject.provider_ocid,
-                bindings.c.created_operation_id == intent.onboarding_operation_id,
+                (bindings.c.created_operation_id == intent.onboarding_operation_id)
+                if self.provider_mode != "oci" or subject.binding_generation == 1
+                else (bindings.c.logical_key == "identity/user/recovery"),
             )
         ).scalar_one_or_none()
         machine = connection.execute(
@@ -216,8 +249,17 @@ class RecoveryPasswordWorker:
             original = existing_management(
                 connection, self.workspace, intent.onboarding_operation_id
             )
-            if original is None or management_target(original[0], "recovery") != subject:
+            if original is None:
                 return False
+            if management_target(original[0], "recovery") != subject:
+                from otm.tenancies.recovery_replacement_records import read_recovery_replacement
+
+                try:
+                    replacement = read_recovery_replacement(connection, subject)
+                except (ValueError, NoResultFound):
+                    return False
+                if replacement.plan.registration_id != intent.onboarding_operation_id:
+                    return False
         if intent.phase == "rotation":
             return (
                 head["exposure_generation"] == intent.exposure_generation
@@ -316,13 +358,33 @@ class RecoveryPasswordWorker:
             or recovery["id"] != target.subject_binding_id
             or recovery["generation"] != target.binding_generation
             or recovery["scim_resource_id"] != target.scim_resource_id
-            or any(
-                item["created_operation_id"] != intent.onboarding_operation_id
-                or item["source_evidence_event_id"] != machine["source_evidence_event_id"]
-                for item in rows
-            )
         ):
             raise ValueError("RECOVERY_PASSWORD_MACHINE_CONTEXT_INVALID")
+        replaced_automation = self.provider_mode == "oci" and automation["generation"] > 1
+        original_bindings = [domain]
+        if not replaced_automation:
+            original_bindings.append(automation)
+        if self.provider_mode != "oci" or target.binding_generation == 1:
+            original_bindings.append(recovery)
+        if any(
+            item["created_operation_id"] != intent.onboarding_operation_id
+            or item["source_evidence_event_id"] != machine["source_evidence_event_id"]
+            for item in original_bindings
+        ):
+            raise ValueError("RECOVERY_PASSWORD_MACHINE_CONTEXT_INVALID")
+        if replaced_automation:
+            from otm.tenancies.automation_replacement_records import replacement_for_binding
+
+            # The active connection may advance while a window waits. Only a sealed replacement
+            # of this registration and domain can supply the new signer at dispatch.
+            replacement = replacement_for_binding(connection, automation)
+            if (
+                replacement.registration_id != intent.onboarding_operation_id
+                or replacement.target.purpose != "automation"
+                or replacement.target.tenancy_ocid != target.tenancy_ocid
+                or replacement.target.domain_ocid != target.domain_ocid
+            ):
+                raise ValueError("RECOVERY_PASSWORD_MACHINE_CONTEXT_INVALID")
         return RequiredUserReadContext(
             workspace_id=self.workspace,
             operation_id=operation_id,
@@ -385,6 +447,9 @@ class RecoveryPasswordWorker:
                     delay_seconds=max(1, int((intent.due_at - at).total_seconds()) + 1),
                 )
                 return None
+            readback = (
+                self.oci_rotation is not None and row["wait_reason"] == "recovery_rotation_readback"
+            )
             if intent.phase == "rotation" and (
                 child["operation_id"] not in {None, identifier}
                 or self.policy_loader().execution_paused
@@ -395,7 +460,11 @@ class RecoveryPasswordWorker:
                     .where(operation.c.id == identifier)
                     .values(
                         state="waiting",
-                        wait_reason="recovery_rotation_blocked",
+                        wait_reason=(
+                            "recovery_rotation_readback"
+                            if readback
+                            else "recovery_rotation_blocked"
+                        ),
                         stage="Recovery rotation overdue; waiting for execution availability",
                         updated_at=at,
                         revision=row["revision"] + 1,
@@ -408,6 +477,33 @@ class RecoveryPasswordWorker:
             if not self.current(connection, row, intent, child, head):
                 self.finish(connection, values, "blocked", None, at)
                 return None
+            if readback:
+                from datetime import datetime
+
+                from otm.providers.required_user_contracts import RequiredUserReadContext
+
+                step = self.oci_rotation.step(connection, identifier)
+                # An early duplicate cannot consume the original readback's retry budget.
+                if at < datetime.fromisoformat(step["inputs"]["oci_readback_at"]):
+                    return None
+                attempt = step["current_attempt_id"]
+                if not self.same_context(connection, row, intent, attempt):
+                    self.finish(connection, values, "unknown", None, at)
+                    return None
+                context = RequiredUserReadContext.model_validate_json(
+                    json.dumps(step["inputs"]["machine_context"])
+                )
+                connection.execute(
+                    update(operation)
+                    .where(operation.c.id == identifier)
+                    .values(
+                        state="running",
+                        wait_reason=None,
+                        updated_at=at,
+                        revision=row["revision"] + 1,
+                    )
+                )
+                return intent, attempt, context
             if intent.phase == "rotation":
                 connection.execute(
                     update(tenancy)
@@ -573,6 +669,9 @@ class RecoveryPasswordWorker:
             return
         intent, attempt, context = ticket
         state, candidate = "blocked", None
+        if intent.phase == "rotation" and self.oci_rotation is not None:
+            self.oci_rotation.run(intent, attempt, context)
+            return
         try:
             if intent.phase == "rotation":
                 original = require_password_material(self.vault.current(intent.location))
@@ -637,7 +736,7 @@ class RecoveryPasswordWorker:
                 )
 
     # Resolve only exact verified outcomes; failed/unknown rotations retain the original deadline.
-    def finish(self, connection, values, state, candidate, at):
+    def finish(self, connection, values, state, candidate, at, *, vault_cleanup_result=None):
         row, frozen, child, head = values
         intent = frozen.intent
         if state == "verified" and not self.current(connection, row, intent, child, head):
@@ -658,6 +757,7 @@ class RecoveryPasswordWorker:
             safe_code=code,
             checked_at=at,
             version=candidate,
+            vault_cleanup_result=vault_cleanup_result if state == "verified" else None,
         )
         event = record_event(
             connection, self.workspace, row["id"], "recovery_password_outcome", proof, at

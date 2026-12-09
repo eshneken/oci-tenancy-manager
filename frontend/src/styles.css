@@ -1679,6 +1679,7 @@ dialog p {
 .configuration-progress ul { list-style: none; padding: 0; }
 .configuration-progress li { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #d7dfe7; overflow-wrap: anywhere; }
 .configuration-ready-count strong { font-size: 28px; font-variant-numeric: tabular-nums; }
+.configuration-review-action { margin-inline-start: 8px; }
 @media(max-width:600px) { .configuration-progress li { flex-direction: column; gap: 6px; } }
 
 /* Align the actual text line with adjacent actions; heading/paragraph margins cannot offset it. */
@@ -1797,6 +1798,9 @@ dialog p {
 @media(max-width:640px) { .cost-panel-heading { align-items:flex-start; } .cost-detail-values { gap:1rem; } }
 
 .cost-panel-heading h2 { margin:0; }
+.cost-panel-title { display:flex; align-items:center; gap:.25rem; }
+.cost-panel-title .cost-info { justify-content:flex-start; padding-inline:.25rem; }
+.operation-facts > .cost-budget-cycle { grid-column:1 / -1; }
 
 /* Paired root identity fields share a row and stack naturally on small screens. */
 .mapping-root-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; margin-top: 1rem; }
@@ -1810,10 +1814,17 @@ dialog p {
 .required-users-grid { align-items:start; list-style:none; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; padding:0; margin:20px 0 0; }
 .required-user-card, .administrator-access-card { min-width:0; padding:18px; border:1px solid #d4deea; border-radius:3px; background:#f8fafc; }
 .required-user-card h3 { margin:0 0 16px; font-size:16px; line-height:1.4; }
+.recovery-network-repair-launch { margin-block-start: .75rem; }
+.recovery-repair-status, #required-users-unavailable { margin-block: 1rem; }
+.recovery-repair-status > p:first-child { margin: 0; }
+#required-users-unavailable > p:first-child { margin-block-start: 0; }
+#required-users-unavailable > p:last-child { margin-block-end: 0; }
 .required-user-card > h3 {min-height:44px;display:flex;align-items:center;}
 .required-user-facts { margin:0; display:grid; gap:12px; }
 .required-user-facts dt { color:#5b6877; font-size:12px; margin-bottom:4px; }
 .required-user-facts dd { margin:0; overflow-wrap:anywhere; }
+.required-users .required-user-facts dd, .required-users .required-user-checks dd { font-size:.875rem; }
+.required-users .required-user-details .technical-id { font-size:.8125rem; }
 .required-user-state { background:#e8eef6; color:#33465e; }
 .required-user-details { margin-top:16px; border-top:1px solid #d4deea; }
 .required-user-details summary { min-height:44px; padding:12px 0; cursor:pointer; font-weight:600; }
@@ -1865,8 +1876,8 @@ dialog p {
 }
 /* Compact paired headers give both actions the same second row before their titles compress. */
 @media(min-width:1001px) and (max-width:1150px) {
-  .tenancy-summary-grid .cost-panel-heading { display:grid; grid-template-columns:minmax(0,1fr); }
-  .tenancy-summary-grid .cost-panel-heading > :not(h2) { justify-self:end; }
+  .tenancy-summary-grid .cost-panel-heading { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(44px,auto) auto; }
+  .tenancy-summary-grid .cost-panel-heading > :is(.cost-refresh,.tenancy-override-actions) { justify-self:end; }
 }
 
 /* Recovery access follows the shared compact spacing and routine-action emphasis. */
@@ -1875,7 +1886,8 @@ dialog p {
 .recovery-user-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;}
 .recovery-user-heading h3 {margin:0;font-size:16px;line-height:1.4;}
 .recovery-user-heading .button {min-height:44px;max-width:100%;margin-inline-start:auto;}
-.recovery-access-summary {display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;}
+.recovery-access-summary {display:grid;justify-items:start;gap:12px;}
+.recovery-access-summary > p {margin:0;}
 .recovery-password-value {margin-block:1rem;}
 .recovery-password-value input {font-family:monospace;max-width:100%;}
 
@@ -1926,6 +1938,7 @@ dialog p {
 .fleet-refresh-progress dt { font-weight: 600; }
 .fleet-refresh-progress dd { margin: 0; }
 .fleet-refresh-progress p { margin: .5rem 0 0; }
+.fleet-refresh-progress > .button { margin-top: .75rem; }
 @media (max-width: 700px) {
  .tenancy-heading:has(.fleet-refresh) { grid-template-columns: minmax(0, 1fr); }
  .fleet-refresh > .button { grid-column: 1; grid-row: auto; justify-self: stretch; width: 100%; }
@@ -2020,3 +2033,7 @@ dialog p {
   .onboarding-panel .onboarding-review-facts { grid-template-columns: minmax(0, 1fr); }
   .onboarding-review-facts > div + div { border-left: 0; border-top: 1px solid #dce1e7; }
 }
+
+.required-users .automation-access-alert { margin: 12px 0 0; }
+.automation-recovery-key { width: 100%; resize: vertical; font-family: var(--font-mono, monospace); font-size: .875rem; }
+.automation-recovery-ocid { overflow-wrap: anywhere; }

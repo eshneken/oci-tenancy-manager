@@ -180,8 +180,11 @@ operation_step = Table(
         "(step_key='inspect_target' AND command_kind='inspect_tenancy') "
         "OR (command_kind='organization_action' AND (step_key='apply_lifecycle' "
         "OR step_key ~ '^(remove_member_groups|delete_member_user):[0-9a-f-]{36}$')) "
-        "OR (command_kind='oci_onboarding' AND (step_key IN "
-        "('oci:create_child','oci:prepare_bootstrap','oci:prepare_automation',"
+        "OR (command_kind='oci_onboarding' AND (step_key ~ "
+        "'^oci:recovery_replace:(stage|retire|create|grant_group|grant_role|install|authenticate|"
+        "promote|console_(group|group_ownership|perimeter|subject|network|allow_conditions|"
+        "deny_conditions|allow|deny|policy))$' OR step_key IN "
+        "('oci:create_child','oci:terminate_tenancy','oci:prepare_bootstrap','oci:prepare_automation',"
         "'oci:prepare_recovery','oci:observe_child','oci:verify_handoff') OR step_key ~ "
         "'^oci:(user:(automation|recovery|owner)|access:(automation|recovery|owner):"
         "(group|role|key)|baseline:[a-f0-9]{64}|verify_recovery|set_recovery_password|"
@@ -213,9 +216,10 @@ operation_step = Table(
     CheckConstraint(
         "(command_kind IN ('inspect_tenancy','configur"
         "ation_check','cost_collection','required_user_check') AND effect_knowledge='none') OR "
-        "(command_kind IN ('organization_action','onboarding','configuration_update') "
+        "(command_kind IN ('organization_action','onboarding') "
         "AND effect_knowledge IN ('none','known')) OR "
-        "(command_kind IN ('recovery_network_repair','recovery_password','signing_key',"
+        "(command_kind IN ('configuration_update','recovery_network_repair',"
+        "'recovery_password','signing_key',"
         "'oci_onboarding') "
         "AND effect_knowledge IN ('none','known','unknown'))",
         name="ck_inspection_read_only",
@@ -1472,9 +1476,9 @@ user_presence_connection = Table(
         name="fk_presence_connection_retirement",
     ),
     CheckConstraint(
-        "revision=1 AND ((provider_mode='simulated' AND "
+        "(revision=1 AND provider_mode='simulated' AND "
         "contract_version='simulated-user-presence-1') OR "
-        "(provider_mode='oci' AND contract_version='oci-managed-connection-1'))",
+        "(revision>=1 AND provider_mode='oci' AND contract_version='oci-managed-connection-1')",
         name="ck_presence_connection_version",
     ),
     CheckConstraint(

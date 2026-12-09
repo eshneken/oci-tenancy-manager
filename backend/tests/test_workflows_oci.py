@@ -7,12 +7,13 @@ from uuid import uuid4
 
 import pytest
 from test_creation_dispatch import creation_case
-from test_tenancy_workflow_units import NOW, command, person, principal, registry
+from test_tenancy_workflow_units import NOW, attach, command, person, principal, registry
 
 from otm.email_policy import EmailContacts, MailPolicy
 from otm.providers.discovery_oci import DiscoverySnapshot
 from otm.recovery_console import RecoveryConsoleSettings
 from otm.storage.organization import OrganizationConflict
+from otm.tenancies.directory import person_workflow
 from otm.tenancies.views import CreationRegion
 from otm.tenancies.workflows_oci import OciOrganizationWorkflows
 
@@ -94,6 +95,24 @@ def workflow_case(registry, monkeypatch):
     )
     c.command = command(registry, c.person, "create_tenancy", name="syntheticpilot")
     return c
+
+
+# Active OCI details use registered ownership, even when no provider supplies compartment choices.
+def test_active_oci_detail_is_a_registry_read(registry, monkeypatch):
+    c = workflow_case(registry, monkeypatch)
+    child, owner_link = attach(registry, c.person, provider_mode="oci")
+    monkeypatch.setattr("otm.tenancies.workflows.read_snapshot", lambda engine: engine.begin())
+    monkeypatch.setattr("otm.tenancies.workflows.registry_state", Mock(return_value=registry))
+
+    result = c.service.tenancy_detail(c.principal, child["id"])
+
+    assert result.tenancy.id == child["id"] and result.tenancy.provider_mode == "oci"
+    assert result.tenancy.status == "active" and result.tenancy.owner_person_id == c.person.id
+    assert [link.id for link in result.memberships] == [owner_link["id"]]
+    assert result.compartment_parents == ()
+    c.provider.discover.assert_not_called()
+    c.provider.compartments.assert_not_called()
+    c.queue.enqueue.assert_not_called()
 
 
 # Exact name, scope, baseline, grants and separate activation/owner routes are frozen together.
@@ -182,7 +201,7 @@ def test_oci_replay_precedes_discovery_and_handoff_routes_delegate(registry, mon
         is c.onboarding.act.return_value
     )
     with pytest.raises(OrganizationConflict):
-        c.service._admit()
+        c.service._admit(c.connection, registry, c.command, c.person, None, c.principal, NOW)
 
 
 # Unverified billing or a baseline in another currency cannot authorize an OCI create request.
@@ -307,3 +326,194 @@ def test_available_name_records_preflight_in_admission_and_receipt(registry, mon
         if getattr(call.args[0], "is_insert", False) and call.args[0].table.name == "audit_event"
     )
     assert event["data"]["intent"]["name_availability_checked"] is True
+
+
+# Admission freezes only exact options and reserved child/person state before any cloud write.
+@pytest.mark.parametrize("damage", [None, "existing", "root", "parent", "busy", "disabled", "mail"])
+def test_oci_shared_admission_is_scoped(registry, monkeypatch, damage):
+    c = workflow_case(registry, monkeypatch)
+    owner = next(p for p in registry.people.values() if p.id != c.person.id)
+    child, _ = attach(
+        registry,
+        owner,
+        kind="shared",
+        provider_mode="oci",
+        parent_tenancy_ocid=c.settings.oci.tenancy_ocid,
+    )
+    c.service.shared_member_clients = Mock()
+    monkeypatch.setattr("otm.tenancies.workflows.registry_state", Mock(return_value=registry))
+    monkeypatch.setattr("otm.tenancies.workflows_oci.require_signing_admission", Mock())
+    args = {"parent_compartment_ocid": child["tenancy_ocid"], "compartment_name": "test"}
+    compartment = "ocid1.compartment.oc1..syntheticworkload"
+    if damage in {"existing", "root"}:
+        args = {
+            "existing_compartment_ocid": (
+                compartment if damage == "existing" else child["tenancy_ocid"]
+            )
+        }
+    if damage == "parent":
+        args["parent_compartment_ocid"] = c.settings.oci.tenancy_ocid
+    if damage == "busy":
+        child["operation_id"] = uuid4()
+    if damage == "disabled":
+        c.settings.oci_creation.allow_oracle_security_notices = False
+    if damage == "mail":
+        c.settings.activation_mail_policy = lambda: MailPolicy(environment="local")
+    accepted = command(registry, c.person, "join_shared", tenancy_id=child["id"], **args)
+    if damage not in {None, "existing"}:
+        with pytest.raises(OrganizationConflict):
+            c.service.act(c.principal, accepted)
+        c.queue.enqueue.assert_not_called()
+    else:
+        receipt = c.service.act(c.principal, accepted)
+        assert receipt.state == "queued" and receipt.provider_mode == "oci"
+        c.queue.enqueue.assert_called_once_with(c.connection, receipt.operation_id)
+    c.service.shared_member_clients.assert_not_called()
+
+
+# The picker gets live choices only when requested and stops if the admin loses authorization.
+@pytest.mark.parametrize("damage", [None, "revoked", "changed"])
+def test_oci_shared_picker_reads_exact_current_child(registry, monkeypatch, damage):
+    c = workflow_case(registry, monkeypatch)
+    child, _ = attach(registry, c.person, kind="shared", provider_mode="oci")
+    monkeypatch.setattr("otm.tenancies.workflows.read_snapshot", lambda engine: engine.begin())
+    monkeypatch.setattr("otm.tenancies.workflows.registry_state", Mock(return_value=registry))
+    rows = [child, {**child, "home_region": "us-phoenix-1"} if damage == "changed" else child]
+    c.connection.execute.return_value.mappings.return_value.one.side_effect = rows
+    identity = Mock()
+    identity.list_compartments.return_value = NS(data=[], headers={})
+
+    # Use the runtime's current-authority callback on every real inventory attempt.
+    def clients(assignment, guard, *, domain):
+        assert not domain and assignment.tenancy_ocid == child["tenancy_ocid"]
+        if damage == "revoked":
+            c.store._principal.side_effect = ValueError("authorization lost")
+        return identity, None, guard
+
+    c.service.shared_member_clients = clients
+    if damage is not None:
+        with pytest.raises(OrganizationConflict, match="COMPARTMENT_INVENTORY_UNAVAILABLE"):
+            c.service.tenancy_detail(c.principal, child["id"], include_compartments=True)
+        identity.list_compartments.assert_not_called()
+    else:
+        c.connection.execute.return_value.mappings.return_value.one.side_effect = None
+        c.connection.execute.return_value.mappings.return_value.one.return_value = child
+        snapshot = c.service.tenancy_detail(c.principal, child["id"], include_compartments=True)
+        assert [path.ocid for path in snapshot.compartment_parents] == [child["tenancy_ocid"]]
+        identity.list_compartments.assert_called_once()
+
+
+# Require consent, a worker-owned enrollment and an exact existing member before reserving removal.
+@pytest.mark.parametrize("issue", [None, "unconfirmed", "unowned"])
+def test_oci_removal_freezes_exact_existing_enrollment(registry, monkeypatch, issue):
+    c = workflow_case(registry, monkeypatch)
+    owner = next(p for p in registry.people.values() if p.id != c.person.id)
+    child, owner_link = attach(
+        registry,
+        owner,
+        kind="shared",
+        provider_mode="oci",
+        parent_tenancy_ocid=c.settings.oci.tenancy_ocid,
+    )
+    member = {
+        **owner_link,
+        "id": uuid4(),
+        "person_id": c.person.id,
+        "role": "member",
+        "user_ocid": "ocid1.user.oc1..syntheticmember",
+        "compartment_ocid": "ocid1.compartment.oc1..syntheticworkload",
+    }
+    registry.links = (*registry.links, member)
+    c.service.shared_member_clients = Mock()
+    monkeypatch.setattr("otm.tenancies.workflows.registry_state", Mock(return_value=registry))
+    monkeypatch.setattr("otm.tenancies.workflows_oci.require_signing_admission", Mock())
+    enrollment = uuid4()
+    source = Mock(return_value=(enrollment, None))
+    if issue == "unowned":
+        source.side_effect = OrganizationConflict("EXACT_PERSONAL_IDENTITY_REQUIRED")
+    monkeypatch.setattr("otm.tenancies.workflows_oci.member_enrollment", source)
+    request = command(
+        registry,
+        c.person,
+        "remove_member",
+        tenancy_id=child["id"],
+        confirm_destructive=issue != "unconfirmed",
+        confirm_shared=True,
+    )
+    assert "remove_member" in person_workflow(registry, c.person.id, mode="oci").actions
+    if issue:
+        with pytest.raises(
+            OrganizationConflict, match="CONFIRMATION_REQUIRED|EXACT_PERSONAL_IDENTITY"
+        ):
+            c.service.act(c.principal, request)
+        c.queue.enqueue.assert_not_called()
+    else:
+        receipt = c.service.act(c.principal, request)
+        c.queue.enqueue.assert_called_once_with(c.connection, receipt.operation_id)
+        intent = next(
+            call.args[0].compile().params["data"]["intent"]
+            for call in c.connection.execute.call_args_list
+            if getattr(call.args[0], "is_insert", False)
+            and call.args[0].table.name == "audit_event"
+        )
+        assert intent["oci_member_enrollment_operation"] == str(enrollment)
+        assert intent["associations"][0]["user_ocid"] == member["user_ocid"]
+        assert intent["associations"][0]["compartment_ocid"] == member["compartment_ocid"]
+    c.service.shared_member_clients.assert_not_called()
+
+
+# Bind both people and the exact registered child at admission, before any OCI request.
+@pytest.mark.parametrize("disposition", ["keep_member", "remove", "unconfirmed"])
+def test_oci_owner_transfer_admission_reserves_exact_people(registry, monkeypatch, disposition):
+    c = workflow_case(registry, monkeypatch)
+    candidate = next(
+        p for p in registry.people.values() if p.id != c.person.id and registry.eligible(p.id)
+    )
+    child, _ = attach(
+        registry,
+        c.person,
+        kind="shared",
+        provider_mode="oci",
+        parent_tenancy_ocid=c.settings.oci.tenancy_ocid,
+    )
+    c.service.shared_member_clients = Mock()
+    monkeypatch.setattr("otm.tenancies.workflows.registry_state", Mock(return_value=registry))
+    monkeypatch.setattr("otm.tenancies.workflows_oci.require_signing_admission", Mock())
+    monkeypatch.setattr(
+        "otm.tenancies.owner_transfer_plan_oci.has_valid_accountability", Mock(return_value=True)
+    )
+    monkeypatch.setattr(
+        "otm.tenancies.owner_transfer_plan_oci.owner_access.domain",
+        Mock(return_value="ocid1.domain.oc1..syntheticdefault"),
+    )
+    request = command(
+        registry,
+        c.person,
+        "transfer_owner",
+        tenancy_id=child["id"],
+        recipient_person_id=candidate.id,
+        former_owner_disposition="keep_member" if disposition == "keep_member" else "remove",
+        confirm_destructive=disposition == "remove",
+        confirm_shared=True,
+    )
+    if disposition == "unconfirmed":
+        with pytest.raises(OrganizationConflict, match="DESTRUCTIVE_CONFIRMATION_REQUIRED"):
+            c.service.act(c.principal, request)
+        c.queue.enqueue.assert_not_called()
+    else:
+        receipt = c.service.act(c.principal, request)
+        assert receipt.provider_mode == "oci"
+        c.queue.enqueue.assert_called_once_with(c.connection, receipt.operation_id)
+        inserts = [
+            call.args[0].compile().params["data"]["intent"]
+            for call in c.connection.execute.call_args_list
+            if getattr(call.args[0], "is_insert", False)
+            and call.args[0].table.name == "audit_event"
+        ]
+        plan = inserts[0]["associations"][0]
+        assert inserts[0]["oci_owner_transfer"] == "owner-transfer-1"
+        assert plan["recipient_person_id"] == str(candidate.id)
+        assert plan["former_owner_disposition"] == disposition
+        assert plan["user_ocid"] == "ocid1.user.oc1..otmsimuser"
+        assert plan["owner_administration_required"]
+    c.service.shared_member_clients.assert_not_called()

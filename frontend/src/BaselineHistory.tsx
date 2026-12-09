@@ -12,7 +12,7 @@ export function PublishedBaseline({ version, navigate, back, headingId }: { vers
     <a className="baseline-backlink" href={origin.path} onClick={event => { if(back && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.button) {event.preventDefault();back.close();} else followLink(event,origin.path,navigate);}}>← {origin.label}</a>
     <h2 id={headingId} tabIndex={-1}>Published baseline v{version.version_number}</h2>
     <p>Published by {version.published_by_name} · {new Date(version.published_at!).toLocaleString("en-US",{timeZone:"UTC",timeZoneName:"short"})}</p>
-    <p className="notice">{version.publication_mode === "oci" ? "Structural validation only. OCI policy grammar, billing currency and live application must still be verified during onboarding." : "Simulated validation. This immutable version has not been validated or applied in OCI."}</p>
+    {version.publication_mode !== "oci" && <p className="notice">Simulated validation. This immutable version has not been validated or applied in OCI.</p>}
     {(["policy_statements","quota_statements"] as const).map((field,index)=><section className="baseline-block" key={field}>
       <label><span id={`published-${field}`}>{index===0?"Policy statements":"Quota statements"}</span><textarea aria-labelledby={`published-${field}`} readOnly rows={8} value={version.content[field].join("\n")}/></label>
     </section>)}
@@ -68,7 +68,7 @@ export function BaselineHistory({ data, openDraft, navigate, expired, published,
   const versions=[...(data.draft?[data.draft]:[]),...(data.items??[])];
   return <>
     <p className="notice">Latest published baseline (default for new tenancies): {data.latest ? <a href={`/configuration?baseline=${data.latest.id}`} onClick={event=>followLink(event,`/configuration?baseline=${data.latest!.id}`,navigate)}>Version {data.latest.version_number}</a> : "None published"}. Publication alone leaves existing tenancies and already-started operations unchanged.</p>
-    <p className="notice">{data.publication_mode === "oci" ? "Published versions are immutable recipes. Publication checks structure only; it does not apply resources or prove OCI grammar, billing currency or access." : "Published versions are immutable snapshots. Local validation checks structure and the simulated USD profile; Updates here use local simulation; live OCI validation and application are not enabled."}</p>
+    {data.publication_mode !== "oci" && <p className="notice">Published versions are immutable snapshots. Local validation checks structure and the simulated USD profile; Updates here use local simulation; live OCI validation and application are not enabled.</p>}
     <section className="table-panel"><div className="table-scroll" role="region" aria-label="Baseline versions" tabIndex={0}><table><caption className="sr-only">Baseline versions, newest publications first</caption>
       <thead><tr><th>Version</th><th>Status</th><th>Created / published (UTC)</th><th>Published by</th><th>Action</th></tr></thead>
       <tbody>{versions.map(version=><tr key={version.id}>

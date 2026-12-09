@@ -95,6 +95,15 @@
           ],
           "title": "Pending Operation Id"
         },
+        "provider_mode": {
+          "default": "simulated",
+          "enum": [
+            "simulated",
+            "oci"
+          ],
+          "title": "Provider Mode",
+          "type": "string"
+        },
         "stale": {
           "default": false,
           "title": "Stale",
@@ -210,6 +219,11 @@
           ],
           "title": "Observed"
         },
+        "repairable": {
+          "default": false,
+          "title": "Repairable",
+          "type": "boolean"
+        },
         "retained": {
           "default": false,
           "title": "Retained",
@@ -302,8 +316,11 @@
       "type": "integer"
     },
     "provider_mode": {
-      "const": "simulated",
       "default": "simulated",
+      "enum": [
+        "simulated",
+        "oci"
+      ],
       "title": "Provider Mode",
       "type": "string"
     },

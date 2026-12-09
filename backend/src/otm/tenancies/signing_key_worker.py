@@ -7,6 +7,7 @@ from uuid import uuid4
 from sqlalchemy import select, update
 
 from otm.operations.contracts import IntentEventData, canonical_hash
+from otm.providers.read_backoff_oci import SigningPropagationPending, uniform
 from otm.providers.required_user_contracts import RequiredUserReadContext
 from otm.providers.signing_key_rotation import ManagedSigningKey
 from otm.storage.tables import (
@@ -46,6 +47,11 @@ class SigningKeyWorker:
         organization_enqueuer,
         *,
         notifier=None,
+        load_rotation_material=None,
+        settle_rotation_inventory=None,
+        promote_rotation=None,
+        cleanup_rotation=None,
+        pause_candidate_auth=False,
     ):
         self.engine, self.workspace, self.clock, self.policy_loader = (
             engine,
@@ -54,12 +60,22 @@ class SigningKeyWorker:
             policy_loader,
         )
         self.notifier = notifier
+        self.automation_replacement = None
+        self.cleanup_rotation = cleanup_rotation
         self.provider, self.enqueuer, self.organization_enqueuer = (
             provider,
             enqueuer,
             organization_enqueuer,
         )
-        self.machine = SigningKeyRotationEngine(provider, provider, clock)
+        self.machine = SigningKeyRotationEngine(
+            provider,
+            provider,
+            clock,
+            load_rotation_material=load_rotation_material,
+            settle_rotation_inventory=settle_rotation_inventory,
+            promote_rotation=promote_rotation,
+            pause_candidate_auth=pause_candidate_auth,
+        )
 
     # Use the existing administrator/workspace/operation/child lock order.
     def locked(self, connection, identifier):
@@ -187,7 +203,11 @@ class SigningKeyWorker:
             )
             if genesis.tenancy_id != child["id"] or genesis.connection_id != intent.connection_id:
                 return False
-            capture = genesis.required_users
+            from otm.tenancies.automation_replacement_records import effective_management
+
+            capture = effective_management(
+                connection, genesis, head["principal_binding_id"]
+            ).required_users
         else:
             capture = OnboardingEvidence.model_validate_json(
                 json.dumps(source["data"])
@@ -424,6 +444,43 @@ class SigningKeyWorker:
         )
         return proof
 
+    # Reuse original worker evidence before either resumption or resealing a delayed checkpoint.
+    def sealed_checkpoint(self, connection, values, step, identifier):
+        row, frozen, child, head = values
+        intent = frozen.intent
+        checkpoint = None
+        if step is not None and step["last_outcome"] is not None:
+            evidence = (
+                connection.execute(
+                    select(audit_event).where(
+                        audit_event.c.workspace_id == self.workspace,
+                        audit_event.c.operation_id == identifier,
+                        audit_event.c.id == step["evidence_event_id"],
+                    )
+                )
+                .mappings()
+                .one()
+            )
+            if (
+                canonical_hash(evidence["data"]) != evidence["data_hash"]
+                or evidence["data"] != step["last_outcome"]
+                or evidence["actor_subject"] != "otm-worker:signing-key"
+                or evidence["actor_snapshot"] != {"kind": "worker", "subject": "signing-key"}
+            ):
+                raise ValueError("SIGNING_KEY_CONTEXT_CHANGED")
+            proof = SigningKeyEvidence.model_validate_json(json.dumps(evidence["data"]))
+            if (
+                proof.operation_id != identifier
+                or proof.credential_id != head["id"]
+                or proof.tenancy_id != child["id"]
+                or proof.phase != intent.phase
+                or proof.checkpoint is not None
+                and proof.checkpoint.old != intent.old
+            ):
+                raise ValueError("SIGNING_KEY_CONTEXT_CHANGED")
+            checkpoint = proof.checkpoint
+        return checkpoint
+
     # Persist a new attempt before external calls; the child pause is acquired only after draining.
     def begin(self, identifier):
         with self.engine.begin() as connection:
@@ -438,7 +495,12 @@ class SigningKeyWorker:
             if row["state"] not in {"queued", "waiting"} or (
                 row["state"] == "waiting"
                 and row["wait_reason"]
-                not in {"signing_rotation_due", "signing_drain", "signing_recovery"}
+                not in {
+                    "signing_rotation_due",
+                    "signing_drain",
+                    "signing_recovery",
+                    "signing_propagation",
+                }
             ):
                 return None
             if (
@@ -615,37 +677,26 @@ class SigningKeyWorker:
                 .mappings()
                 .one_or_none()
             )
-            checkpoint = None
-            if step is not None and step["last_outcome"] is not None:
-                evidence = (
-                    connection.execute(
-                        select(audit_event).where(
-                            audit_event.c.workspace_id == self.workspace,
-                            audit_event.c.operation_id == identifier,
-                            audit_event.c.id == step["evidence_event_id"],
-                        )
+            checkpoint = self.sealed_checkpoint(connection, values, step, identifier)
+            # An older native delivery cannot consume the budget or contact OCI ahead of its ETA.
+            if checkpoint is not None and checkpoint.propagation_not_before is not None:
+                if at < checkpoint.propagation_not_before:
+                    return None
+            if intent.phase == "rotation" and head["state"] == "attention":
+                # An admitted resume retains its original pause; restore read eligibility only
+                # after exact source/attempt evidence and queue eligibility have been validated.
+                if child["operation_id"] != identifier:
+                    raise SigningRotationBlocked("SIGNING_KEY_CONTEXT_CHANGED")
+                connection.execute(
+                    update(signing_credential)
+                    .where(
+                        signing_credential.c.workspace_id == self.workspace,
+                        signing_credential.c.id == head["id"],
                     )
-                    .mappings()
-                    .one()
+                    .values(state="rotating", updated_at=at)
                 )
-                if (
-                    canonical_hash(evidence["data"]) != evidence["data_hash"]
-                    or evidence["data"] != step["last_outcome"]
-                    or evidence["actor_subject"] != "otm-worker:signing-key"
-                    or evidence["actor_snapshot"] != {"kind": "worker", "subject": "signing-key"}
-                ):
-                    raise ValueError("SIGNING_KEY_CONTEXT_CHANGED")
-                proof = SigningKeyEvidence.model_validate_json(json.dumps(evidence["data"]))
-                if (
-                    proof.operation_id != identifier
-                    or proof.credential_id != head["id"]
-                    or proof.tenancy_id != child["id"]
-                    or proof.phase != intent.phase
-                    or proof.checkpoint is not None
-                    and proof.checkpoint.old != intent.old
-                ):
-                    raise ValueError("SIGNING_KEY_CONTEXT_CHANGED")
-                checkpoint = proof.checkpoint
+                head = dict(head) | {"state": "rotating"}
+                values = (row, frozen, child, head)
             attempt = uuid4()
             number = step["attempt_number"] + 1 if step else 1
             if step is None:
@@ -653,7 +704,7 @@ class SigningKeyWorker:
                     operation_step.insert().values(
                         workspace_id=self.workspace,
                         operation_id=identifier,
-                        intent_revision=1,
+                        intent_revision=row["current_intent_revision"],
                         step_key="signing_key:" + str(head["id"]),
                         intent_event_id=row["current_intent_event_id"],
                         command_kind="signing_key",
@@ -698,7 +749,7 @@ class SigningKeyWorker:
                 operation_id=identifier,
                 step_key="signing_key:" + str(head["id"]),
                 attempt_id=attempt,
-                intent_revision=1,
+                intent_revision=row["current_intent_revision"],
                 execution_generation=number,
                 connection_id=intent.connection_id,
                 connection_revision=intent.connection_revision,
@@ -755,6 +806,8 @@ class SigningKeyWorker:
 
     # Native duplicate deliveries reuse persisted state and exact material; no in-memory scheduler.
     def run(self, identifier):
+        if self.automation_replacement is not None and self.automation_replacement.run(identifier):
+            return
         context = None
         try:
             ticket = self.begin(identifier)
@@ -798,6 +851,10 @@ class SigningKeyWorker:
                 lambda state: self.callback(identifier, context, state, activate=True),
             )
             if checkpoint.phase == "complete":
+                if self.cleanup_rotation is not None:
+                    checkpoint = self.cleanup_rotation(
+                        checkpoint, context, lambda state: self.callback(identifier, context, state)
+                    )
                 self.finish(identifier, context, checkpoint.uploaded, checkpoint)
             else:
                 with self.engine.begin() as connection:
@@ -818,7 +875,20 @@ class SigningKeyWorker:
                             .where(operation.c.id == identifier)
                             .values(state="queued", updated_at=self.clock())
                         )
-                        self.enqueuer.enqueue(connection, identifier)
+                        due = checkpoint.propagation_not_before
+                        delay = max(0, (due - self.clock()).total_seconds()) if due else 0
+                        if delay:
+                            self.enqueuer.enqueue(connection, identifier, delay_seconds=delay)
+                        else:
+                            self.enqueuer.enqueue(connection, identifier)
+        except SigningPropagationPending:
+            try:
+                self.defer_propagation(identifier, context)
+            except Exception:
+                try:
+                    self.fail(identifier, context, "SIGNING_KEY_UNAVAILABLE")
+                except Exception:
+                    raise RuntimeError("SIGNING_KEY_OUTCOME_UNAVAILABLE") from None
         except Exception as error:
             code = (
                 error.code
@@ -829,6 +899,60 @@ class SigningKeyWorker:
                 self.fail(identifier, context, code)
             except Exception:
                 raise RuntimeError("SIGNING_KEY_OUTCOME_UNAVAILABLE") from None
+
+    # Persist bounded read-only propagation waits and native delivery atomically, retaining pause.
+    def defer_propagation(self, identifier, context):
+        with self.engine.begin() as connection:
+            values = self.locked(connection, identifier)
+            if values is None:
+                return
+            if not self.current(connection, values):
+                raise SigningRotationBlocked("SIGNING_KEY_CONTEXT_CHANGED")
+            row, frozen, _, _ = values
+            step = (
+                connection.execute(
+                    select(operation_step)
+                    .where(
+                        operation_step.c.workspace_id == self.workspace,
+                        operation_step.c.operation_id == identifier,
+                    )
+                    .with_for_update()
+                )
+                .mappings()
+                .one()
+            )
+            if row["state"] != "running" or step["current_attempt_id"] != context.attempt_id:
+                return
+            checkpoint = self.sealed_checkpoint(connection, values, step, identifier)
+            if checkpoint is None or frozen.intent.phase != "rotation":
+                raise SigningRotationBlocked("SIGNING_KEY_CONTEXT_CHANGED")
+            at = self.clock()
+            count = checkpoint.propagation_attempts
+            if count >= 6 or at >= checkpoint.old.retire_at:
+                raise SigningRotationBlocked("SIGNING_KEY_UNAVAILABLE")
+            # Equal jitter spreads concurrent children; no successful read pays a fixed pause.
+            cap = min(15 * 2**count, 120)
+            delay = uniform(cap / 2, cap)
+            due = at + timedelta(seconds=delay)
+            if due >= checkpoint.old.retire_at:
+                raise SigningRotationBlocked("SIGNING_KEY_UNAVAILABLE")
+            checkpoint = checkpoint.model_copy(
+                update={
+                    "propagation_attempts": count + 1,
+                    "propagation_not_before": due,
+                }
+            )
+            self.record(connection, values, "progress", "SIGNING_KEY_PROGRESS", checkpoint)
+            connection.execute(
+                update(operation)
+                .where(operation.c.id == identifier)
+                .values(
+                    state="waiting",
+                    wait_reason="signing_propagation",
+                    updated_at=at,
+                )
+            )
+            self.enqueuer.enqueue(connection, identifier, delay_seconds=delay)
 
     # A verified successor gets its own original day29 ETA; old cleanup must already be complete.
     def finish(self, identifier, context, key, checkpoint):
@@ -970,11 +1094,7 @@ class SigningKeyWorker:
                     return
             elif step is None or step["current_attempt_id"] != context.attempt_id:
                 return
-            previous = (
-                SigningKeyEvidence.model_validate_json(json.dumps(step["last_outcome"])).checkpoint
-                if step is not None and step["last_outcome"]
-                else None
-            )
+            previous = self.sealed_checkpoint(connection, values, step, identifier)
             self.record(connection, values, "attention", code, previous)
             if frozen.intent.phase == "setup":
                 from otm.tenancies.onboarding import save_step, transition

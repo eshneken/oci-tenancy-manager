@@ -38,6 +38,16 @@ from otm.storage.tables import (
     tenancy,
 )
 from otm.tenancies.automation_keys import inventory_view
+from otm.tenancies.automation_replacement_records import (
+    ACTOR as AUTOMATION_REPLACEMENT_ACTOR,
+)
+from otm.tenancies.automation_replacement_records import (
+    ACTOR_SNAPSHOT as AUTOMATION_REPLACEMENT_ACTOR_SNAPSHOT,
+)
+from otm.tenancies.automation_replacement_records import (
+    VERSION as AUTOMATION_REPLACEMENT_VERSION,
+)
+from otm.tenancies.automation_replacement_records import AutomationReplacement
 from otm.tenancies.bootstrap_oci_contracts import BootstrapPreparationEvidence
 from otm.tenancies.contracts import OrganizationActionOutcome, OrganizationIntent
 from otm.tenancies.creation_contracts import OciCreationEvidence
@@ -62,6 +72,16 @@ from otm.tenancies.signing_key_contracts import (
     SigningKeyRequestEvidence,
     signing_event_summary,
 )
+from otm.tenancies.termination_oci import (
+    OciTerminationEvidence,
+    OciTerminationRefusal,
+    OciTerminationUnverified,
+)
+
+OCI_TERMINATION_STEP_OUTCOMES = {
+    "OCI_TERMINATION_REJECTED": OciTerminationRefusal,
+    "OCI_TERMINATION_OUTCOME_UNVERIFIED": OciTerminationUnverified,
+}
 
 
 # Reconstruct only the five historical check summaries from validated immutable event evidence.
@@ -261,6 +281,8 @@ class SqlOperationDirectory:
             audit_event.c.data.label("intent_data"),
             audit_event.c.data_hash.label("intent_hash"),
             tenancy.c.id.label("registered_tenancy_id"),
+            tenancy.c.provider_mode.label("registered_provider_mode"),
+            tenancy.c.name.label("registered_tenancy_name"),
         ).select_from(
             self.joined().outerjoin(
                 tenancy,
@@ -323,7 +345,29 @@ class SqlOperationDirectory:
             }
             else None,
             provider_mode="oci"
-            if frozen.intent.kind == "organization_action" and frozen.intent.onboarding_version == 5
+            if (
+                frozen.intent.kind == "organization_action"
+                and (
+                    frozen.intent.onboarding_version == 5
+                    or frozen.intent.oci_termination_source is not None
+                    or frozen.intent.oci_owner_transfer == "owner-transfer-1"
+                    or frozen.intent.oci_shared_member
+                    in {
+                        "workload-1",
+                        "compartment-admin-2",
+                        "consolidated-admin-3",
+                        "consolidated-remove-1",
+                    }
+                )
+                or frozen.intent.kind in {"required_user_check", "recovery_network_repair"}
+                and frozen.intent.snapshot.provider_mode == "oci"
+                or frozen.intent.kind == "configuration_update"
+                and frozen.intent.baseline.publication_mode == "oci"
+                or frozen.intent.kind == "cost_collection"
+                and frozen.intent.targets[0].profile.provider_mode == "oci"
+                or frozen.intent.kind in {"signing_key", "recovery_password", "configuration_check"}
+                and row.get("registered_provider_mode") == "oci"
+            )
             else "simulated",
             guided_onboarding=frozen.intent.kind == "organization_action"
             and frozen.intent.onboarding_version in {1, 2, 3, 4, 5},
@@ -338,9 +382,15 @@ class SqlOperationDirectory:
             if frozen.intent.kind == "recovery_password"
             else "Rotate automation signing key"
             if frozen.intent.kind == "signing_key" and frozen.intent.phase == "rotation"
+            else "Replace automation account"
+            if frozen.intent.kind == "signing_key" and frozen.intent.phase == "replacement"
             else "Prepare automation signing credential"
             if frozen.intent.kind == "signing_key"
-            else "Repair approved recovery networks"
+            else (
+                "Repair recovery access"
+                if frozen.intent.full_replacement
+                else "Repair approved recovery networks"
+            )
             if frozen.intent.kind == "recovery_network_repair"
             else "Check required users"
             if frozen.intent.kind == "required_user_check"
@@ -357,7 +407,10 @@ class SqlOperationDirectory:
             else f"Update baseline v{frozen.intent.baseline.version_number}"
             if frozen.intent.kind == "configuration_update"
             else None,
-            target_label=frozen.intent.target.display_name
+            target_label=row.get("registered_tenancy_name")
+            if frozen.intent.kind == "organization_action"
+            and frozen.intent.oci_owner_transfer == "owner-transfer-1"
+            else frozen.intent.target.display_name
             if frozen.intent.kind
             in {
                 "organization_action",
@@ -543,6 +596,39 @@ class SqlOperationDirectory:
                 .mappings()
                 .all()
             )
+            step_views = [self.step(step) for step in steps]
+            if (
+                step_views
+                and summary.provider_mode == "oci"
+                and frozen.intent.kind == "configuration_update"
+                and frozen.intent.change_kind in {"override_change", "repair"}
+            ):
+                # One initial attempt plus explicit resumes. Dispatch and outcome persistence
+                # both touch the same step and must not be counted as separate attempts.
+                resumes = connection.scalar(
+                    select(func.count())
+                    .select_from(audit_event)
+                    .where(
+                        audit_event.c.workspace_id == workspace,
+                        audit_event.c.operation_id == identifier,
+                        audit_event.c.kind == "configuration_retry",
+                    )
+                )
+                step_views = [
+                    step.model_copy(
+                        update={
+                            "attempt_number": 1 + resumes,
+                            "state": "failed"
+                            if summary.state == "failed"
+                            and step.safe_code
+                            in {"CONFIGURATION_REJECTED", "CONFIGURATION_REPAIR_STALE"}
+                            else step.state,
+                        }
+                    )
+                    if step.step_key.startswith("configuration:")
+                    else step
+                    for step in step_views
+                ]
             return OperationDetail(
                 creation_correction=creation_correction(connection, row, frozen.intent, steps),
                 recovery_password=password_progress(connection, row, frozen.intent)
@@ -550,13 +636,23 @@ class SqlOperationDirectory:
                 else None,
                 notifications=list_for_operation(connection, workspace, identifier),
                 operation=summary,
-                steps=[self.step(step) for step in steps],
+                steps=step_views,
                 events=[self.event(event) for event in events[:50]],
                 events_limited=len(events) > 50,
             )
 
     # Validate versioned outcomes before choosing a safe code; unknown results remain unknown.
     def step(self, row):
+        if row.get("contract_version") == "oci-recovery-replacement-step-1":
+            return OperationStepView(
+                step_key=row["step_key"],
+                state=row["state"],
+                attempt_number=row["attempt_number"],
+                verified_at=utc(row["verified_at"]),
+                safe_code="OCI_RECOVERY_REPLACEMENT_STEP_VERIFIED"
+                if row["state"] == "verified"
+                else None,
+            )
         outcome = (
             (
                 SigningKeyEvidence
@@ -573,6 +669,11 @@ class SqlOperationDirectory:
                 if row["command_kind"] == "configuration_check"
                 else ConfigurationOutcome
                 if row["command_kind"] == "configuration_update"
+                else OCI_TERMINATION_STEP_OUTCOMES.get(
+                    row["last_outcome"].get("safe_code"), OciTerminationEvidence
+                )
+                if row["command_kind"] == "oci_onboarding"
+                and row["contract_version"] == "oci-termination-1"
                 else OciReadEvidence
                 if row["command_kind"] == "oci_onboarding"
                 and row["contract_version"] == "oci-read-1"
@@ -602,7 +703,7 @@ class SqlOperationDirectory:
         )
         return OperationStepView(
             step_key=row["step_key"],
-            state=row["state"],
+            state="failed" if isinstance(outcome, OciTerminationRefusal) else row["state"],
             attempt_number=row["attempt_number"],
             verified_at=utc(row["verified_at"]),
             safe_code=outcome.safe_code if outcome else None,
@@ -612,6 +713,40 @@ class SqlOperationDirectory:
     def event(self, row):
         if canonical_hash(row["data"]) != row["data_hash"]:
             raise ValueError("INVALID_OPERATION_EVIDENCE")
+        if (
+            row["kind"] == "onboarding_outcome"
+            and row.get("contract_version") == AUTOMATION_REPLACEMENT_VERSION
+        ):
+            if (
+                row["actor_subject"] != AUTOMATION_REPLACEMENT_ACTOR
+                or row["actor_snapshot"] != AUTOMATION_REPLACEMENT_ACTOR_SNAPSHOT
+            ):
+                raise ValueError("INVALID_OPERATION_EVIDENCE")
+            AutomationReplacement.model_validate_json(json.dumps(row["data"]))
+            return OperationEventView(
+                kind=row["kind"],
+                at=utc(row["at"]),
+                safe_code=None,
+                summary="Automation account replaced",
+            )
+        if row["kind"] == "onboarding_outcome" and row.get("contract_version") in {
+            "oci-recovery-replacement-plan-1",
+            "oci-recovery-replacement-step-1",
+            "oci-recovery-replacement-1",
+        }:
+            if row["actor_subject"] != "otm-worker:recovery-replacement" or row[
+                "actor_snapshot"
+            ] != {
+                "kind": "worker",
+                "subject": "recovery-replacement",
+            }:
+                raise ValueError("INVALID_OPERATION_EVIDENCE")
+            return OperationEventView(
+                kind=row["kind"],
+                at=utc(row["at"]),
+                safe_code=None,
+                summary="Recovery replacement checkpoint",
+            )
         if (
             row["kind"] == "onboarding_outcome"
             and row.get("contract_version", "onboarding-1") not in ONBOARDING_OUTCOME_VERSIONS
@@ -676,6 +811,9 @@ class SqlOperationDirectory:
                 else OciSignerEvidence
                 if row["kind"] == "onboarding_outcome"
                 and row.get("contract_version") == "oci-signer-1"
+                else OciTerminationEvidence
+                if row["kind"] == "onboarding_outcome"
+                and row.get("contract_version") == "oci-termination-1"
                 else OciReadEvidence
                 if row["kind"] == "onboarding_outcome"
                 and row.get("contract_version") == "oci-read-1"

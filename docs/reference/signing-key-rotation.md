@@ -18,6 +18,10 @@ complete-integration/PR/live qualification remains Pending. No live
 OCI, RSA/PEM signing or Vault SDK capability is claimed. The selected simulator stores deliberately
 nonusable material markers privately; exact metadata references never contain private material.
 
+Current OCI source is described in [simplified signing rotation](#simplified-oci-proof-promotion-and-retirement).
+The November simulator qualification and earlier full-proof descriptions below retain their
+historical scope; they do not describe the current OCI request model or qualify its live behavior.
+
 ## Enrollment, schedule and execution
 
 Fresh opted-in create/import intent adds `prepare_automation_signer` after canonical identity capture
@@ -95,7 +99,7 @@ These are typed existing-column payloads or transient projections, **not new SQL
 | `SigningKeyVersion` | `credential_id`, `created_operation_id`, `generation`, `target`, `secret_reference`, `secret_version`, `fingerprint`, `material_created_at`; nonsecret exact-version metadata in head/step/audit, not normal public API |
 | `ManagedSigningKey` | `version`, `provider_key_id`, `uploaded_at`; retirement derives from the earlier material/upload timestamp +30 days, never a refreshed read/activation clock |
 | `SigningKeyIntent` | `contract_version`, `kind`, `phase`, `workspace_id`, `credential_id`, `subject`, `connection_id`, `connection_revision`, `policy_hash`, `expected_generation`, `source_operation_id`, `source_evidence_event_id`, `target`, optional `old`/`due_at`; existing immutable `operation_intent` audit JSON |
-| `SigningRotationState` | `old`, `phase`, `candidate`, `uploaded`, `upload_dispatched`, `retire_dispatched`; existing sealed step outcome/audit preserves candidate and old history through pointer changes |
+| `SigningRotationState` | `old`, `phase`, `candidate`, `uploaded`, `stage_dispatched`, `upload_dispatched`, `promote_dispatched`, `retire_dispatched`, `vault_cleanup_dispatched`, `vault_cleanup_result`, `propagation_attempts`, `propagation_not_before`; existing sealed step outcome/audit preserves candidate and old history through pointer changes |
 | `SigningKeyEvidence` | `contract_version`, `operation_id`, `credential_id`, `tenancy_id`, `phase`, `state`, `safe_code`, optional `checkpoint`/`current`, `checked_at`; `signing_key_outcome` audit and authenticated step outcome |
 | `SigningKeyRequest` | `client_request_key`, `preview_hash`, `acknowledged`, `action=rotate/resume`; transient command, with actor-derived authorization |
 | `SigningKeyRequestEvidence` | `contract_version`, `operation_id`, `tenancy_id`, `client_request_key`, `request_digest`, `action`, `acknowledged`, `safe_code`; `signing_key_requested` audit, unique workspace/actor/request key |
@@ -237,3 +241,115 @@ its original operation waiting in `signing_recovery`, and both original hard ret
 and existing four-hour recovery window unchanged. Ordinary admission passes. The normal worker
 performed the guarded untouched-wait normalization; no SQL repair, replay or saved-data reset.
 These local results do not qualify OCI/OKE or the complete integration suite.
+
+
+## Confirmed CURRENT follow-up — 3 December 2026
+
+The [OCI retry audit](oci-read-retry-audit.md#confirmed-signing-key-current-publication--3-december-2026)
+describes the current ordering: fresh candidate proof, fenced Vault CURRENT promotion/readback,
+database activation and exact old-key retirement. Promotion replay is read-only and uses the
+existing bounded native continuation. The local simulator mirrors pointer publication; real
+signer selection remains the exact database-bound numeric Vault version. A legacy generation-2
+rotation may still have its original genesis CURRENT label; that one predecessor is accepted
+when the next confirmed replacement is promoted. An unrelated pointer holds for review.
+
+
+## Accepted OCI resume status
+
+An accepted OCI resume queues the original operation while retaining its attention credential head
+until the worker validates and claims it. During that queued interval, the metadata projection
+reports `rotating`, with `available=false`. This preserves the existing in-progress presentation and
+metadata polling without changing the head, allowing another command or granting provider reads.
+A genuine `needs_attention` operation still projects attention and its guarded Resume action.
+The deadline may independently project overdue. No provider calls occur in this status read.
+
+## Simplified OCI proof, promotion and retirement
+
+The [current request inventory](oci-read-retry-audit.md#simplified-signing-rotation--3-december-2026)
+replaces historical repeated full administrator/root audits with one exact-candidate native/domain
+access proof. Two Vault GETs plus `get_domain` and exact `get_user` form that four-read proof.
+`SigningKeyProbe` carries `context`, `version`, `checked_at`, `complete`, `oci_identity` and
+`identity_domain_access`; it does not claim newly observed administrator grants or root-policy access.
+
+The successful proof immediately precedes promotion in the same attempt. Its original start plus
+30 seconds bounds the final authority callback. Two promotion preflight GETs validate exact version
+operation/stage and owned CURRENT/ETag before one CAS update. A dispatched promotion reconciles only
+CURRENT, without another child proof or update. Retirement uses two exact-version Vault reads,
+a positive complete native `ListApiKeys` preflight, one frozen old-key DELETE, and positive complete
+native key readback: four normal one-page reads. Before dispatch, inventory must prove exactly the
+active old/candidate pair, or independently prove retirement already complete. Previously
+authenticated subject provenance is retained; no fresh SCIM identity assertion is made.
+
+A guarded 401 on the exact pre/post retirement list uses the existing bounded native continuation;
+DELETE and unrelated reads do not gain this permission. A proven adapter no-send clears the fence
+and records `SIGNING_KEY_RETIREMENT_UNVERIFIED`; an unknown egress outcome retains it for readback only.
+Unexpected keys are untouched and block preflight. A new extra slot introduced after preflight may
+be detected after the old key was removed, at which point completion still holds. Dispatch fences
+survive restarts and uncertain outcomes. The initial pause (now 300 seconds), original deadlines, six-wait
+budget and exact target checks remain unchanged. The normal one-page source model is 41 GETs and
+four writes; prior 40/123-read accounting is historical.
+
+The first simplified live run reached CURRENT 11 but held with both keys active; child-home
+OCI Audit recorded a native key-list 401. Audit evidence did not establish a DELETE request,
+and the delete fence alone cannot prove one was sent or not sent. The corrected retirement path is installed on 8445 after targeted checks. Live recovery
+qualification remains Pending. At the held checkpoint, Vault version
+10 was PREVIOUS and versions 1–9 were DEPRECATED. Only DEPRECATED versions may be considered for a
+separate cleanup review; PREVIOUS/current/pending/pinned versions stay protected. No version cleanup
+or extra IAM grant is included here; that would require separate narrowly scoped authorization.
+
+
+Targeted validation for this slice passed 5,607 backend unit tests with 95.0246% complete-source
+unit coverage, 62 disposable PostgreSQL worker/guard tests, and 40 focused minimal-call OCI
+regressions. Inline documentation, Ruff, exported-contract consistency and documentation-link
+checks passed. Independent security, documentation and OCI call-efficiency reviews passed.
+This is targeted slice validation; it does not replace the full milestone/CI suite or the pending
+live qualification of the simplified flow. No UI assets changed.
+
+### Retired Vault version cleanup
+
+The worker source now follows only the exact earlier successful rotation receipt after current
+public-key retirement has been independently verified. It authenticates the predecessor outcome,
+its immutable audit hash, the same credential/subject/secret, contiguous generation, and agreement
+between that receipt's uploaded key and the current operation's old key. The cleanup target is that
+predecessor's retired old version, not a name search, arbitrary historical version or whole secret.
+Generation-one predecessors have no earlier owned rotation target and skip cleanup.
+
+Two preflight GETs require the owned secret ACTIVE with the exact current version, then the exact
+retired version with stage exactly DEPRECATED and its version ETag. CURRENT, PREVIOUS, PENDING,
+wrong bindings and unrelated versions are never scheduled. PREVIOUS visibility can defer under the
+existing bounded queue budget; no CURRENT promotion is performed to make a version eligible.
+An existing timezone-aware `time_of_deletion` is preserved. Otherwise the worker seals
+`vault_cleanup_dispatched` immediately before one ETag-conditional version-deletion scheduling
+request. Empty scheduling details select OCI's default retention; no custom date is supplied.
+
+An acknowledged or uncertain scheduling outcome yields before readback. A later native delivery
+rechecks owned CURRENT and the same exact version: two GETs, with a positive `time_of_deletion`
+required for `vault_cleanup_result=scheduled`. It reads no private bundle and never replays the
+schedule after its dispatch fence. Cleanup may use remaining bounded native continuations only
+while the original expiry permits. Exhaustion, unavailable permissions or invalid proof records
+`vault_cleanup_result=unverified` separately; it does not turn verified public-key retirement into
+failure or claim that a Vault deletion was scheduled. These optional checkpoint fields are omitted
+when unused, preserving historical outcome serialization. Physical deletion after OCI retention
+is not proven by a scheduled result.
+
+Development preserves its existing `manage secret-family` grant for the exact development
+application Vault. Hosted IAM source and mock checks scope `SECRET_UPDATE` and
+`SECRET_VERSION_DELETE` for `ScheduleSecretVersionDeletion` to the worker, exact application
+Vault, and automation and recovery credential names. No live IAM change was required on 8445.
+The worker is installed on 8445. See the test manifest for live schedule and readback evidence;
+source checks and any separately authorized operator backfill are distinct evidence. Bootstrap
+whole-secret deletion permission remains a separate action. No broad historical-version sweep
+or live cleanup is claimed by this source change.
+
+See [OCI secret-version deletion](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/vault/secret-version/schedule-deletion.html)
+and the [Vault IAM permission reference](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/keypolicyreference.htm).
+
+### Earlier sealed schedule
+
+An earlier due timestamp may be sealed in a new intent revision before first dispatch. The timestamp
+must be at or after original key material creation and no later than the default day-29 due time.
+Original material age and expiry still bound all reads and mutations. The native worker uses the
+current revision for its first step and OCI authority checks. The normal successor schedule still
+derives from the newly confirmed key's expiry. The local qualification advanced one untouched
+8445 operation and its existing native ETA in a single transaction, retaining the earlier immutable
+intent. The app exposes no rescheduling control through this change.

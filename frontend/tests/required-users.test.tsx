@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { RequiredUsers } from "../src/RequiredUsers";
 import { api, ApiError } from "../src/api";
-import type { RequiredUsersDirectory } from "../src/contracts";
+import type { OperationDetail, RequiredUsersDirectory } from "../src/contracts";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const directory: RequiredUsersDirectory = {
@@ -27,6 +27,41 @@ function mount(value: RequiredUsersDirectory | Promise<RequiredUsersDirectory> =
   const result = render(<QueryClientProvider client={client}><RequiredUsers tenancyId={id} expired={expired} navigate={navigate}/></QueryClientProvider>);
   return { ...result, client, read, expired, navigate };
 }
+
+// Confirm that only a verified replacement queues both live, tenancy-scoped checks.
+it("refreshes users and checks the assigned configuration once after replacement succeeds",async()=>{
+  const replacementId="22222222-2222-4222-8222-222222222222";
+  const configId="33333333-3333-4333-8333-333333333333";
+  const userId="44444444-4444-4444-8444-444444444444";
+  const replacementUser="ocid1.user.oc1..replacement";
+  const receipt={provider_mode:"oci" as const,state:"queued" as const,accepted_at:"2026-12-08T12:00:00Z"};
+  vi.spyOn(api,"automationRecoveryPreview").mockResolvedValue({
+    tenancy_id:id,tenancy_name:"Example tenancy",user_name:"otm-automation",
+    user_ocid:directory.users[0].identity!.user_ocid,public_key:"TEST PUBLIC KEY",
+    fingerprint:"test fingerprint",preview_hash:"a".repeat(64),
+  });
+  vi.spyOn(api,"verifyAutomationRecovery").mockResolvedValue({...receipt,operation_id:replacementId});
+  const users=vi.spyOn(api,"checkRequiredUsers").mockResolvedValue({...receipt,operation_id:userId});
+  const configuration=vi.spyOn(api,"startConfigurationCheck").mockResolvedValue({...receipt,operation_id:configId});
+  const operationRead=vi.spyOn(api,"operation").mockResolvedValue({operation:{state:"succeeded"}} as OperationDetail);
+  const original=directory.users[0];
+  const c=mount({...directory,provider_mode:"oci",check_available:true,
+    users:[{...original,presence:{state:"missing"}},directory.users[1]]});
+  const invalidate=vi.spyOn(c.client,"invalidateQueries");
+  await userEvent.click(await screen.findByRole("button",{name:"Replace automation account"}));
+  fireEvent.change(await screen.findByLabelText("New user OCID"),{target:{value:replacementUser}});
+  await userEvent.click(screen.getByRole("checkbox"));
+  expect(users).not.toHaveBeenCalled();
+  expect(configuration).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button",{name:"Verify replacement"}));
+  await waitFor(()=>expect(configuration).toHaveBeenCalledWith({tenancy_id:id,client_request_key:replacementId}));
+  expect(users).toHaveBeenCalledExactlyOnceWith(id,{client_request_key:expect.any(String)});
+  expect(configuration).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(()=>expect(operationRead).toHaveBeenCalledWith(configId,expect.any(AbortSignal)));
+  await waitFor(()=>expect(invalidate).toHaveBeenCalledWith({queryKey:["configuration-check",id]}));
+  c.client.clear();
+});
 
 // Identity details remain collapsed, neutral and useful without asserting live access health.
 it("shows both identities and contextual setup links", async () => {
@@ -128,6 +163,18 @@ it("does not retain visible records after a denied refresh", async () => {
 
 
 const configured:RequiredUsersDirectory = {...directory,check_available:true,check_unavailable_reason:null};
+
+// Each current live recovery finding can open the same replacement action.
+it.each(["account", "role", "mfa", "healthy", "stale"])("shows the live recovery repair for %s",async finding=>{
+ const observed={checked_at:"2026-11-06T12:00:00Z",operation_id:id};
+ mount({...configured,provider_mode:"oci",users:[configured.users[0],{
+   ...configured.users[1],presence:{...observed,state:finding==="account"||finding==="stale"?"missing":"present",stale:finding==="stale"},
+   administrator_access:{...observed,group:"verified",domain_role:finding==="role"?"missing":"verified",stale:false},
+ }],recovery_console:{...observed,state:finding==="mfa"?"drift":"verified",mfa_exemption:finding==="mfa"?"drift":"verified",network_boundary:"verified",desired_fingerprint:"a".repeat(64),observed_fingerprint:"b".repeat(64)}});
+ await screen.findByText("otm-recovery");
+ const action=screen.queryByRole("button",{name:"Repair recovery access"});
+ if(finding==="healthy"||finding==="stale")expect(action).not.toBeInTheDocument();else expect(action).toBeEnabled();
+});
 const checkId="33333333-3333-4333-8333-333333333333";
 const receipt={operation_id:checkId,state:"queued" as const,provider_mode:"simulated" as const,accepted_at:"2026-11-06T12:00:00Z"};
 
@@ -264,7 +311,7 @@ it("explains unavailable refresh and exposes no duplicate saved-record action",a
   const action=screen.getByRole("button",{name:"Refresh user data"});
   expect(action).toBeDisabled();
   expect(action).toHaveAccessibleDescription(/Existing tenancies are not enrolled automatically/);
-  expect(screen.getByText(/For local testing, complete setup/)).toBeVisible();
+  expect(screen.queryByText(/For local testing, complete setup/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button",{name:"Refresh required users"})).toBeNull();
   c.read.mockResolvedValue({...directory,check_available:true,check_unavailable_reason:null});
   await c.client.invalidateQueries({queryKey:["tenancies","required-users",id]});

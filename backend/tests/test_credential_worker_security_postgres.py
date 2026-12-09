@@ -93,37 +93,36 @@ def test_restricted_api_preserves_unexpected_current_hold(credential_api_role):
 )
 def test_api_cannot_forge_credential_worker_outcomes(credential_api_role, variant):
     x, c = credential_api_role, credential_api_role.c
+    if variant == "verified":
+        operation_id, expected_state = c.setup_id, "verified"
+    else:
+        (head,) = records(c, heads)
+        c.access.hold(c.policy.workspace_id, head["id"], head["generation"])
+        operation_id, expected_state = head["rotation_operation_id"], "unknown"
     with c.engine.connect() as connection:
         original = (
             connection.execute(
-                select(audit_event)
-                .where(
+                select(audit_event).where(
+                    audit_event.c.workspace_id == c.policy.workspace_id,
+                    audit_event.c.operation_id == operation_id,
                     audit_event.c.kind == "recovery_password_outcome",
+                    audit_event.c.data["state"].astext == expected_state,
                 )
-                .limit(1)
             )
             .mappings()
             .one()
         )
     forged = dict(original, id=uuid4())
     if variant != "verified":
-        head = records(c, heads)[0]
-        c.access.hold(c.policy.workspace_id, head["id"], head["generation"])
-        data = {
-            **forged["data"],
-            "state": "unknown",
-            "effect": "unknown",
-            "version": None,
-            "safe_code": "RECOVERY_PASSWORD_UNKNOWN",
-            "phase": "rotation",
-        }
+        # Start from a valid hold so each malformed variant tests only the intended guard.
+        data = dict(forged["data"])
+        assert data["origin"] == "api_safety_hold"
         if variant == "unknown_wrong_scope":
-            data.update(origin="api_safety_hold", credential_id=str(uuid4()))
+            data["credential_id"] = str(uuid4())
         elif variant == "unknown_wrong_actor":
-            data["origin"] = "api_safety_hold"
             forged["actor_subject"] = "actor:synthetic"
         else:
-            data.pop("origin", None)
+            del data["origin"]
         forged.update(data=data, data_hash=canonical_hash(data))
     with x.api.begin() as connection:
         with pytest.raises(DBAPIError, match="OCI_WORKER_REQUIRED"), connection.begin_nested():

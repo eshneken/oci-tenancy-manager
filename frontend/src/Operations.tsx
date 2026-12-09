@@ -489,6 +489,43 @@ function OperationList({
   );
 }
 
+// Use the accepted OCI change kind to deep-link only baseline jobs and resume eligible work.
+function ConfigurationOperationActions({operation,expired,navigate}:{operation:OperationSummary;expired:()=>void;navigate:(path:string)=>void}) {
+  const client=useQueryClient();
+  const identifier=operation.id;
+  const oci=operation.provider_mode==="oci";
+  const href="/configuration?update="+identifier;
+  const progress=useQuery({queryKey:["configuration-update",identifier],
+    queryFn:({signal})=>api.configurationProgress(identifier,signal),enabled:oci,retry:false});
+  useReadDenial(progress.error,expired);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState(false);
+
+  // Refresh operation and rollout progress after the original operation is queued again.
+  async function resume() {
+    setBusy(true);
+    setError(false);
+    try {
+      await api.retryConfigurationUpdate(identifier);
+      await Promise.all([client.invalidateQueries({queryKey:["operations"]}),
+        client.invalidateQueries({queryKey:["configuration-update",identifier]})]);
+    } catch (failure) {
+      if (failure instanceof ApiError && [401,403].includes(failure.status)) expired();
+      else setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    {(operation.provider_mode==="simulated"||oci&&progress.data?.change_kind==="baseline_update")&&
+      <p><a href={href} onClick={event=>followLink(event,href,navigate)}>Open baseline update</a></p>}
+    {oci&&operation.state==="needs_attention"&&progress.data?.can_retry && <p><button className="button secondary" disabled={busy}
+    onClick={()=>void resume()}>{busy?"Resuming…":progress.data.change_kind==="repair"?"Resume configuration repair":progress.data.change_kind==="baseline_update"?"Resume baseline update":"Resume override update"}</button></p>}
+    {error && <p role="alert">Resume could not be confirmed. Refresh operation status and try again.</p>}
+  </>;
+}
+
 // Administrator handoff changes who handles this workload, while preserving its original creator and activation mailbox.
 function Responsibility({operation,expired}:{operation:OperationSummary;expired:()=>void}) {
   const client=useQueryClient();
@@ -553,6 +590,7 @@ function OperationDetail({
   expired: () => void;
   navigate: (path: string) => void;
 }) {
+  const client = useQueryClient();
   const [correctingName,setCorrectingName] = useState<CreationCorrection|null>(null);
   const correctionTrigger = useRef<HTMLButtonElement>(null);
   const operationHeading = useRef<HTMLHeadingElement>(null);
@@ -571,6 +609,13 @@ function OperationDetail({
   useReadDenial(result.error, expired);
   const detail = result.data;
   const operation = detail?.operation;
+  // Refresh the exact configuration action read alongside operation status after a failed read.
+  function refresh() {
+    void result.refetch();
+    if(operation?.kind==="configuration_update"&&operation.provider_mode==="oci"){
+      void client.invalidateQueries({queryKey:["configuration-update",operationId],exact:true});
+    }
+  }
   const nameRejected = operation?.state === "failed" && detail?.steps.some(step=>step.step_key==="oci:create_child"&&step.safe_code==="OCI_CREATE_NAME_TAKEN");
   const userChecks=detail?.events.find(event=>event.user_checks?.length)?.user_checks??[];
   const keyInventory=detail?.events.find(event=>event.automation_keys)?.automation_keys;
@@ -634,7 +679,7 @@ function OperationDetail({
         <button
           className="button secondary"
           disabled={result.isFetching}
-          onClick={() => void result.refetch()}
+          onClick={refresh}
         >
           Refresh
         </button>
@@ -675,7 +720,7 @@ function OperationDetail({
             )}
             {operation.state === "succeeded" && (
               <p className="notice">
-                {operation.provider_mode === "oci" ? "OCI workflow completed. Verification results are recorded below." : operation.kind === "signing_key" ? "Signing credential operation verified in local simulation. Preparation establishes the managed signer; rotation completes only after replacement verification and old-key retirement. No OCI keys were changed." : operation.kind === "recovery_password" ? "Recovery password operation verified in local simulation. Review the recorded outcome above." : operation.kind === "recovery_network_repair" ? "Approved recovery networks verified in simulation. Review the separately dated user checks; no OCI resources or credentials were changed." : operation.kind === "required_user_check" ? "Simulated user check completed. Review the tenancy for presence, automation and recovery administrator assignments and recovery-policy results; completion does not establish recovery readiness. Password readiness and all effective permissions were not checked." : operation.kind === "cost_collection" ? "Cost collection completed in local simulation. Review each tenancy for partial or unqualified source data; no OCI resources were changed." : operation.kind === "configuration_check" ? "Read-only configuration check completed. Review its results for differences or categories that could not be verified; completion does not mean the configuration matches." : operation.kind === "configuration_update" ? "Baseline update verified in local simulation; no OCI resources were changed." : operation.kind === "organization_action"
+                {operation.provider_mode === "oci" ? "OCI workflow completed. Verification results are recorded below." : operation.kind === "signing_key" ? "Signing credential operation verified in local simulation. No OCI keys were changed." : operation.kind === "recovery_password" ? "Recovery password operation verified in local simulation. Review the recorded outcome above." : operation.kind === "recovery_network_repair" ? "Approved recovery networks verified in simulation. Review the separately dated user checks; no OCI resources or credentials were changed." : operation.kind === "required_user_check" ? "Simulated user check completed. Review the tenancy for presence, automation and recovery administrator assignments and recovery-policy results; completion does not establish recovery readiness. Password readiness and all effective permissions were not checked." : operation.kind === "cost_collection" ? "Cost collection completed in local simulation. Review each tenancy for partial or unqualified source data; no OCI resources were changed." : operation.kind === "configuration_check" ? "Read-only configuration check completed. Review its results for differences or categories that could not be verified; completion does not mean the configuration matches." : operation.kind === "configuration_update" ? "Baseline update verified in local simulation; no OCI resources were changed." : operation.kind === "organization_action"
                   ? "Local lifecycle simulation completed. Registry changes are verified; no OCI resources were changed."
                   : "Inspection completed successfully. This tenancy has not been adopted by this inspection."}
                 {!["configuration_check","recovery_password"].includes(operation.kind) && operation.result_tenancy_id && (
@@ -699,7 +744,8 @@ function OperationDetail({
             )}
             {operation.kind === "configuration_check" && <p><a href={"/configuration/drift"+(operation.result_tenancy_id?"/"+operation.result_tenancy_id+"?returnTo="+encodeURIComponent(operationHref(operationId)):"?tab=checks")} onClick={event=>followLink(event,"/configuration/drift"+(operation.result_tenancy_id?"/"+operation.result_tenancy_id+"?returnTo="+encodeURIComponent(operationHref(operationId)):"?tab=checks"),navigate)}>View configuration checks</a></p>}
             {operation.kind === "signing_key" && operation.result_tenancy_id && operation.state!=="succeeded" && <p><a href={"/tenancies/"+operation.result_tenancy_id} onClick={event=>followLink(event,"/tenancies/"+operation.result_tenancy_id,navigate)}>Review tenancy signing keys</a></p>}
-            {operation.kind === "configuration_update" && <p><a href={"/configuration?update="+operationId} onClick={event=>followLink(event,"/configuration?update="+operationId,navigate)}>Open baseline update</a></p>}
+            {operation.kind==="configuration_update" &&
+              <ConfigurationOperationActions operation={operation} expired={expired} navigate={navigate}/>}
             {detail.creation_correction && <p><button ref={correctionTrigger} type="button" className="button secondary" onClick={()=>setCorrectingName(detail.creation_correction!)}>Change tenancy name</button></p>}
             {correctingName && <PersonActions personId={correctingName.person_id} initialAction="create_tenancy" creationCorrection={correctingName} expired={expired} navigate={navigate} onClose={()=>{setCorrectingName(null);(correctionTrigger.current??operationHeading.current)?.focus();}}/>}
             {operation.guided_onboarding && !nameRejected && <Responsibility key={"responsibility-"+operationId} operation={operation} expired={expired}/>}
@@ -715,14 +761,14 @@ function OperationDetail({
             {(operation.guided_onboarding||Boolean(detail.notifications?.length))&&<EmailNotifications notifications={detail.notifications??[]}/>}
             {userChecks.length>0&&<section className="operation-panel" aria-label="Recorded user check results">
               <h2>Recorded user check results</h2>
-              <p className="muted">Historical observations from this operation in local simulation. These results do not establish current access or password readiness.</p>
+              <p className="muted">Historical observations from this operation{operation.provider_mode === "oci" ? " in OCI" : " in local simulation"}. These results do not establish current access or password readiness.</p>
               <div className="required-users-grid">{userChecks.map(check=><section key={check.anchor} id={check.anchor} tabIndex={-1} className="required-user-card">
                 <h3>{{"automation-presence":"Automation user · Presence","automation-assignment":"Automation user · Assignments","recovery-presence":"Recovery user · Presence","recovery-assignment":"Recovery user · Assignments","recovery-policy":"Recovery user · Console policy"}[check.anchor]}</h3>
-                <dl className="required-user-facts">{check.facts.map(fact=><div key={fact.label}><dt>{fact.label}</dt><dd><span className={"badge "+(["present","verified"].includes(fact.state)?"active":["missing","drift"].includes(fact.state)?"presence-missing":"required-user-state")}>{{not_checked:"Not checked",present:"Present",missing:"Missing",unknown:"Unable to verify",verified:"Verified in simulation",drift:"Drift detected"}[fact.state]}</span></dd></div>)}</dl>
+                <dl className="required-user-facts">{check.facts.map(fact=><div key={fact.label}><dt>{fact.label}</dt><dd><span className={"badge "+(["present","verified"].includes(fact.state)?"active":["missing","drift"].includes(fact.state)?"presence-missing":"required-user-state")}>{{not_checked:"Not checked",present:"Present",missing:"Missing",unknown:"Unable to verify",verified:operation.provider_mode === "oci" ? "Verified in OCI" : "Verified in simulation",drift:"Drift detected"}[fact.state]}</span></dd></div>)}</dl>
                 <p className="muted">Checked: {stamp(check.checked_at??null)}</p>
               </section>)}</div>
             </section>}
-            {keyInventory && <AutomationKeys inventory={keyInventory} historical navigate={navigate}/>}
+            {keyInventory && <AutomationKeys inventory={keyInventory} historical providerMode={operation.provider_mode} navigate={navigate}/>}
             <HistoryContainer
               className={
                 operation.guided_onboarding ? "onboarding-history" : undefined
@@ -772,16 +818,20 @@ function OperationDetail({
                           {step.step_key.startsWith("signing_key:") ? "Maintain automation signing credential" : step.step_key.startsWith("recovery_password:") ? detail.recovery_password?.phase==="setup"?"Prepare recovery password custody":"Rotate recovery password" : step.step_key.startsWith("required_users:") ? "Check required users, assignments and recovery policy" : step.step_key.startsWith("cost:") ? "Read current month costs" : step.step_key.startsWith("configuration_check:") ? "Check assigned managed configuration" : step.step_key === "inspect_target"
                             ? "Inspect target"
                             : step.step_key.startsWith("remove_member_groups:") ? "Remove user group memberships" : step.step_key.startsWith("delete_member_user:") ? "Delete tenancy user" : step.step_key === "apply_lifecycle"
-                              ? "Apply simulated lifecycle"
+                              ? operation.provider_mode === "oci" && operation.title === "Transfer tenancy ownership"
+                                ? operation.title
+                                : "Apply simulated lifecycle"
                               : stageLabel(step.step_key)}
                         </h3>
                         <p>
                           <span className={"badge " + (step.safe_code === "OCI_SETUP_NOT_REQUIRED" ? "cancelled" : step.state)}>
                             {step.safe_code === "OCI_SETUP_NOT_REQUIRED" ? "Not required" : step.state === "verified"
                               ? ["configuration_check", "cost_collection", "required_user_check"].includes(operation.kind) ? "Completed" : "Verified"
-                              : step.state === "needs_attention"
-                                ? operation.provider_mode === "oci" ? "Needs attention" : "Simulation issue"
-                                : "Running"}
+                              : step.state === "failed"
+                                ? "Failed"
+                                : step.state === "needs_attention"
+                                  ? operation.provider_mode === "oci" ? "Needs attention" : "Simulation issue"
+                                  : "Running"}
                           </span>{" "}
                           <span>Attempt {step.attempt_number}</span>
                         </p>

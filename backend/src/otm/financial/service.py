@@ -62,7 +62,7 @@ class CostCollections:
             policy = None
         available = self.available()
         for row in rows:
-            context = source_context(row, policy, self.profile)
+            context = source_context(row, policy, self.profile, connection=connection)
             if context is not None:
                 sources[row["id"]] = context
         observations, heads = current_records(connection, workspace, sources)
@@ -109,10 +109,13 @@ class CostCollections:
 
     # Workspace lock serializes duplicate commands; one active compatible source is joined.
     def start(self, principal, command):
+        mode = self.profile.provider_mode
+        if mode == "oci" and command.tenancy_id is None:
+            raise CostConflict("NO_COST_REFRESH_TARGETS")
         digest = canonical_hash(command.model_dump(mode="json"))
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            require_published_baseline(connection, workspace, mode=mode)
             receipt_id = uuid5(
                 NAMESPACE_URL,
                 canonical_hash(
@@ -169,12 +172,18 @@ class CostCollections:
                     except OrganizationConflict:
                         skipped += 1
                         continue
-                context = source_context(row, self.policy, self.profile)
+                context = source_context(row, self.policy, self.profile, connection=connection)
                 if context is None or row["operation_id"]:
                     skipped += 1
                     continue
+                assignment = capture_target(connection, workspace, row, self.policy)
+                if mode == "oci":
+                    bindings = {**assignment.bindings, "budget": context["budget_ocid"]}
+                    assignment = assignment.model_copy(
+                        update={"bindings": bindings, "bindings_hash": canonical_hash(bindings)}
+                    )
                 target = CostTarget(
-                    configuration=capture_target(connection, workspace, row, self.policy),
+                    configuration=assignment,
                     budget_ocid=context["budget_ocid"],
                     source_access_binding_id=self.policy.access_binding_id,
                     profile=self.profile,
@@ -298,6 +307,7 @@ class CostCollections:
                 joined_count=len(rows) - skipped - len(targets),
                 skipped_count=skipped,
                 accepted_at=at,
+                provider_mode=mode,
             )
             data = {
                 "request_key": str(command.client_request_key),

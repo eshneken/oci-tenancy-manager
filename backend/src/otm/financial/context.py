@@ -1,16 +1,59 @@
 """Exact registered-budget source identity shared by admission, publication and dashboard reads."""
 
+from sqlalchemy import select
+from sqlalchemy.exc import NoResultFound
+
 from otm.configuration.drift_context import registered_child
 from otm.configuration.observations import binding_inventory
 from otm.operations.contracts import canonical_hash
+from otm.storage.tables import signing_credential
+from otm.tenancies.management_oci import read_management_genesis, registered_baseline_receipts
+
+
+# The active signer anchors audited onboarding and any independently verified budget replacement.
+def registered_cost_budget(connection, row):
+    head = connection.execute(
+        select(
+            signing_credential.c.source_operation_id, signing_credential.c.source_evidence_event_id
+        ).where(
+            signing_credential.c.workspace_id == row["workspace_id"],
+            signing_credential.c.tenancy_id == row["id"],
+            signing_credential.c.state.in_(("usable", "rotating", "attention")),
+        )
+    ).one_or_none()
+    if head is None or not row["baseline_version_id"]:
+        return None
+    try:
+        proof = read_management_genesis(connection, row["workspace_id"], *head)
+        if (
+            proof.tenancy_id,
+            proof.required_users.tenancy_ocid,
+            proof.required_users.parent_tenancy_ocid,
+            proof.required_users.organization_id,
+        ) != (row["id"], row["tenancy_ocid"], row["parent_tenancy_ocid"], row["organization_id"]):
+            return None
+        scope, _, bindings = registered_baseline_receipts(
+            connection, proof, row["baseline_version_id"]
+        )
+    except (ValueError, NoResultFound):
+        return None
+    budgets = [binding.object_ocid for binding in bindings if binding.logical_key == "budget"]
+    return budgets[0] if scope.billing_currency == "USD" and len(budgets) == 1 else None
 
 
 # Names and observed amounts are not source authority; this key remains stable across month
 # rollover.
-def source_context(row, policy, profile):
-    if not registered_child(row, policy) or row["status"] != "active":
+def source_context(row, policy, profile, *, connection=None):
+    if (
+        not registered_child(row, policy, provider_mode=profile.provider_mode)
+        or row["status"] != "active"
+    ):
         return None
-    budget = binding_inventory(row["configuration_observation"]).get("budget")
+    budget = (
+        registered_cost_budget(connection, row)
+        if profile.provider_mode == "oci"
+        else binding_inventory(row["configuration_observation"]).get("budget")
+    )
     if budget is None:
         return None
     return {
@@ -68,8 +111,8 @@ def failure_source(target):
 
 
 # Delivery checks the stable current source, not obsolete baseline/retry metadata from admission.
-def current_failure_source(row, policy, profile):
-    source = source_context(row, policy, profile)
+def current_failure_source(row, policy, profile, *, connection=None):
+    source = source_context(row, policy, profile, connection=connection)
     if source is None:
         return None
     return canonical_hash(

@@ -15,13 +15,15 @@ const preview:ConfigurationPreview={baseline:version,tenancy_id:null,ready_count
 const progress:ConfigurationProgress={operation_id:op,state:"needs_attention",baseline:version,can_retry:true,targets:[{tenancy_id:tenant,name:"Test child",state:"needs_attention",safe_code:"CONFIGURATION_UNVERIFIED"}]};
 
 // Render real query/form behavior while only the authenticated HTTP boundary is substituted.
-function mount(data:ConfigurationPreview=preview,props:{tenancyId?:string;selectedId?:string;initialOperationId?:string}={},initialProgress?:ConfigurationProgress,initialPlan?:ConfigurationPlanView){
+function mount(data:ConfigurationPreview=preview,props:{tenancyId?:string;selectedId?:string;initialOperationId?:string}={},initialProgress?:ConfigurationProgress|(()=>Promise<ConfigurationProgress>),initialPlan?:ConfigurationPlanView){
  const read=vi.spyOn(api,"configurationPreview").mockResolvedValue(data);
  const create=vi.spyOn(api,"createConfigurationPlan").mockResolvedValue({id:tenant,revision:1,state:"draft",preview:data});
  const load=vi.spyOn(api,"configurationPlan").mockResolvedValue(initialPlan??{id:tenant,revision:1,state:"draft",preview:data});
  const stage=vi.spyOn(api,"reviewConfigurationPlan").mockResolvedValue({id:tenant,revision:2,state:"draft",preview:data});
  const start=vi.spyOn(api,"startConfigurationUpdate").mockResolvedValue({operation_id:op,state:"queued",provider_mode:"simulated",accepted_at:time});
- const status=vi.spyOn(api,"configurationProgress").mockResolvedValue(initialProgress??{...progress,state:"succeeded",can_retry:false,targets:[{tenancy_id:tenant,name:"Test child",state:"verified",verified_at:time}]});
+ const status=vi.spyOn(api,"configurationProgress");
+ if(typeof initialProgress==="function")status.mockImplementation(initialProgress);
+ else status.mockResolvedValue(initialProgress??{...progress,state:"succeeded",can_retry:false,targets:[{tenancy_id:tenant,name:"Test child",state:"verified",verified_at:time}]});
  const retry=vi.spyOn(api,"retryConfigurationUpdate").mockResolvedValue({operation_id:op,state:"queued",provider_mode:"simulated",accepted_at:time});
  const client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
  const expired=vi.fn(),navigate=vi.fn();
@@ -91,10 +93,50 @@ it("shows failed and pending targets and retries without changing version or tar
  const c=mount(preview,{initialOperationId:op},{...progress,targets:[...progress.targets,{tenancy_id:id,name:"Waiting child",state:"pending"}]});
  await userEvent.click(await screen.findByRole("button",{name:"Retry incomplete updates"}));
  expect(c.retry.mock.calls[0][0]).toBe(op);
- await userEvent.click(screen.getByRole("button",{name:"Refresh progress"}));
+ expect(screen.queryByRole("button",{name:"Refresh progress"})).not.toBeInTheDocument();
  expect(screen.getByText("Pending")).toBeInTheDocument();
  c.retry.mockRejectedValue(new ApiError(503));await userEvent.click(screen.getByRole("button",{name:"Retry incomplete updates"}));
  expect(await screen.findByRole("alert")).toHaveTextContent("Retry could not be confirmed");c.client.clear();
+});
+
+// A successful automatic read retry restores progress without flashing a warning.
+it("recovers a transient rollout progress read silently",async()=>{
+ const read=vi.fn<()=>Promise<ConfigurationProgress>>().mockRejectedValueOnce(new ApiError(503)).mockResolvedValue(progress);
+ const c=mount(preview,{initialOperationId:op},read);
+ await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+ expect(screen.queryByText("Update progress could not be loaded.")).not.toBeInTheDocument();
+ await screen.findByRole("region",{name:"Baseline update progress"});
+ expect(read).toHaveBeenCalledTimes(2);
+ expect(screen.queryByRole("button",{name:"Refresh progress"})).not.toBeInTheDocument();
+ expect(screen.getByRole("button",{name:"Retry incomplete updates"})).toBeVisible();
+ c.client.clear();
+});
+
+// Only an open rollout offers a manual read recovery after both automatic attempts fail.
+it.each([true,false])("scopes an exhausted progress lookup to an open rollout (%s)",async open=>{
+ const read=vi.fn<()=>Promise<ConfigurationProgress>>().mockRejectedValue(new ApiError(503));
+ const c=mount(preview,{initialOperationId:op,...(open?{}:{tenancyId:tenant})},read);
+ await waitFor(()=>expect(read).toHaveBeenCalledTimes(2));
+ await waitFor(()=>expect(c.client.getQueryState(["configuration-update",op])?.status).toBe("error"));
+ if(open){
+  expect(screen.getByRole("alert")).toHaveTextContent("Update progress could not be loaded.");
+  read.mockResolvedValue(progress);
+  await userEvent.click(screen.getByRole("button",{name:"Refresh progress"}));
+  await screen.findByRole("region",{name:"Baseline update progress"});
+ }else expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+ expect(screen.queryByRole("button",{name:"Refresh progress"})).not.toBeInTheDocument();
+ expect(c.retry).not.toHaveBeenCalled();
+ c.client.clear();
+});
+
+// A denied progress read expires the session immediately instead of retrying it.
+it("does not retry or warn on a denied progress read",async()=>{
+ const read=vi.fn<()=>Promise<ConfigurationProgress>>().mockRejectedValue(new ApiError(403));
+ const c=mount(preview,{initialOperationId:op},read);
+ await waitFor(()=>expect(c.expired).toHaveBeenCalled());
+ expect(read).toHaveBeenCalledTimes(1);
+ expect(screen.queryByRole("button",{name:"Refresh progress"})).not.toBeInTheDocument();
+ c.client.clear();
 });
 
 // Read failures are truthful, retryable views rather than empty-success states.
@@ -196,4 +238,23 @@ it.each([403,503])("handles plan creation failure %s",async status=>{
  await userEvent.click(await screen.findByRole("button",{name:"Update existing tenancies"}));
  if(status===403)await waitFor(()=>expect(c.expired).toHaveBeenCalled());else expect(await screen.findByRole("alert")).toHaveTextContent("could not be created");
  expect(c.start).not.toHaveBeenCalled();c.client.clear();
+});
+
+// OCI uses the existing reviewed confirmation and reports independent live verification.
+it("opens the OCI fleet confirmation and reports the verified live result", async()=>{
+ const baseline:BaselineVersion={...version,publication_mode:"oci"};
+ const c=mount({...preview,baseline}, {},{
+  ...progress,change_kind:"baseline_update",baseline,state:"succeeded",can_retry:false,
+  targets:[{tenancy_id:tenant,name:"Test child",state:"verified",verified_at:time}],
+ });
+ await userEvent.click(await screen.findByRole("button",{name:"Update existing tenancies"}));
+ const dialog=screen.getByRole("dialog",{name:"Update existing tenancies"});
+ expect(dialog).toHaveTextContent("applies this baseline to the reviewed tenancies in OCI");
+ expect(dialog).not.toHaveTextContent("Simulated application");
+ await userEvent.click(within(dialog).getByRole("button",{name:"Start update"}));
+ const verified=await screen.findByRole("region",{name:"Baseline update progress"});
+ expect(verified).toHaveTextContent("Verified in OCI");
+ expect(verified).not.toHaveTextContent("Verified locally");
+ expect(c.start).toHaveBeenCalledTimes(1);
+ c.client.clear();
 });

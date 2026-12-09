@@ -4,6 +4,7 @@ import tomllib
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
@@ -79,6 +80,25 @@ class LocalServerSettings(Contract):
     oci_activation_email_override: Annotated[str, Field(max_length=254)] | None = Field(
         default=None, repr=False
     )
+
+    # False by default; true enables approved manual rotation for otherwise eligible OCI children.
+    # Reload the local API to apply; existing schedules and held operations retain their guards.
+    oci_signing_manual_rotation_enabled: bool = False
+
+    # Optional UUID of one existing scheduled rotation for local OCI qualification when broad
+    # manual rotation is disabled. The approved operation's successor has a different UUID.
+    oci_signing_qualification_operation: UUID | None = None
+
+    # TOML stores UUIDs as strings; only their canonical representation can select a pilot.
+    @field_validator("oci_signing_qualification_operation", mode="before")
+    @classmethod
+    def canonical_qualification_operation(cls, value):
+        if isinstance(value, str):
+            parsed = UUID(value)
+            if str(parsed) != value:
+                raise ValueError("CANONICAL_OCI_SIGNING_QUALIFICATION_OPERATION_REQUIRED")
+            return parsed
+        return value
 
     # Reuse single-mailbox validation; names, lists and header injection are never destinations.
     _activation_mailbox = field_validator("oci_activation_email_override")(mailbox)
@@ -234,6 +254,12 @@ class ApplicationSettings(Contract):
             and (self.environment != "local" or self.provider_mode != "oci")
         ):
             raise ValueError("LAPTOP_OCI_ACTIVATION_OVERRIDE_ONLY")
+        if (
+            self.local_server is not None
+            and self.local_server.oci_signing_qualification_operation is not None
+            and (self.environment != "local" or self.provider_mode != "oci")
+        ):
+            raise ValueError("LAPTOP_OCI_SIGNING_QUALIFICATION_ONLY")
         if self.oci_creation is not None and (
             self.provider_mode != "oci"
             or self.oci_creation.vault.region != self.oci.region

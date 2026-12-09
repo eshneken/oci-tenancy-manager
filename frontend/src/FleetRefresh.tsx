@@ -11,6 +11,7 @@ export function FleetRefresh({expired}: {expired: () => void}) {
  const client = useQueryClient();
  const key = useRef<string | null>(null);
  const sending = useRef(false);
+ const refreshButton = useRef<HTMLButtonElement>(null);
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState(false);
  const [receipt, setReceipt] = useState<FleetRefreshReceipt | null>(null);
@@ -46,7 +47,7 @@ export function FleetRefresh({expired}: {expired: () => void}) {
   } finally {sending.current = false; setBusy(false);}
  }
  return <div className="fleet-refresh">
-  <button type="button" className="button secondary" disabled={busy || pending} onClick={() => void refresh()}>{busy ? "Queuing refresh…" : pending ? "Refreshing data…" : error ? "Retry refresh" : "Refresh all data"}</button>
+  <button ref={refreshButton} type="button" className="button secondary" disabled={busy || pending} onClick={() => void refresh()}>{busy ? "Queuing refresh…" : pending ? "Refreshing data…" : error ? "Retry refresh" : "Refresh all data"}</button>
   {error && <p className="alert" role="alert">Refresh acceptance could not be confirmed. Retry uses the same request keys; work already accepted remains queued.</p>}
   {receipt && <section className="fleet-refresh-progress" aria-label="Fleet refresh progress">
    <strong role="status">{!receipt.tenancy_count ? "No eligible active child tenancies" : pending ? "Refreshing tenancy data" : failures ? "Refresh finished with issues" : skipped ? "Refresh finished with skipped checks" : "Refresh finished"}</strong>
@@ -59,6 +60,10 @@ export function FleetRefresh({expired}: {expired: () => void}) {
    })}</dl>
    {progress.isError && <p className="alert" role="alert">Refresh was accepted, but progress could not be loaded. <button type="button" className="text-link" disabled={progress.isFetching} onClick={() => void progress.refetch()}>Retry progress check</button></p>}
    <p className="muted">Finished jobs can report drift, missing users or unavailable data. Review the dated results in the tenancy and drift views. Skipped checks may be busy or lack the required setup.</p>
+   {!pending && !progress.isError && <button type="button" className="button secondary" onClick={() => {
+    setReceipt(null);
+    refreshButton.current?.focus();
+   }}>Close</button>}
   </section>}
  </div>;
 }

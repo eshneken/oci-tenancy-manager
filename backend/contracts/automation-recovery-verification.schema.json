@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "preview_hash": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Preview Hash",
+      "type": "string"
+    }
+  },
+  "required": [
+    "preview_hash"
+  ],
+  "title": "AutomationRecoveryVerification",
+  "type": "object"
+}

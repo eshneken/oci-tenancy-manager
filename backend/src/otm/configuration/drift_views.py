@@ -17,12 +17,22 @@ MAX_CHECK_AGE = timedelta(hours=24)
 
 # Keep old confirmed differences visible after unknown reads; unrelated generations never count.
 def check_summary(
-    row, records, pending, policy, baseline, now, *, include_payload=False, read_available=True
+    row,
+    records,
+    pending,
+    policy,
+    baseline,
+    now,
+    *,
+    include_payload=False,
+    read_available=True,
+    provider_mode="simulated",
 ):
     current = [
         (stored, context, evidence)
         for stored, context, evidence in records
-        if context.tenancy_id == row["id"] and same_assignment(context, row, policy)
+        if context.tenancy_id == row["id"]
+        and same_assignment(context, row, policy, provider_mode=provider_mode)
     ]
     latest = current[0] if current else None
     complete = next((value for value in current if value[2].state in {"matching", "drifted"}), None)
@@ -37,7 +47,7 @@ def check_summary(
         else {}
     )
     stale = bool(evidence and now - evidence.checked_at > MAX_CHECK_AGE)
-    qualified = registered_child(row, policy)
+    qualified = registered_child(row, policy, provider_mode=provider_mode)
     state = evidence.state if evidence else "not_checked"
     if state == "superseded":
         state = "not_checked"
@@ -97,6 +107,13 @@ def check_summary(
                 if evidence
                 else None,
                 retained=retained,
+                repairable=bool(
+                    provider_mode == "oci"
+                    and source
+                    and (source.repair_fingerprint or source.repair_missing)
+                    and category_state in {"different", "missing"}
+                    and not retained
+                ),
             )
         )
     # Unknown or expired reads need verification; only complete findings count as drift.
@@ -105,6 +122,7 @@ def check_summary(
     return ConfigurationCheckSummary(
         tenancy_id=row["id"],
         tenancy_name=row["name"],
+        provider_mode=provider_mode,
         baseline_id=row["baseline_version_id"],
         baseline_version_number=baseline.version_number if baseline else None,
         override_categories=override_categories,
@@ -122,7 +140,7 @@ def check_summary(
 
 # Filter current child projections before pagination; counters always describe the full
 # authorized set.
-def drift_directory(items, query):
+def drift_directory(items, query, *, provider_mode="simulated"):
     confirmed_count = sum(item.confirmed_issue_count > 0 for item in items)
     unavailable_count = sum(item.state == "unavailable" for item in items)
     unchecked_count = sum(item.state == "not_checked" and not item.stale for item in items)
@@ -162,6 +180,7 @@ def drift_directory(items, query):
     pages = max(1, ceil(total / query.page_size))
     page = min(query.page, pages)
     return ConfigurationDriftDirectory(
+        provider_mode=provider_mode,
         items=tuple(filtered[(page - 1) * query.page_size : page * query.page_size]),
         total=total,
         page=page,

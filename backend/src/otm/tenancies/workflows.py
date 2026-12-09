@@ -44,7 +44,7 @@ from otm.tenancies.directory import (
     tenancy_view,
 )
 from otm.tenancies.import_contracts import AdoptedIdentity, stored_import
-from otm.tenancies.views import TenancyDetail
+from otm.tenancies.views import TenancyAttention, TenancyDetail
 
 
 # A stale preview is a recoverable conflict; it cannot silently retarget the administrator's
@@ -90,6 +90,7 @@ class OrganizationWorkflows:
         self.configuration_checks = configuration_checks
         self.presence_checks = None
         self.recovery_network_repairs = None
+        self.automation_recovery = None
         self.cost_collections = cost_collections
         self.policy_loader = policy_loader
         self.mode = "simulated" if policy and facade and enqueuer else "unavailable"
@@ -240,9 +241,21 @@ class OrganizationWorkflows:
                 )
             return directory.model_copy(update={"provider_mode": self.mode})
 
-    # Details retain removed membership/compartment cleanup evidence as well as active
-    # relationships.
-    def tenancy_detail(self, principal, identifier):
+    # Navigation reuses current required-user findings without issuing new provider reads.
+    def tenancy_attention(self, principal):
+        from otm.tenancies.presence_summary import tenancy_access_attention
+
+        workspace = self.store._principal(principal)
+        if self.presence_checks is None:
+            return TenancyAttention(
+                recovery_policy_drift_count=0, recovery_access_issue_count=0, access_issue_count=0
+            )
+        with read_snapshot(self.store.engine) as connection:
+            return tenancy_access_attention(self.presence_checks, connection, workspace)
+
+    # Details retain active and historical relationships. Only simulated membership editing
+    # uses the lifecycle facade's parent compartment choices.
+    def tenancy_detail(self, principal, identifier, *, include_compartments=False):
         workspace = self.store._principal(principal)
         with read_snapshot(self.store.engine) as connection:
             state = registry_state(connection, workspace)
@@ -296,7 +309,7 @@ class OrganizationWorkflows:
                     for a in state.associations(tenant=identifier, history=True)
                 ),
                 compartment_parents=self.facade.compartments(row["tenancy_ocid"])
-                if self.facade and row["status"] == "active"
+                if self.facade and row["status"] == "active" and row["provider_mode"] == "simulated"
                 else (),
             )
 
@@ -430,12 +443,12 @@ class OrganizationWorkflows:
 
     # A tenancy-centric preview enumerates every affected owner/member rather than a person's links.
     def deletion_preview(self, principal, identifier):
-        from otm.tenancies.deletion import DeletionPerson, TenancyDeletionPreview, deletion_plan
+        from otm.tenancies.deletion import DeletionPerson, TenancyDeletionPreview
 
         workspace = self.store._principal(principal)
         with read_snapshot(self.store.engine) as connection:
             state = registry_state(connection, workspace)
-            plan = deletion_plan(state, identifier, self.policy)
+            plan = self._deletion_plan(connection, state, identifier)
             people = []
             for item in plan:
                 person = state.people[item.person_id]
@@ -459,11 +472,21 @@ class OrganizationWorkflows:
                 shared_warning=state.tenancies[identifier]["kind"] == "shared",
             )
 
+    # Simulator and OCI use the same frozen confirmation plus their own source eligibility.
+    def _deletion_plan(self, connection, state, identifier):
+        from otm.tenancies.deletion import deletion_plan
+
+        return deletion_plan(state, identifier, self.policy)
+
+    # Providers may require an additional confirmation before accepting external account deletion.
+    def _confirm_deletion(self, command):
+        if not command.confirm_deletion:
+            raise OrganizationConflict("TENANCY_DELETION_CONFIRMATION_REQUIRED")
+
     # Termination, complete reservations, immutable intent and native job share the
     # admission commit.
     def delete_tenancy(self, principal, command):
         from otm.tenancies.contracts import OrganizationAction
-        from otm.tenancies.deletion import deletion_plan
 
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
@@ -472,9 +495,8 @@ class OrganizationWorkflows:
                 return prior
             state = registry_state(connection, workspace)
             require_context(state, command.context)
-            plan = deletion_plan(state, command.tenancy_id, self.policy)
-            if not command.confirm_deletion:
-                raise OrganizationConflict("TENANCY_DELETION_CONFIRMATION_REQUIRED")
+            plan = self._deletion_plan(connection, state, command.tenancy_id)
+            self._confirm_deletion(command)
             if any(a.person_was_manager for a in plan) and not command.confirm_manager:
                 raise OrganizationConflict("MANAGER_CONFIRMATION_REQUIRED")
             if (
@@ -662,7 +684,18 @@ class OrganizationWorkflows:
             return ActionReceipt(
                 operation_id=row["id"],
                 state=row["state"],
-                provider_mode="oci" if frozen.intent.onboarding_version == 5 else "simulated",
+                provider_mode="oci"
+                if frozen.intent.onboarding_version == 5
+                or frozen.intent.oci_termination_source is not None
+                or frozen.intent.oci_owner_transfer == "owner-transfer-1"
+                or frozen.intent.oci_shared_member
+                in {
+                    "workload-1",
+                    "compartment-admin-2",
+                    "consolidated-admin-3",
+                    "consolidated-remove-1",
+                }
+                else "simulated",
                 accepted_at=row["accepted_at"].astimezone(UTC),
                 name_availability_checked=True
                 if getattr(frozen.intent, "name_availability_checked", None) is True

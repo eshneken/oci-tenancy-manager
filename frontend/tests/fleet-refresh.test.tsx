@@ -23,6 +23,7 @@ it("queues once, polls compact progress and retains terminal skipped feedback",a
  const c=mount();await userEvent.click(screen.getByRole("button",{name:"Refresh all data"}));
  expect(await screen.findByText("Refreshing tenancy data")).toBeVisible();
  expect(screen.getByRole("button",{name:"Refreshing data…"})).toBeDisabled();
+ expect(screen.queryByRole("button",{name:"Close"})).not.toBeInTheDocument();
  await waitFor(()=>expect(c.progress).toHaveBeenCalledWith(ids,expect.any(AbortSignal)));
  expect(c.start.mock.calls[0][0]).toEqual({client_request_key:expect.any(String)});
  expect(screen.getByText(/Includes tenancies outside this page/)).toBeVisible();
@@ -31,6 +32,10 @@ it("queues once, polls compact progress and retains terminal skipped feedback",a
  expect(screen.getAllByText("1 jobs finished · 0 pending · 0 failed · 1 tenancies skipped")).toHaveLength(3);
  expect(screen.getByText(/Finished jobs can report drift/)).toBeVisible();
  expect(c.invalidate).toHaveBeenCalledWith({queryKey:["configuration-drift"]});
+ await userEvent.click(screen.getByRole("button",{name:"Close"}));
+ expect(screen.queryByRole("region",{name:"Fleet refresh progress"})).not.toBeInTheDocument();
+ expect(screen.getByRole("button",{name:"Refresh all data"})).toHaveFocus();
+ expect(c.start).toHaveBeenCalledTimes(1);
  await userEvent.click(screen.getByRole("button",{name:"Refresh all data"}));expect(c.start).toHaveBeenCalledTimes(2);
  expect(c.start.mock.calls[0][0].client_request_key).not.toBe(c.start.mock.calls[1][0].client_request_key);
 });
@@ -47,6 +52,7 @@ it("retries failed progress without resubmitting the provider command",async()=>
  const c=mount();c.progress.mockRejectedValueOnce(new ApiError(503));
  await userEvent.click(screen.getByRole("button",{name:"Refresh all data"}));
  expect(await screen.findByRole("alert")).toHaveTextContent("Refresh was accepted");
+ expect(screen.queryByRole("button",{name:"Close"})).not.toBeInTheDocument();
  await userEvent.click(screen.getByRole("button",{name:"Retry progress check"}));
  await waitFor(()=>expect(c.progress).toHaveBeenCalledTimes(2));expect(c.start).toHaveBeenCalledTimes(1);
 });
@@ -67,6 +73,7 @@ it("handles empty fleet, skipped setup and failed jobs without claiming healthy 
  await userEvent.click(screen.getByRole("button",{name:"Refresh all data"}));
  expect(await screen.findByText("Refresh finished with issues")).toBeVisible();
  expect(within(screen.getByRole("region",{name:"Fleet refresh progress"})).getAllByText(/2 failed/)).toHaveLength(3);
+ expect(screen.getByRole("button",{name:"Close"})).toBeVisible();
 });
 
 it("announces finished jobs without skips and clears the prior receipt on a new attempt",async()=>{

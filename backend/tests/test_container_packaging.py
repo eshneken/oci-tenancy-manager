@@ -73,6 +73,24 @@ def test_actual_asset_manifest():
     assert all(len(value) == 64 for value in assets.values())
 
 
+# Keep the wheel inventory complete when source migrations or their frozen SQL are added.
+def test_wheel_packages_all_source_migrations():
+    migrations = MODULE.ROOT / "backend/migrations"
+    versions = {
+        f"otm_migrations/migrations/versions/{path.name}"
+        for path in (migrations / "versions").glob("*.py")
+    }
+    sql_manifest = json.loads((migrations / "sql/manifest.json").read_text())
+    unlisted_sql = {path.name for path in (migrations / "sql").glob("*.sql")} - sql_manifest[
+        "sha256"
+    ].keys()
+    assert not unlisted_sql, sorted(unlisted_sql)
+    sql = {f"otm_migrations/migrations/sql/{name}" for name in sql_manifest["sha256"]}
+    assets = MODULE.expected_assets(MODULE.ROOT)
+    missing = (versions | sql) - assets.keys()
+    assert not missing, sorted(missing)
+
+
 # Reject a source symlink that would admit a private file outside the declared backend tree.
 def test_asset_manifest_rejects_symlink(tmp_path):
     backend = tmp_path / "backend"

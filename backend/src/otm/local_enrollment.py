@@ -7,6 +7,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from configparser import Error as ConfigParserError
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 
 import oci
@@ -27,6 +28,7 @@ from otm.auth.corporate_enrollment import (
 from otm.contracts import Contract, Text
 from otm.operations.contracts import canonical_hash
 from otm.platform_auth import api_key_signer, private_text, reject_public_oci_profile
+from otm.providers.oci_write_transport import harden_write_transport, retry_rejected_write
 from otm.storage.corporate_administrators import CorporateAdministrators, FederatedCreateConflict
 
 LOGGER = logging.getLogger(__name__)
@@ -63,12 +65,30 @@ class LaptopEnrollmentConfiguration(Contract):
 
 
 # Bound how long a database transaction waits. Any dispatched write retains its hold in the worker.
-def enrollment_io(operation, *arguments, hold=None):
+def enrollment_io(operation, *arguments, hold=None, deadline=None):
+    remaining = CALL_DEADLINE if deadline is None else deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError("OCI_ENROLLMENT_DEADLINE_REACHED")
     future = ENROLLMENT_IO.submit(operation, *arguments)
     try:
-        return future.result(timeout=CALL_DEADLINE)
+        return future.result(timeout=remaining)
     except TimeoutError:
         if future.cancel() is True and hold is not None:
+            hold.unlink()
+        raise
+
+
+# The caller owns authorization while the worker owns each SDK send and eventual readback.
+def enrollment_write(operation, hold, *arguments, authorize=None):
+    deadline = monotonic() + CALL_DEADLINE
+    try:
+        return retry_rejected_write(
+            lambda: enrollment_io(operation, hold, *arguments, hold=hold, deadline=deadline),
+            authorize,
+            wait_budget=CALL_DEADLINE,
+        )
+    except oci.exceptions.ServiceError as error:
+        if error.status == 429:
             hold.unlink()
         raise
 
@@ -135,7 +155,7 @@ class LaptopEnrollment:
         if payload != expected:
             raise ValueError("UNSAFE_FEDERATED_USER_PAYLOAD")
         hold = self._hold("create", email.casefold())
-        return enrollment_io(self._create, hold, payload, retry_key, hold=hold)
+        return enrollment_write(self._create, hold, payload, retry_key)
 
     # Clear the reservation only when OCI returns a definite outcome.
     def _create(self, hold, payload, retry_key):
@@ -144,6 +164,8 @@ class LaptopEnrollment:
                 user=payload, opc_retry_token=retry_key, attributes=USER_ATTRIBUTES
             )
         except oci.exceptions.ServiceError as error:
+            if error.status == 429:
+                raise
             if error.status == 409:
                 hold.unlink()
                 raise FederatedCreateConflict() from None
@@ -153,7 +175,12 @@ class LaptopEnrollment:
             raise TimeoutError("FEDERATED_CREATE_UNCERTAIN") from None
         account = self._person(response.data)
         login = payload["userName"]
-        [confirmed] = self._lookup(login)
+        try:
+            [confirmed] = self._lookup(login)
+        except oci.exceptions.ServiceError as error:
+            if error.status == 429:
+                raise TimeoutError("FEDERATED_CREATE_READBACK_UNVERIFIED") from None
+            raise
         if not (
             confirmed.guid == account.guid
             and confirmed.domain == account.domain == self.target.domain
@@ -220,8 +247,8 @@ class LaptopEnrollment:
         if state is None or state is add:
             hold.unlink()
             return state is add
-        return enrollment_io(
-            self._membership, hold, group_ocid, user_ocid, entry, guid, add, hold=hold
+        return enrollment_write(
+            self._membership, hold, group_ocid, user_ocid, entry, guid, add, authorize=authorize
         )
 
     # Clear an acknowledged hold only after both OCI views confirm the recorded direction.
@@ -257,6 +284,8 @@ class LaptopEnrollment:
                 self.identity_client.remove_user_from_group(entry.id)
         except oci.exceptions.ServiceError as error:
             LOGGER.warning("OCI enrollment membership %s rejected (HTTP %s)", action, error.status)
+            if error.status == 429:
+                raise
             self._release_rejected(hold, error)
             raise
         except Exception:
@@ -429,7 +458,13 @@ def read_laptop_enrollment(directory, corporate, settings, store, frontend):
             timeout=(1, 2),
             log_requests=False,
         )
-        adapter = LaptopEnrollment(client, iam, settings.oci.tenancy_ocid, corporate.target, holds)
+        adapter = LaptopEnrollment(
+            harden_write_transport(client),
+            harden_write_transport(iam),
+            settings.oci.tenancy_ocid,
+            corporate.target,
+            holds,
+        )
         adapter.check_scope()
     except Exception:
         return None

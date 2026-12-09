@@ -7,6 +7,7 @@ from sqlalchemy import String, and_, select, update
 
 from otm.configuration.service import require_published_baseline
 from otm.operations.contracts import IntentEventData, canonical_hash
+from otm.providers.inspection import ProviderContractError
 from otm.providers.recovery_console import InspectRecoveryConsole, observed_fingerprint
 from otm.providers.required_user_contracts import RequiredUserReadContext
 from otm.storage.admission import RequestConflict
@@ -14,7 +15,13 @@ from otm.storage.organization import OrganizationConflict
 from otm.storage.read_snapshot import read_snapshot
 from otm.storage.tables import administrator, audit_event, operation, tenancy
 from otm.storage.tables import user_presence_check as checks
-from otm.tenancies.presence import FRESH_FOR, console_view, presence_views, receipt
+from otm.tenancies.presence import (
+    FRESH_FOR,
+    administrator_view,
+    console_view,
+    presence_views,
+    receipt,
+)
 from otm.tenancies.recovery_network_contracts import RecoveryNetworkIntent, RecoveryNetworkPreview
 
 
@@ -97,6 +104,8 @@ def latest_network_capture(connection, workspace, snapshot, source):
 
 # Scope construction never accepts a domain URL, recovery signer or provider target from the SPA.
 def network_command(snapshot, capture, desired, operation_id, attempt_id):
+    from otm.tenancies.presence_source import network_binding
+
     return InspectRecoveryConsole(
         context=RequiredUserReadContext(
             workspace_id=snapshot.subjects[0].workspace_id,
@@ -109,7 +118,7 @@ def network_command(snapshot, capture, desired, operation_id, attempt_id):
             connection_revision=snapshot.connection_revision,
         ),
         target=snapshot.subjects[1],
-        binding=capture.binding,
+        binding=network_binding(capture),
         desired=desired,
     )
 
@@ -118,11 +127,13 @@ def network_command(snapshot, capture, desired, operation_id, attempt_id):
 class RecoveryNetworkRepairs:
     # Explicit host composition supplies the guard for versioned signing credentials.
     signing_guard = None
+    full_replacement = False
 
     # Host-owned source selection and facade factory are explicit; no adapter is auto-discovered.
-    def __init__(self, presence, factory, enqueuer):
+    def __init__(self, presence, factory, enqueuer, *, source_loader=None):
         self.presence, self.factory, self.enqueuer = presence, factory, enqueuer
         self.store = presence.store
+        self.source_loader = source_loader
 
     # Database preparation has no provider I/O and requires current positive recovery presence.
     def prepare(self, connection, workspace, identifier):
@@ -165,7 +176,42 @@ class RecoveryNetworkRepairs:
         at = self.store.clock()
         policy = console_view(snapshot, last, event, at)
         person = presence_views(snapshot, last, event, at).get("recovery")
-        if (
+        if self.full_replacement:
+            from otm.tenancies.recovery_password import current_head
+            from otm.tenancies.recovery_password_lifecycle import unsent_recovery_rotation
+
+            access = administrator_view(snapshot, last, event, at, "recovery")
+            head = current_head(connection, workspace, identifier)
+            if (
+                person is None
+                or person.stale
+                or not (
+                    person.state == "missing"
+                    or policy.state == "drift"
+                    or not access.stale
+                    and "missing" in {access.group, access.domain_role}
+                )
+                or head is None
+                or head["state"] != "usable"
+                or head["staged_version_id"] is not None
+                or (
+                    head["first_disclosure_at"] is not None
+                    and not unsent_recovery_rotation(
+                        connection, workspace, head["rotation_operation_id"]
+                    )
+                )
+            ):
+                raise OrganizationConflict("RECOVERY_NETWORK_REPAIR_BLOCKED")
+            condition = (
+                "user_absent"
+                if person.state == "missing"
+                else "console"
+                if policy.state == "drift"
+                else "grants"
+            )
+            observed = canonical_hash({"evidence": event["data"], "condition": condition})
+            last = {**last, "replacement_condition": condition}
+        elif (
             person is None
             or person.state != "present"
             or person.stale
@@ -175,7 +221,9 @@ class RecoveryNetworkRepairs:
             or policy.observed_fingerprint is None
         ):
             raise OrganizationConflict("RECOVERY_NETWORK_REPAIR_BLOCKED")
-        source = load_presence_source(connection, snapshot)
+        else:
+            observed = policy.observed_fingerprint
+        source = (self.source_loader or load_presence_source)(connection, snapshot)
         capture = source.recovery_console
         if capture is None:
             raise OrganizationConflict("RECOVERY_NETWORK_REPAIR_BLOCKED")
@@ -184,12 +232,12 @@ class RecoveryNetworkRepairs:
                 "snapshot": snapshot.model_dump(mode="json"),
                 "source_hash": canonical_hash(source.model_dump(mode="json")),
                 "source_check_id": str(last["operation_id"]),
-                "observed": policy.observed_fingerprint,
+                "observed": observed,
                 "desired": desired.fingerprint,
             }
         )
         # Setup authenticates ownership; the sealed check supplies actual current before-state.
-        return child, snapshot, source, desired, last, policy.observed_fingerprint, digest
+        return child, snapshot, source, desired, last, observed, digest
 
     # Live capability inspection is outside all database transactions and holds no row locks.
     def preview(self, principal, identifier):
@@ -198,10 +246,41 @@ class RecoveryNetworkRepairs:
             child, snapshot, source, desired, last, observed, digest = self.prepare(
                 connection, workspace, identifier
             )
+        if self.full_replacement:
+            return RecoveryNetworkPreview(
+                tenancy_id=identifier,
+                tenancy_name=child["name"],
+                preview_hash=digest,
+                desired_fingerprint=desired.fingerprint,
+                observed_fingerprint=observed,
+                current_network_count=None,
+                desired_network_count=len(desired.allowed_cidrs),
+                expires_at=last["checked_at"] + FRESH_FOR,
+                provider_mode=snapshot.provider_mode,
+                full_replacement=True,
+            )
         command = network_command(snapshot, source.recovery_console, desired, uuid4(), uuid4())
-        authority = self.factory(command, source.recovery_console, self.store.clock).preview(
-            command
-        )
+
+        # Each live GET requires the same active administrator and sealed preview context.
+        def preview_guard():
+            self.store._principal(principal)
+            with read_snapshot(self.store.engine) as connection:
+                if self.prepare(connection, workspace, identifier)[-1] != digest:
+                    raise OrganizationConflict("RECOVERY_NETWORK_PREVIEW_CHANGED")
+
+        if self.source_loader is None:
+            authority = self.factory(command, source.recovery_console, self.store.clock).preview(
+                command
+            )
+        else:
+            try:
+                authority = self.factory(
+                    command, source.recovery_console, self.store.clock, guard=preview_guard
+                ).preview(command)
+            except (ProviderContractError, ValueError):
+                preview_guard()
+                raise OrganizationConflict("RECOVERY_NETWORK_REPAIR_BLOCKED") from None
+            preview_guard()
         if observed_fingerprint(authority.facts) != observed:
             raise OrganizationConflict("RECOVERY_NETWORK_PREVIEW_CHANGED")
         return RecoveryNetworkPreview(
@@ -213,6 +292,7 @@ class RecoveryNetworkRepairs:
             current_network_count=len(authority.facts.perimeter.allowed_cidrs),
             desired_network_count=len(desired.allowed_cidrs),
             expires_at=last["checked_at"] + FRESH_FOR,
+            provider_mode=snapshot.provider_mode,
         )
 
     # Receipt replay precedes current-context checks, but a new action always needs fresh consent.
@@ -222,7 +302,8 @@ class RecoveryNetworkRepairs:
         digest = canonical_hash({"tenancy_id": str(identifier), **command.model_dump(mode="json")})
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            mode = self.presence.provider_mode
+            require_published_baseline(connection, workspace, mode=mode)
             prior = (
                 connection.execute(
                     select(operation).where(
@@ -237,7 +318,9 @@ class RecoveryNetworkRepairs:
             if prior:
                 if prior["kind"] != "recovery_network_repair" or prior["request_digest"] != digest:
                     raise RequestConflict("REQUEST_KEY_REUSED_FOR_DIFFERENT_INTENT")
-                return receipt(prior)
+                return receipt(prior, mode)
+            if self.full_replacement != (command.acknowledge_replacement is True):
+                raise OrganizationConflict("RECOVERY_NETWORK_CONFIRMATION_REQUIRED")
             connection.execute(
                 select(tenancy.c.id)
                 .where(tenancy.c.workspace_id == workspace, tenancy.c.id == identifier)
@@ -274,6 +357,8 @@ class RecoveryNetworkRepairs:
                 preview_hash=preview,
                 expires_at=last["checked_at"] + FRESH_FOR,
                 target={"tenancy_ocid": child["tenancy_ocid"], "display_name": child["name"]},
+                full_replacement=True if self.full_replacement else None,
+                replacement_condition=last.get("replacement_condition"),
             )
             data = IntentEventData(intent=frozen, actor=principal.actor).model_dump(mode="json")
             row = dict(
@@ -288,7 +373,9 @@ class RecoveryNetworkRepairs:
                 current_intent_revision=1,
                 current_intent_event_id=event,
                 state="queued",
-                stage="Repair approved recovery networks",
+                stage="Repair recovery access"
+                if self.full_replacement
+                else "Repair approved recovery networks",
                 effect_knowledge="none",
                 revision=1,
                 accepted_at=at,
@@ -318,4 +405,4 @@ class RecoveryNetworkRepairs:
                 .values(operation_id=key)
             )
             self.enqueuer.enqueue(connection, key)
-            return receipt(row)
+            return receipt(row, mode)

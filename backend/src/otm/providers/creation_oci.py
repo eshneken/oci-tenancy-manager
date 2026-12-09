@@ -12,7 +12,7 @@ from otm.providers.creation_contracts import (
 )
 from otm.providers.discovery_oci import DiscoverySnapshot
 from otm.providers.inspection_contracts import TenancyOcid
-from otm.providers.oci_write_transport import require_write_transport
+from otm.providers.oci_write_transport import require_write_transport, write_retry_authority
 
 
 # Closed failures distinguish rejected preflight from an external outcome requiring reconciliation.
@@ -84,8 +84,8 @@ class OciChildCreation:
         except Exception:
             raise ChildCreationBlocked("CHILD_CREATION_PREFLIGHT_FAILED") from None
 
-    # Make one explicit SDK call with the caller's stable token. Never loop, guess an OCID,
-    # compensate by deletion or treat a network error as proof that nothing was created.
+    # Submit one admitted request with the caller's stable token. Only a direct refusal can
+    # repeat the physical call; uncertain responses still use the original receipt workflow.
     def submit(self, request: ChildCreationRequest, *, before_send=None) -> ChildCreationSubmission:
         snapshot = self.preflight(request)
         # Discovery can take time; route changes during that read must block before SDK egress.
@@ -99,18 +99,26 @@ class OciChildCreation:
         # The caller must bind this inventory to its frozen parent before it can reject a name.
         if any(child.name.casefold() == request.name.casefold() for child in snapshot.tenancies):
             raise ChildCreationNameTaken(not_sent=True)
+
+        # The existing dispatch check is pure and binds the same parent and frozen mail route.
+        def retry_guard():
+            before_send(snapshot)
+            if self.mail_policy().guard(request.activation) != destination:
+                raise ChildCreationBlocked("CHILD_CREATION_PREFLIGHT_FAILED")
+
         try:
-            response = self.organizations.create_child_tenancy(
-                oci.tenant_manager_control_plane.models.CreateChildTenancyDetails(
-                    compartment_id=snapshot.parent_tenancy_ocid,
-                    tenancy_name=request.name,
-                    home_region=request.home_region,
-                    admin_email=destination,
-                ),
-                opc_retry_token=str(request.request_key),
-                opc_request_id=str(request.request_key),
-                retry_strategy=oci.retry.NoneRetryStrategy(),
-            )
+            with write_retry_authority(retry_guard if before_send is not None else None):
+                response = self.organizations.create_child_tenancy(
+                    oci.tenant_manager_control_plane.models.CreateChildTenancyDetails(
+                        compartment_id=snapshot.parent_tenancy_ocid,
+                        tenancy_name=request.name,
+                        home_region=request.home_region,
+                        admin_email=destination,
+                    ),
+                    opc_retry_token=str(request.request_key),
+                    opc_request_id=str(request.request_key),
+                    retry_strategy=oci.retry.NoneRetryStrategy(),
+                )
             if response.status != 202:
                 raise ValueError("UNEXPECTED_CREATION_RESPONSE")
             return ChildCreationSubmission(

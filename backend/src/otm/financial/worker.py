@@ -2,6 +2,7 @@
 
 import json
 from datetime import timedelta
+from functools import partial
 from math import ceil
 from uuid import uuid4
 
@@ -87,7 +88,14 @@ class CostCollectionWorker:
             snapshot, code = None, problem
             if code is None:
                 try:
-                    result = self.facade.read_managed_budget(target, stored, self.clock())
+                    read_options = (
+                        {"guard": partial(self._read_guard, identifier, row, target)}
+                        if self.profile.provider_mode == "oci"
+                        else {}
+                    )
+                    result = self.facade.read_managed_budget(
+                        target, stored, self.clock(), **read_options
+                    )
                     if not isinstance(result, BudgetReadResult):
                         raise ValueError("COST_SOURCE_UNQUALIFIED")
                     result = BudgetReadResult.model_validate(result)
@@ -198,7 +206,11 @@ class CostCollectionWorker:
             and not self.signing_dispatch(connection, self.workspace, row["id"], at)
         ):
             return "COST_CONTEXT_UNAVAILABLE"
-        source = source_context(row, current.policy, self.profile) if row else None
+        source = (
+            source_context(row, current.policy, self.profile, connection=connection)
+            if row
+            else None
+        )
         if (
             source is None
             or canonical_hash(source) != target_source(target)
@@ -207,6 +219,36 @@ class CostCollectionWorker:
         ):
             return "COST_TARGET_CHANGED"
         return None
+
+    # Each native provider attempt rechecks the same claim and authority with short SQL locks.
+    def _read_guard(self, identifier, prepared, target):
+        with self.engine.begin() as connection:
+            op = self._locked(connection, identifier)
+            if op is None:
+                raise ValueError("COST_TARGET_CHANGED")
+            attempt = connection.scalar(
+                select(financial_collection.c.attempt_id).where(
+                    financial_collection.c.workspace_id == self.workspace,
+                    financial_collection.c.id == prepared["id"],
+                    financial_collection.c.operation_id == identifier,
+                    financial_collection.c.state == "reading",
+                )
+            )
+            if attempt != prepared["attempt_id"]:
+                raise ValueError("COST_TARGET_CHANGED")
+            registered = (
+                connection.execute(
+                    select(tenancy).where(
+                        tenancy.c.workspace_id == self.workspace,
+                        tenancy.c.id == target.configuration.tenancy_id,
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            problem = self._problem(connection, op, target, registered, self.clock())
+            if problem:
+                raise ValueError(problem)
 
     # Claim a new bounded read attempt and commit it before invoking the facade.
     def _prepare(self, identifier, collection_id):
@@ -286,7 +328,11 @@ class CostCollectionWorker:
             return (
                 dict(row, **values),
                 target,
-                (registered["configuration_observation"].get("budget") if registered else None),
+                (
+                    (registered["configuration_observation"] or {}).get("budget")
+                    if registered
+                    else None
+                ),
                 problem,
             )
 

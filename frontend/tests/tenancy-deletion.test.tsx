@@ -63,12 +63,14 @@ const preview: TenancyDeletionPreview = {
 };
 
 // Every test owns an isolated cache and API stubs; no operator session or database is used.
-function mount() {
-  const read = vi.spyOn(api, "deletionPreview").mockResolvedValue(preview);
+function mount(provider: "simulated" | "oci" = "simulated") {
+  const read = vi.spyOn(api, "deletionPreview").mockResolvedValue({
+    ...preview, tenancy: { ...preview.tenancy, provider_mode: provider },
+  });
   const write = vi.spyOn(api, "deleteTenancy").mockResolvedValue({
     operation_id: id,
     state: "queued",
-    provider_mode: "simulated",
+    provider_mode: provider,
     accepted_at: "2026-10-31T12:00:00Z",
   });
   const client = new QueryClient({
@@ -119,9 +121,24 @@ describe("Whole-tenancy deletion preview", () => {
       }),
       expect.any(AbortSignal),
     );
+    expect(c.write.mock.calls[0][0]).not.toHaveProperty("confirm_oci_user_purge");
     await userEvent.click(screen.getByRole("link", { name: "View operation" }));
     expect(c.navigate).toHaveBeenCalledWith("/operations/" + id);
     expect(c.onClose).toHaveBeenCalled();
+  });
+
+  // The approved OCI-only warning is visible before the form can authorize its wider effects.
+  it("requires consent to remove unregistered OCI users and preserve both managed accounts", async () => {
+    const c = mount("oci");
+    expect(await screen.findByText(/including users Atlas has never registered/)).toHaveTextContent(
+      "Atlas retains the automation and recovery accounts.",
+    );
+    expect(screen.getByRole("button", { name: "Initiate termination" })).toBeDisabled();
+    expect(c.write).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Initiate termination" }));
+    await screen.findByText("Termination requested");
+    expect(c.write.mock.calls[0][0]).toHaveProperty("confirm_oci_user_purge", true);
   });
 
   // Read failures discard actionable affordances and fresh previews always clear previous consent.
@@ -235,6 +252,41 @@ it("closes deletion on inventory navigation and does not open it for the next te
   page.rerender(wrap("22222222-2222-4222-8222-222222222222"));
   await screen.findByRole("button", { name: "Delete tenancy" });
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+// OCI deletion is available for idle, Atlas-created tenancies and still requires explicit consent.
+it.each([
+  { origin: "create", pending: false, available: true },
+  { origin: "import", pending: false, available: false },
+  { origin: "create", pending: true, available: false },
+] as const)("gates OCI deletion for $origin with pending=$pending", async ({ origin, pending, available }) => {
+  const tenancy = { ...preview.tenancy, provider_mode: "oci" as const, origin, has_pending_operation: pending };
+  const read = vi.spyOn(api, "deletionPreview").mockResolvedValue({ ...preview, tenancy });
+  const write = vi.spyOn(api, "deleteTenancy");
+  vi.spyOn(api, "tenancy").mockResolvedValue({
+    tenancy, people: [], memberships: [], compartment_parents: [],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <Tenancies identifier={id} expired={vi.fn()} navigate={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("heading", { name: tenancy.name });
+  const button = screen.queryByRole("button", { name: "Delete tenancy" });
+  if (available) {
+    expect(button).toBeEnabled();
+    await userEvent.click(button!);
+    expect(await screen.findByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Initiate termination" })).toBeDisabled();
+    expect(screen.queryByText(/Local simulation/)).not.toBeInTheDocument();
+    expect(screen.getByText(/initiates termination of the entire tenancy/)).toBeVisible();
+    expect(read).toHaveBeenCalledExactlyOnceWith(id, expect.any(AbortSignal));
+  } else {
+    expect(button).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  }
+  expect(write).not.toHaveBeenCalled();
 });
 
 // A durable access/rotation obligation explains why termination cannot proceed without replaying it.

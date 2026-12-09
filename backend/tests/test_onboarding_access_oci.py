@@ -16,8 +16,8 @@ from otm.tenancies.bootstrap_oci import generate_bootstrap_material
 
 
 # SDK-shaped responses contain synthetic immutable identifiers and no network-capable clients.
-def access_case():
-    c = identity_case()
+def access_case(purpose="automation"):
+    c = identity_case(purpose)
     c.binding = c.writer._binding(c.user, c.request)
     c.access = ChildAccessWriter(c.writer)
     scope = dict(tenancy_ocid=c.scope.tenancy_ocid, domain_ocid=c.scope.domain_ocid)

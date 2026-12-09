@@ -1,3 +1,4 @@
+import type {AutomationRecoveryPreview,AutomationReplacementRequest} from "./contracts";
 import type { FleetRefreshRequest, FleetRefreshReceipt, FleetRefreshStatus } from "./contracts";
 import type {SigningKeyView,SigningKeyRequest} from "./contracts";
 import type {RecoveryPasswordView,RecoveryPasswordRequest,RecoveryPasswordDisclosure} from "./contracts";
@@ -24,6 +25,7 @@ import type {
   PersonWorkflow,
   ReviewDirectory,
   ReviewQuery,
+  TenancyAttention,
   TenancyDirectory,
   TenancyDetail,
   TenancyQuery,
@@ -307,6 +309,9 @@ export const api = {
   // Queue current-month reads without trusting browser-supplied OCI source identities.
   refreshCosts(command: CostRefreshRequest) { return request<CostRefreshReceipt>("/api/costs/refresh", "POST", command); },
   // Read only registered children, not a fabricated cloud-wide tenancy inventory.
+  tenancyAttention(signal?: AbortSignal) {
+    return request<TenancyAttention>("/api/tenancies/attention", "GET", undefined, signal);
+  },
   tenancies(query: TenancyQuery, signal?: AbortSignal) {
     const params = new URLSearchParams(
       Object.entries(query).map(([key, value]) => [key, String(value)]),
@@ -319,9 +324,9 @@ export const api = {
     );
   },
   // Details include retained cleanup guidance and discovered simulated compartment parents.
-  tenancy(id: string, signal?: AbortSignal) {
+  tenancy(id: string, signal?: AbortSignal, includeCompartments = false) {
     return request<TenancyDetail>(
-      "/api/tenancies/" + encodeURIComponent(id),
+      "/api/tenancies/" + encodeURIComponent(id) + (includeCompartments ? "?include_compartments=true" : ""),
       "GET",
       undefined,
       signal,
@@ -330,6 +335,14 @@ export const api = {
   // Queue managed-user, permission, recovery-policy and key-inventory reads; GETs retain cached data.
   checkRequiredUsers(id:string, command:PresenceCheckRequest) {
     return request<ActionReceipt>("/api/tenancies/"+encodeURIComponent(id)+"/required-users/check", "POST", command);
+  },
+  // Retrieve the public portion of the existing registered key only.
+  automationRecoveryPreview(id: string, signal: AbortSignal) {
+    return request<AutomationRecoveryPreview>(`/api/tenancies/${encodeURIComponent(id)}/automation-recovery`, "GET", undefined, signal);
+  },
+  // Verify the reviewed identity with the same key without changing OCI.
+  verifyAutomationRecovery(id: string, command: AutomationReplacementRequest, signal: AbortSignal) {
+    return request<ActionReceipt>(`/api/tenancies/${encodeURIComponent(id)}/automation-recovery`, "POST", command, signal);
   },
   // Preview one exact owned perimeter; operational networks never cross this boundary.
   previewRecoveryNetworks(id:string, signal?:AbortSignal) {

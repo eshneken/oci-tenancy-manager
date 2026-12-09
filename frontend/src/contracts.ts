@@ -20,7 +20,7 @@ export type LastRotatedAt = string | null;
 export type LastRotationOperationId = string | null;
 export type OperationId1 = string | null;
 export type PreviewHash = string | null;
-export type ProviderMode = "simulated";
+export type ProviderMode = "simulated" | "oci";
 export type RetireAt = string | null;
 export type SafeCode = string | null;
 export type StartsAt = string | null;
@@ -44,7 +44,7 @@ export type Available1 = boolean;
 export type FirstDisclosureAt = string | null;
 export type OperationId2 = string | null;
 export type PreviewHash2 = string | null;
-export type ProviderMode1 = "simulated";
+export type ProviderMode1 = "simulated" | "oci";
 export type RotationDueAt = string | null;
 export type State2 =
   | "not_prepared"
@@ -65,19 +65,21 @@ export type PreviewHash3 = string;
 export type FirstDisclosureAt1 = string;
 export type OperationId3 = string;
 export type Password = string;
-export type ProviderMode2 = "simulated";
+export type ProviderMode2 = "simulated" | "oci";
 export type RequestId = string;
 export type RotationDueAt1 = string;
 export type UserName1 = string;
-export type CurrentNetworkCount = number;
+export type CurrentNetworkCount = number | null;
 export type DesiredFingerprint = string;
 export type DesiredNetworkCount = number;
 export type ExpiresAt = string;
+export type FullReplacement = boolean;
 export type ObservedFingerprint = string;
 export type PreviewHash4 = string;
-export type ProviderMode3 = "simulated";
+export type ProviderMode3 = "simulated" | "oci";
 export type TenancyId2 = string;
 export type TenancyName2 = string;
+export type AcknowledgeReplacement = true | null;
 export type Acknowledged2 = boolean;
 export type ClientRequestKey3 = string;
 export type PreviewHash5 = string;
@@ -272,7 +274,7 @@ export type State5 =
   "not_checked" | "matching" | "drifted" | "unavailable" | "stale";
 export type UnmanagedUserOcids = string[];
 export type PendingOperationId = string | null;
-export type ProviderMode4 = "simulated";
+export type ProviderMode4 = "simulated" | "oci";
 export type CheckedAt2 = string | null;
 export type DesiredFingerprint1 = string | null;
 export type MfaExemption = "not_checked" | "verified" | "drift" | "unknown";
@@ -314,7 +316,7 @@ export type AcceptedAt = string;
 export type AcceptedCount = number;
 export type JoinedCount = number;
 export type OperationIds2 = string[];
-export type ProviderMode5 = "simulated";
+export type ProviderMode5 = "simulated" | "oci";
 export type SkippedCount1 = number;
 export type Actual = string | null;
 export type ActualOverBudget = boolean;
@@ -438,6 +440,7 @@ export type Category1 = "policy" | "quota" | "budget" | "tags";
 export type EvidenceAt = string | null;
 export type Expected = string | null;
 export type Observed = string | null;
+export type Repairable = boolean;
 export type Retained = boolean;
 export type SafeCode2 =
   | (
@@ -464,6 +467,7 @@ export type IssueCount = number;
 export type LastOperationId = string | null;
 export type OverrideCategories = ("policy" | "quota" | "budget" | "tags")[];
 export type PendingOperationId1 = string | null;
+export type ProviderMode6 = "simulated" | "oci";
 export type Stale2 = boolean;
 export type State11 =
   | ("matching" | "drifted" | "unavailable" | "superseded")
@@ -474,7 +478,7 @@ export type Items = ConfigurationCheckSummary[];
 export type Page = number;
 export type PageSize = number;
 export type Pages = number;
-export type ProviderMode6 = "simulated";
+export type ProviderMode7 = "simulated" | "oci";
 export type StaleCount = number;
 export type Total = number;
 export type UnavailableCount = number;
@@ -504,6 +508,7 @@ export type IssueCount1 = number;
 export type LastOperationId1 = string | null;
 export type OverrideCategories1 = ("policy" | "quota" | "budget" | "tags")[];
 export type PendingOperationId2 = string | null;
+export type ProviderMode8 = "simulated" | "oci";
 export type Stale3 = boolean;
 export type State13 =
   | ("matching" | "drifted" | "unavailable" | "superseded")
@@ -724,6 +729,7 @@ export type UnresolvedCount = number;
 export type ClientRequestKey10 = string;
 export type ConfirmDeletion = boolean;
 export type ConfirmManager = boolean;
+export type ConfirmOciUserPurge = true | null;
 export type ConfirmShared = boolean;
 export type AppliedVersionId1 = string;
 export type ConfigurationId2 = string;
@@ -812,7 +818,9 @@ export type OwnerEmail = string | null;
 export type OwnerName = string | null;
 export type OwnerPersonId = string | null;
 export type ParentTenancyOcid = string;
-export type ProviderMode7 = "simulated" | "oci";
+export type ProviderMode9 = "simulated" | "oci";
+export type AutomationKeyIssue =
+  ("stale" | "unavailable" | "no_active" | "overdue") | null;
 export type Checking = boolean;
 export type State18 =
   "not_checked" | "present" | "missing" | "unavailable" | "stale";
@@ -924,7 +932,7 @@ export type Phase =
   | "complete"
   | "blocked"
   | "cancelled";
-export type ProviderMode8 = ("simulated" | "oci") | null;
+export type ProviderMode10 = ("simulated" | "oci") | null;
 export type PublicKey = string | null;
 export type RequestedHomeRegion = string | null;
 export type RequestedName = string | null;
@@ -977,7 +985,7 @@ export type TenancyKind = "individual" | "shared";
 export type AcceptedAt1 = string;
 export type NameAvailabilityChecked = true | null;
 export type OperationId18 = string | null;
-export type ProviderMode9 = "simulated" | "application" | "oci";
+export type ProviderMode11 = "simulated" | "application" | "oci";
 export type State21 =
   | "queued"
   | "succeeded"
@@ -1036,7 +1044,7 @@ export type Id10 = string;
 export type Name10 = string;
 export type MergePartners = PersonOption[];
 export type PendingOperationId3 = string | null;
-export type ProviderMode10 = "simulated" | "unavailable" | "oci";
+export type ProviderMode12 = "simulated" | "unavailable" | "oci";
 export type Category2 = "actionable" | "informational" | "change";
 export type Email6 = string;
 export type FirstSeenAt = string;
@@ -1066,6 +1074,9 @@ export type Page6 = number;
 export type PageSize5 = 10 | 25 | 50;
 export type Query1 = string;
 export type Sort1 = "first_seen_at" | "name" | "kind" | "status";
+export type AccessIssueCount = number | null;
+export type RecoveryAccessIssueCount = number;
+export type RecoveryPolicyDriftCount = number;
 export type CanRefreshCosts = boolean;
 export type CostsPendingCount = number;
 export type IndividualCount = number;
@@ -1077,7 +1088,7 @@ export type Page7 = number;
 export type PageSize6 = number;
 export type Pages4 = number;
 export type PendingCount2 = number;
-export type ProviderMode11 = ("simulated" | "oci" | "unavailable") | null;
+export type ProviderMode13 = ("simulated" | "oci" | "unavailable") | null;
 export type SharedCount = number;
 export type Total3 = number;
 export type TotalTenancies = number;
@@ -1143,7 +1154,7 @@ export type Page9 = number;
 export type PageSize8 = number;
 export type Pages5 = number;
 export type PendingWorkflows = number;
-export type ProviderMode12 = "simulated" | "oci" | "unavailable";
+export type ProviderMode14 = "simulated" | "oci" | "unavailable";
 export type ServerTime = string;
 export type SourceAsOf = string | null;
 export type TestResetEnabled = boolean;
@@ -1211,7 +1222,7 @@ export type Kind4 =
   | "recovery_network_repair"
   | "recovery_password"
   | "signing_key";
-export type ProviderMode13 = "simulated" | "oci";
+export type ProviderMode15 = "simulated" | "oci";
 export type ResponsibilityRevision = number | null;
 export type ResponsibleAdministratorId = string | null;
 export type ResponsibleAdministratorName = string | null;
@@ -1324,7 +1335,7 @@ export type TenancyId25 = string;
 export type UserName5 = string;
 export type AttemptNumber = number;
 export type SafeCode6 = string | null;
-export type State27 = "running" | "verified" | "needs_attention";
+export type State27 = "running" | "verified" | "needs_attention" | "failed";
 export type StepKey = string;
 export type VerifiedAt3 = string | null;
 export type Steps = OperationStepView[];
@@ -1366,7 +1377,7 @@ export type State29 =
 export type ClientRequestKey13 = string;
 export type TenancyOcid4 = string;
 export type ExecutionPaused = boolean;
-export type ProviderMode14 = "simulated";
+export type ProviderMode16 = "simulated";
 export type Name14 = string;
 export type Scenario =
   "healthy" | "access_denied" | "timeout" | "unsupported" | "unobservable";
@@ -1472,6 +1483,19 @@ export type FromAt1 = string | null;
 export type Query7 = string;
 export type Sort7 = "at" | "kind" | "actor_name";
 export type ToAt1 = string | null;
+export type Fingerprint1 = string;
+export type PreviewHash9 = string;
+export type PublicKey1 = string;
+export type TenancyId26 = string;
+export type TenancyName8 = string;
+export type UserName6 = string;
+export type UserOcid5 = string;
+export type Verified = boolean;
+export type PreviewHash10 = string;
+export type Acknowledged3 = true;
+export type ClientRequestKey14 = string;
+export type PreviewHash11 = string;
+export type UserOcid6 = string;
 
 export interface ApiContracts {
   FleetRefreshRequest: FleetRefreshRequest;
@@ -1527,6 +1551,7 @@ export interface ApiContracts {
   PersonWorkflow: PersonWorkflow;
   ReviewDirectory: ReviewDirectory;
   ReviewQuery: ReviewQuery;
+  TenancyAttention: TenancyAttention;
   TenancyDirectory: TenancyDirectory;
   TenancyDetail: TenancyDetail;
   TenancyQuery: TenancyQuery;
@@ -1546,6 +1571,10 @@ export interface ApiContracts {
   AuditDirectory: AuditDirectory;
   AuditQuery: AuditQuery;
   AuditExportQuery: AuditExportQuery;
+  AutomationRecoveryPreview: AutomationRecoveryPreview;
+  AutomationRecoveryResult: AutomationRecoveryResult;
+  AutomationRecoveryVerification: AutomationRecoveryVerification;
+  AutomationReplacementRequest: AutomationReplacementRequest;
 }
 export interface FleetRefreshRequest {
   client_request_key: ClientRequestKey;
@@ -1622,6 +1651,7 @@ export interface RecoveryNetworkPreview {
   desired_fingerprint: DesiredFingerprint;
   desired_network_count: DesiredNetworkCount;
   expires_at: ExpiresAt;
+  full_replacement?: FullReplacement;
   observed_fingerprint: ObservedFingerprint;
   preview_hash: PreviewHash4;
   provider_mode?: ProviderMode3;
@@ -1629,6 +1659,7 @@ export interface RecoveryNetworkPreview {
   tenancy_name: TenancyName2;
 }
 export interface RecoveryNetworkRequest {
+  acknowledge_replacement?: AcknowledgeReplacement;
   acknowledged: Acknowledged2;
   client_request_key: ClientRequestKey3;
   preview_hash: PreviewHash5;
@@ -1813,7 +1844,7 @@ export interface ConfigurationDriftDirectory {
   page: Page;
   page_size: PageSize;
   pages: Pages;
-  provider_mode?: ProviderMode6;
+  provider_mode?: ProviderMode7;
   stale_count?: StaleCount;
   total: Total;
   unavailable_count: UnavailableCount;
@@ -1830,6 +1861,7 @@ export interface ConfigurationCheckSummary {
   last_operation_id: LastOperationId;
   override_categories: OverrideCategories;
   pending_operation_id: PendingOperationId1;
+  provider_mode?: ProviderMode6;
   stale?: Stale2;
   state: State11;
   tenancy_id: TenancyId6;
@@ -1841,6 +1873,7 @@ export interface ConfigurationIssue {
   evidence_at: EvidenceAt;
   expected: Expected;
   observed: Observed;
+  repairable?: Repairable;
   retained?: Retained;
   safe_code: SafeCode2;
   state: State10;
@@ -1866,6 +1899,7 @@ export interface ConfigurationCheckSummary1 {
   last_operation_id: LastOperationId1;
   override_categories: OverrideCategories1;
   pending_operation_id: PendingOperationId2;
+  provider_mode?: ProviderMode8;
   stale?: Stale3;
   state: State13;
   tenancy_id: TenancyId8;
@@ -2181,6 +2215,7 @@ export interface TenancyDeletionCommand {
   client_request_key: ClientRequestKey10;
   confirm_deletion?: ConfirmDeletion;
   confirm_manager?: ConfirmManager;
+  confirm_oci_user_purge?: ConfirmOciUserPurge;
   confirm_shared?: ConfirmShared;
   context: OrganizationContext;
   kind?: Kind;
@@ -2240,7 +2275,7 @@ export interface TenancyView {
   owner_name: OwnerName;
   owner_person_id: OwnerPersonId;
   parent_tenancy_ocid: ParentTenancyOcid;
-  provider_mode: ProviderMode7;
+  provider_mode: ProviderMode9;
   required_users?: RequiredUsersSummary;
   status: Status1;
   tenancy_ocid: TenancyOcid;
@@ -2271,6 +2306,7 @@ export interface CostView1 {
 export interface RequiredUsersSummary {
   administrator_access?: AdministratorAccessView;
   automation?: UserPresenceView;
+  automation_key_issue?: AutomationKeyIssue;
   checking?: Checking;
   recovery?: UserPresenceView;
   recovery_administrator_access?: AdministratorAccessView;
@@ -2320,7 +2356,7 @@ export interface OnboardingView {
   origin: Origin1;
   owner_name: OwnerName1;
   phase: Phase;
-  provider_mode?: ProviderMode8;
+  provider_mode?: ProviderMode10;
   public_key?: PublicKey;
   requested_home_region?: RequestedHomeRegion;
   requested_name?: RequestedName;
@@ -2423,7 +2459,7 @@ export interface ActionReceipt {
   accepted_at: AcceptedAt1;
   name_availability_checked?: NameAvailabilityChecked;
   operation_id: OperationId18;
-  provider_mode: ProviderMode9;
+  provider_mode: ProviderMode11;
   state: State21;
 }
 export interface PersonWorkflow {
@@ -2439,7 +2475,7 @@ export interface PersonWorkflow {
   merge_partners: MergePartners;
   pending_operation_id: PendingOperationId3;
   person: PersonOption;
-  provider_mode: ProviderMode10;
+  provider_mode: ProviderMode12;
   review: ReviewView | null;
   shared_tenancies: SharedTenancies;
   source_present: SourcePresent;
@@ -2518,6 +2554,11 @@ export interface ReviewQuery {
   query?: Query1;
   sort?: Sort1;
 }
+export interface TenancyAttention {
+  access_issue_count?: AccessIssueCount;
+  recovery_access_issue_count: RecoveryAccessIssueCount;
+  recovery_policy_drift_count: RecoveryPolicyDriftCount;
+}
 export interface TenancyDirectory {
   can_refresh_costs?: CanRefreshCosts;
   costs_pending_count?: CostsPendingCount;
@@ -2530,7 +2571,7 @@ export interface TenancyDirectory {
   page_size: PageSize6;
   pages: Pages4;
   pending_count: PendingCount2;
-  provider_mode?: ProviderMode11;
+  provider_mode?: ProviderMode13;
   shared_count: SharedCount;
   total: Total3;
   total_tenancies: TotalTenancies;
@@ -2570,7 +2611,7 @@ export interface OrganizationDirectory {
   page_size: PageSize8;
   pages: Pages5;
   pending_workflows?: PendingWorkflows;
-  provider_mode?: ProviderMode12;
+  provider_mode?: ProviderMode14;
   server_time: ServerTime;
   source_as_of: SourceAsOf;
   test_reset_enabled?: TestResetEnabled;
@@ -2682,7 +2723,7 @@ export interface OperationSummary {
   id: Id14;
   initiated_by: InitiatedBy;
   kind: Kind4;
-  provider_mode?: ProviderMode13;
+  provider_mode?: ProviderMode15;
   responsibility_revision?: ResponsibilityRevision;
   responsible_administrator_id?: ResponsibleAdministratorId;
   responsible_administrator_name?: ResponsibleAdministratorName;
@@ -2778,7 +2819,7 @@ export interface InspectionSubmission {
 }
 export interface SandboxCatalog {
   execution_paused: ExecutionPaused;
-  provider_mode?: ProviderMode14;
+  provider_mode?: ProviderMode16;
   targets: Targets1;
 }
 export interface SandboxTarget {
@@ -2831,4 +2872,25 @@ export interface AuditExportQuery {
   query?: Query7;
   sort?: Sort7;
   to_at?: ToAt1;
+}
+export interface AutomationRecoveryPreview {
+  fingerprint: Fingerprint1;
+  preview_hash: PreviewHash9;
+  public_key: PublicKey1;
+  tenancy_id: TenancyId26;
+  tenancy_name: TenancyName8;
+  user_name: UserName6;
+  user_ocid: UserOcid5;
+}
+export interface AutomationRecoveryResult {
+  verified: Verified;
+}
+export interface AutomationRecoveryVerification {
+  preview_hash: PreviewHash10;
+}
+export interface AutomationReplacementRequest {
+  acknowledged: Acknowledged3;
+  client_request_key: ClientRequestKey14;
+  preview_hash: PreviewHash11;
+  user_ocid: UserOcid6;
 }
