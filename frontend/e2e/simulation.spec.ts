@@ -7,9 +7,17 @@ import {configurationUpdates} from "./configuration-updates";
 import { baselineAuthoring } from "./baseline-authoring";
 import { auditSelectPickers } from "./select-audit";
 import { initialMapping, mappingInventory } from "./mapping-helpers";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
+
+// Keep visual review captures local so CI spends the journey budget exercising assertions.
+async function captureLocalScreenshot(
+  target: Page | Locator,
+  options: { path: string; fullPage?: boolean },
+) {
+  if (!process.env.CI) await target.screenshot(options);
+}
 
 // Hold fixture factors only in memory; no live enrollment, browser storage, URLs or traces.
 function authenticatorCode() {
@@ -62,7 +70,7 @@ test("submit simulated success and access failure through a real separate worker
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `simulation-form-${width}.png`),
       fullPage: true,
     });
@@ -115,7 +123,7 @@ test("submit simulated success and access failure through a real separate worker
   await expect(operationsNavigation.locator(".nav-count")).toHaveCount(0, { timeout: 10000 });
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `simulation-issue-${width}.png`),
       fullPage: true,
     });
@@ -129,7 +137,7 @@ test("submit simulated success and access failure through a real separate worker
   ).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("table").scrollIntoViewIfNeeded();
-  await page.screenshot({
+  await captureLocalScreenshot(page, {
     path: resolve(".local-dev/browser/simulation-issue-list-1280.png"),
     fullPage: true,
   });
@@ -224,7 +232,7 @@ async function organizationFlows(page: Page) {
             (element) => element.scrollWidth <= element.clientWidth,
           ),
         ).toBe(true);
-        await page.screenshot({
+        await captureLocalScreenshot(page, {
           path: resolve(
             ".local-dev/browser",
             `create-metadata-form-${width}${screenshotSuffix}.png`,
@@ -278,7 +286,7 @@ async function organizationFlows(page: Page) {
         defaultAdvanced=true;latestVersion=2;
         await page.goto(originalUrl);
         await expect(panel.getByRole("link",{name:"Version 1",exact:true})).toBeVisible();
-        await page.screenshot({path:resolve(".local-dev/browser","baseline-pinned-after-publication-1280.png"),fullPage:true});
+        await captureLocalScreenshot(page, {path:resolve(".local-dev/browser","baseline-pinned-after-publication-1280.png"),fullPage:true});
       }
       if (action === "Import tenancy") {
         const target = panel.getByLabel("Tenancy OCID", { exact: true });
@@ -311,7 +319,7 @@ async function organizationFlows(page: Page) {
         expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
         await expect.poll(()=>publicKey.evaluate(field=>field.scrollHeight<=field.clientHeight&&field.scrollWidth<=field.clientWidth)).toBe(true);
         await expect(publicKey).toHaveCSS("background-color",await entry.getByLabel("Bootstrap username",{exact:true}).evaluate(field=>getComputedStyle(field).backgroundColor));
-        await panel.screenshot({path:`.local-dev/browser/instructions-${action==="Create tenancy"?"create":"import"}-closed-${width}${screenshotSuffix}.png`});
+        await captureLocalScreenshot(panel, {path:`.local-dev/browser/instructions-${action==="Create tenancy"?"create":"import"}-closed-${width}${screenshotSuffix}.png`});
       }
       await checklistToggle.focus();
       await checklistToggle.press("Enter");
@@ -344,7 +352,7 @@ async function organizationFlows(page: Page) {
             () => document.documentElement.scrollWidth <= innerWidth,
           ),
         ).toBe(true);
-        await page.screenshot({
+        await captureLocalScreenshot(page, {
           path: resolve(
             ".local-dev/browser",
             `onboarding-${action === "Create tenancy" ? "create" : "import"}-handoff-${width}${screenshotSuffix}.png`,
@@ -487,7 +495,7 @@ async function organizationFlows(page: Page) {
         for(const width of (repeatedLayout ? [320] : [1280,390,320])) {
           await page.setViewportSize({width,height:900});
           expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-          await users.screenshot({path:`.local-dev/browser/user-refresh-controls-${width}${screenshotSuffix}.png`});
+          await captureLocalScreenshot(users, {path:`.local-dev/browser/user-refresh-controls-${width}${screenshotSuffix}.png`});
         }
         await page.setViewportSize({width:1280,height:900});
         userRefreshCaptured=true;
@@ -507,6 +515,8 @@ async function organizationFlows(page: Page) {
       // The consolidated inventory reuses these exact stored facts and deep-links with focus.
       const childName=await page.getByRole("heading",{level:1}).textContent();
       await page.getByRole("link",{name:"Tenancies",exact:true}).click();
+      // Find the child independently of its position in the paginated inventory.
+      await page.getByRole("searchbox",{name:"Search tenancies",exact:true}).fill(childName!);
       const inventoryRow=page.getByRole("row").filter({has:page.getByRole("link",{name:childName!,exact:true})});
       const summary=inventoryRow.getByRole("link",{name:`Users: 2/2 present for ${childName}`});
       await expect(summary).toHaveAttribute("href",new URL(childUrl).pathname+"#required-users");
@@ -514,7 +524,7 @@ async function organizationFlows(page: Page) {
       for(const width of (repeatedLayout ? [320] : [1280,768,390,320])){
         await page.setViewportSize({width,height:900});
         await page.getByRole("table").scrollIntoViewIfNeeded();
-        await page.screenshot({path:resolve(".local-dev/browser",`required-user-inventory-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`),fullPage:true});
+        await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`required-user-inventory-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`),fullPage:true});
         const sizing=await page.evaluate(()=>({width:innerWidth,document:document.documentElement.scrollWidth,offenders:[...document.querySelectorAll("body *")].filter(e=>e.getBoundingClientRect().right>innerWidth&&!e.closest(".table-scroll")).slice(0,20).map(e=>({tag:e.tagName,class:e.className,right:e.getBoundingClientRect().right}))}));
         expect(sizing.document,JSON.stringify(sizing)).toBeLessThanOrEqual(sizing.width);
       }
@@ -642,10 +652,10 @@ async function organizationFlows(page: Page) {
         } else expect(membersBox!.y-(gridBox!.y+gridBox!.height)).toBeCloseTo(24,0);
         if(width > 1000) expect(overrideBox!.x-(costBox!.x+costBox!.width)).toBeCloseTo(24,0);
         else expect(overrideBox!.y-(costBox!.y+costBox!.height)).toBeCloseTo(24,0);
-        await keyPanel.screenshot({path:resolve(".local-dev/browser",`automation-keys-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`)});
-        await page.screenshot({path:resolve(".local-dev/browser",`tenancy-detail-spacing-${action === "Create tenancy" ? "create" : "import"}-${rolloutBox ? "baseline-update" : "no-baseline-update"}-${width}${screenshotSuffix}.png`),fullPage:true});
-        await page.locator(".tenancy-summary-grid").screenshot({path:resolve(".local-dev/browser",`tenancy-summary-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`)});
-        await users.screenshot({ path: resolve(".local-dev/browser", `required-users-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`) });
+        await captureLocalScreenshot(keyPanel, {path:resolve(".local-dev/browser",`automation-keys-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`)});
+        await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`tenancy-detail-spacing-${action === "Create tenancy" ? "create" : "import"}-${rolloutBox ? "baseline-update" : "no-baseline-update"}-${width}${screenshotSuffix}.png`),fullPage:true});
+        await captureLocalScreenshot(page.locator(".tenancy-summary-grid"), {path:resolve(".local-dev/browser",`tenancy-summary-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`)});
+        await captureLocalScreenshot(users, { path: resolve(".local-dev/browser", `required-users-${action === "Create tenancy" ? "create" : "import"}-${width}${screenshotSuffix}.png`) });
       }
       if(!assignmentRenderReviewed){
         assignmentRenderReviewed=true;
@@ -679,7 +689,7 @@ async function organizationFlows(page: Page) {
             for(const width of (repeatedLayout ? [320] : [1280,320])){
               await fixturePage.setViewportSize({width,height:900});
               expect(await fixturePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-              await fixturePage.screenshot({path:resolve(".local-dev/browser",`automation-assignment-render-only-${stale?"stale":"missing"}-${width}${screenshotSuffix}.png`),fullPage:true});
+              await captureLocalScreenshot(fixturePage, {path:resolve(".local-dev/browser",`automation-assignment-render-only-${stale?"stale":"missing"}-${width}${screenshotSuffix}.png`),fullPage:true});
             }
             expect(fixtureErrors).toEqual([]);
           }finally{
@@ -715,7 +725,7 @@ async function organizationFlows(page: Page) {
   await expect(modal.getByLabel("Tenancy name", { exact: true })).toHaveCount(
     0,
   );
-  await page.screenshot({
+  await captureLocalScreenshot(page, {
     path: resolve(".local-dev/browser/employee-action-choice-1280.png"),
     fullPage: true,
   });
@@ -756,7 +766,7 @@ async function organizationFlows(page: Page) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `organization-create-${width}.png`),
       fullPage: true,
     });
@@ -788,7 +798,7 @@ async function organizationFlows(page: Page) {
       })).toBeLessThanOrEqual(1);
     }
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await membersToolbar.screenshot({path:`.local-dev/browser/shared-members-toolbar-${width}.png`});
+    await captureLocalScreenshot(membersToolbar, {path:`.local-dev/browser/shared-members-toolbar-${width}.png`});
   }
   await page.setViewportSize({width:1280,height:900});
   await page.getByRole("button", { name: "Add member", exact: true }).click();
@@ -797,7 +807,7 @@ async function organizationFlows(page: Page) {
   for(const width of [1280,390,320]) {
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await modal.screenshot({path:`.local-dev/browser/add-shared-member-${width}.png`});
+    await captureLocalScreenshot(modal, {path:`.local-dev/browser/add-shared-member-${width}.png`});
   }
   await page.setViewportSize({width:1280,height:900});
   await modal.getByRole("button",{name:"Continue",exact:true}).click();
@@ -841,7 +851,7 @@ async function organizationFlows(page: Page) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `tenancy-inventory-${width}.png`),
       fullPage: true,
     });
@@ -878,7 +888,7 @@ async function organizationFlows(page: Page) {
   );
   await modal.getByLabel(/I reviewed the shared tenancy impact/).check();
   await modal.getByLabel(/I acknowledge the consequences/).check();
-  await page.screenshot({
+  await captureLocalScreenshot(page, {
     path: resolve(".local-dev/browser/organization-offboard-1280.png"),
     fullPage: true,
   });
@@ -1056,7 +1066,7 @@ async function organizationFlows(page: Page) {
   for(const width of [1280,390,320]) {
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await modal.screenshot({path:`.local-dev/browser/keep-without-tenancy-${width}.png`});
+    await captureLocalScreenshot(modal, {path:`.local-dev/browser/keep-without-tenancy-${width}.png`});
   }
   await page.setViewportSize({width:1280,height:900});
   await expect(modal.getByRole("checkbox")).toHaveCount(0);
@@ -1094,7 +1104,7 @@ async function reviewSelectControl(page: Page) {
     await page.setViewportSize({ width, height: 900 });
     await select.selectOption("individual");
     await select.scrollIntoViewIfNeeded();
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `select-closed-${width}.png`),
       fullPage: true,
     });
@@ -1116,7 +1126,7 @@ async function reviewSelectControl(page: Page) {
       ).toBe(true);
     }
     expect(last.x + last.width).toBeLessThanOrEqual(width);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `select-open-${width}.png`),
       fullPage: true,
     });
@@ -1180,7 +1190,7 @@ async function reviewCheckboxControl(
     expect(geometry.height).toBeGreaterThanOrEqual(16);
     expect(geometry.height).toBeLessThanOrEqual(24);
     expect(geometry.labelHeight).toBeGreaterThanOrEqual(44);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `${snapshot}-${width}.png`),
       fullPage: true,
     });

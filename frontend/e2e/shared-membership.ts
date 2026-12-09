@@ -143,12 +143,14 @@ async function capture(page:Page,name:string){
  await page.setViewportSize({width:1280,height:900});
 }
 
-// Compare durable values and original observation times through ordinary authenticated read endpoints.
+// Reuse the browser session for durable reads even while its page context reloads.
 async function savedReadFacts(page:Page,path:string){
- return page.evaluate(async childPath=>{
-  const [detail,required]=await Promise.all([fetch("/api"+childPath),fetch("/api"+childPath+"/required-users")]);
-  if(!detail.ok||!required.ok)throw new Error("Stored reads unavailable");
-  const tenancy=(await detail.json()).tenancy;
-  return {costs:tenancy.costs,users:(await required.json()).users.map((user:{presence:unknown})=>user.presence)};
- },path);
+ const [detail,required]=await Promise.all([
+  page.request.get("/api"+path),
+  page.request.get("/api"+path+"/required-users"),
+ ]);
+ expect(detail.status()).toBe(200);
+ expect(required.status()).toBe(200);
+ const tenancy=(await detail.json()).tenancy;
+ return {costs:tenancy.costs,users:(await required.json()).users.map((user:{presence:unknown})=>user.presence)};
 }
