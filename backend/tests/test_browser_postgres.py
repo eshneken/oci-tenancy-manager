@@ -242,6 +242,9 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
             str(root / "tls.crt"),
             "--ssl-keyfile",
             str(root / "tls.key"),
+            # Keep sockets available while Chromium audits controls between navigations.
+            "--timeout-keep-alive",
+            "30",
             "--no-access-log",
         ],
         env=environment,

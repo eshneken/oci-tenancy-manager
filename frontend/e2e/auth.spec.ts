@@ -99,10 +99,15 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     const direct = await page.goto(route);
     expect(direct?.status()).toBe(200);
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
-    const read = page.waitForResponse(response => response.url().includes("/api/") && response.request().method() === "GET");
-    const refreshed = await page.reload();
-    expect(refreshed?.status()).toBe(200);
-    await read;
+    await test.step(`Reload ${route} with the signed-in session`, async () => {
+      const [session, refreshed] = await Promise.all([
+        page.waitForResponse(response =>
+          new URL(response.url()).pathname === "/api/session" && response.request().method() === "GET"),
+        page.reload(),
+      ]);
+      expect(refreshed?.status()).toBe(200);
+      expect(session.status()).toBe(200);
+    });
     expect(new URL(page.url()).pathname).toBe(route);
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await auditSelectPickers(page, route.slice(1).replaceAll("/", "-"));
