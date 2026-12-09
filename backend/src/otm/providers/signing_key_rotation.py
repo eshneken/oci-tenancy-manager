@@ -77,15 +77,15 @@ class SigningKeyReplacement(Contract):
         return self
 
 
-# Safe capability results must come from a signer built only from this exact staged version.
+# Access results authenticate the exact staged signer to native IAM and its identity domain.
+# They do not re-audit administrator assignments or assert root-policy access.
 class SigningKeyProbe(Contract):
     context: RequiredUserReadContext
     version: SigningKeyVersion
     checked_at: UtcInstant
     complete: bool
     oci_identity: bool
-    identity_domain_administration: bool
-    root_configuration: bool
+    identity_domain_access: bool
 
 
 # Effect uncertainty requires read-back reconciliation, never another pair or an unrelated deletion.
@@ -112,7 +112,8 @@ class SigningKeyCustody(Protocol):
 
 # These capabilities authorize only a bound automation principal; discovery is a separate contract.
 class SigningKeyReplacementProvider(Protocol):
-    # List all pages with independent actual-user identity and coverage; no expected-user echo.
+    # List every page under an authenticated binding; retirement reuses its saved provenance.
+    # Returned native user IDs must match that independent binding; no fresh SCIM proof is implied.
     def inventory(
         self, authority: SigningKeyMaterial, context: RequiredUserReadContext
     ) -> AutomationKeyFacts: ...
@@ -125,7 +126,8 @@ class SigningKeyReplacementProvider(Protocol):
         context: RequiredUserReadContext,
     ) -> SigningKeyMutation: ...
 
-    # No old signer may satisfy this exact-version probe, even if another credential still works.
+    # The engine supplies freshly custody-verified material. No old signer may satisfy this
+    # exact-version native/domain access check, even if another credential still works.
     def probe(
         self, candidate: SigningKeyMaterial, context: RequiredUserReadContext
     ) -> SigningKeyProbe: ...
@@ -150,8 +152,7 @@ def qualified_signer(probe, version, context, started_at, finished_at):
         and version.material_created_at <= started_at < version.material_created_at + MAXIMUM_AGE
         and probe.complete
         and probe.oci_identity
-        and probe.identity_domain_administration
-        and probe.root_configuration
+        and probe.identity_domain_access
     )
 
 

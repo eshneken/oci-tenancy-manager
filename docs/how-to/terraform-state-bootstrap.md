@@ -142,6 +142,13 @@ object and API operation. It cannot constrain the policy's statement bodies, whi
 confer tenancy-wide access. Review every statement change in the protected plan and
 authorize the delegation separately per environment. [OCI IAM policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/iampolicyreference.htm)
 
+When OCI tenancy onboarding is enabled, development preserves its existing
+`manage secret-family` grant in the exact application Vault. Hosted policies grant their
+worker identity `SECRET_DELETE` for `ScheduleSecretDeletion`, and `SECRET_UPDATE` plus
+`SECRET_VERSION_DELETE` for `ScheduleSecretVersionDeletion`. The grants target the
+automation and recovery names in that environment's application Vault. Atlas independently
+checks the exact child and secret bindings. [Parent Vault cleanup](../reference/tenancy-deletion.md#parent-vault-cleanup)
+
 #### Development runtime policy migration
 
 Use an approved operator plan for the state handoff. Record the immutable OCI policy OCID, exact

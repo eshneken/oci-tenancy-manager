@@ -12,7 +12,7 @@ from pydantic import Field, model_validator
 
 from otm.contracts import Contract, Text, UtcInstant
 from otm.providers.onboarding_identity_oci import ChildIdentityScope, ChildUserBinding
-from otm.providers.read_backoff_oci import preflight_read
+from otm.providers.read_backoff_oci import preflight_read, retry_refresh_read
 
 Guid = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 
@@ -34,11 +34,19 @@ class ChildAccessReceipt(Contract):
     uploaded_at: UtcInstant | None = Field(default=None, exclude_if=lambda value: value is None)
     fingerprint: Annotated[str, Field(pattern=r"^(?:[a-f0-9]{2}:){15}[a-f0-9]{2}$")] | None = None
 
+    via_administrators: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
     # A console-only subject cannot gain an API key, and all receipt scopes must agree.
     @model_validator(mode="after")
     def bound_subject(self):
         if self.subject.scope != self.targets.scope or (self.kind == "key") != (
             self.fingerprint is not None
+        ):
+            raise ValueError("CHILD_ACCESS_RECEIPT_CHANGED")
+        if self.via_administrators and (
+            self.kind != "role" or self.subject.purpose != "automation"
         ):
             raise ValueError("CHILD_ACCESS_RECEIPT_CHANGED")
         if self.kind != "key" and self.uploaded_at is not None:
@@ -90,9 +98,29 @@ def public_fingerprint(public_pem):
 # All SDK clients come from the verified child identity writer, with no parent signer fallback.
 class ChildAccessWriter:
     # Identity scope verification is repeated at every read and immediately before egress.
-    def __init__(self, users):
+    def __init__(self, users, *, read_guard=None, candidate_auth_pending=False):
         self.users, self.scope = users, users.scope
         self.identity, self.client = users.identity, users.client
+        self.read_guard = read_guard
+        self.candidate_auth_pending = candidate_auth_pending
+
+    # When composed by the signing worker, retry only this read under its current attempt fence.
+    def _provider_read(self, method, *args, acknowledged_create=False, verify=None, **kwargs):
+        # Keep SDK retries disabled so a read has only one backoff owner.
+        def read():
+            result = method(*args, **kwargs, retry_strategy=oci.retry.NoneRetryStrategy())
+            if verify is not None:
+                verify(result.data)
+            return result
+
+        options = {"candidate_auth_pending": True} if self.candidate_auth_pending else {}
+        if acknowledged_create:
+            options["acknowledged_create"] = True
+        return (
+            retry_refresh_read(read, self.read_guard, **options)
+            if self.read_guard is not None
+            else read()
+        )
 
     # A bounded filtered singleton must account for its entire result, never a truncated first page.
     def _single(self, result):
@@ -138,23 +166,29 @@ class ChildAccessWriter:
             raise ChildAccessBlocked("CHILD_ADMINISTRATOR_TARGET_UNVERIFIED") from None
 
     # Cross-check native and SCIM group bindings and the built-in role on every privileged call.
-    def verify_targets(self, targets):
+    def verify_targets(self, targets, *, scope_verified=False):
         targets = ChildAdministratorTargets.model_validate(targets)
         if targets.scope != self.scope:
             raise ValueError("CHILD_ADMINISTRATOR_SCOPE_CHANGED")
-        self.users.verify_scope()
-        group = self.client.get_group(
+        if scope_verified:
+            if self.read_guard is None:
+                raise ValueError("CHILD_ADMINISTRATOR_SCOPE_CHANGED")
+            self.read_guard()
+        elif self.read_guard is not None:
+            options = {"candidate_auth_pending": True} if self.candidate_auth_pending else {}
+            self.users.verify_scope(read_guard=self.read_guard, **options)
+        else:
+            self.users.verify_scope()
+        group = self._provider_read(
+            self.client.get_group,
             targets.group_id,
             attributes="id,ocid,displayName,domainOcid,tenancyOcid,deleteInProgress",
-            retry_strategy=oci.retry.NoneRetryStrategy(),
         ).data
-        native = self.identity.get_group(
-            targets.group_ocid, retry_strategy=oci.retry.NoneRetryStrategy()
-        ).data
-        role = self.client.get_app_role(
+        native = self._provider_read(self.identity.get_group, targets.group_ocid).data
+        role = self._provider_read(
+            self.client.get_app_role,
             targets.role_id,
             attributes="id,app,displayName,adminRole,domainOcid,tenancyOcid,deleteInProgress",
-            retry_strategy=oci.retry.NoneRetryStrategy(),
         ).data
         if (
             group.id != targets.group_id
@@ -183,25 +217,8 @@ class ChildAccessWriter:
             receipt = ChildAccessReceipt.model_validate(receipt)
             self.verify_targets(receipt.targets)
             self.users.inspect(receipt.subject, request)
-            if receipt.kind == "group":
-                value = self.identity.get_user_group_membership(
-                    receipt.provider_id, retry_strategy=oci.retry.NoneRetryStrategy()
-                ).data
-                if (
-                    value.id != receipt.provider_id
-                    or value.user_id != receipt.subject.user_ocid
-                    or value.group_id != receipt.targets.group_ocid
-                    or value.compartment_id != self.scope.tenancy_ocid
-                    or value.lifecycle_state != "ACTIVE"
-                ):
-                    raise ValueError("CHILD_MEMBERSHIP_CHANGED")
-            elif receipt.kind == "role":
-                value = self.client.get_grant(
-                    receipt.provider_id,
-                    attributes="id,grantee,app,entitlement,grantMechanism,isFulfilled,domainOcid,tenancyOcid,deleteInProgress",
-                    retry_strategy=oci.retry.NoneRetryStrategy(),
-                ).data
-                self._grant(value, receipt)
+            if receipt.kind in {"group", "role"}:
+                self._read_direct_assignment(receipt)
             else:
                 if public_pem is None or public_fingerprint(public_pem) != receipt.fingerprint:
                     raise ValueError("CHILD_PUBLIC_KEY_CHANGED")
@@ -223,14 +240,81 @@ class ChildAccessWriter:
         except Exception:
             raise ChildAccessBlocked("CHILD_ACCESS_UNVERIFIED") from None
 
+    # The caller already authenticated this exact subject with this same child signer.
+    # Shared targets are verified once; membership and role grants remain separate reads.
+    def read_administrator_assignments(self, subject, receipts):
+        group, role = (ChildAccessReceipt.model_validate(receipt) for receipt in receipts)
+        if (
+            (group.kind, role.kind) != ("group", "role")
+            or group.subject != subject
+            or role.subject != subject
+            or group.targets != role.targets
+        ):
+            raise ValueError("CHILD_ADMINISTRATOR_TARGET_CHANGED")
+        self.verify_targets(group.targets)
+        self._read_direct_assignment(group)
+        self._read_direct_assignment(role)
+
+    # The caller verified the receipt’s bound target before this independent OCI result check.
+    def _read_direct_assignment(self, receipt, *, acknowledged_create=False):
+        if receipt.kind == "group":
+            # Retry only an exact newly acknowledged membership in its pending lifecycle.
+            def verify_membership(value):
+                if (
+                    value.id != receipt.provider_id
+                    or value.user_id != receipt.subject.user_ocid
+                    or value.group_id != receipt.targets.group_ocid
+                    or value.compartment_id != self.scope.tenancy_ocid
+                ):
+                    raise ValueError("CHILD_MEMBERSHIP_CHANGED")
+                if acknowledged_create and value.lifecycle_state == "CREATING":
+                    raise ValueError("OCI_OWNER_TRANSFER_GRANT_PENDING")
+                if value.lifecycle_state != "ACTIVE":
+                    raise ValueError("CHILD_MEMBERSHIP_CHANGED")
+
+            self._provider_read(
+                self.identity.get_user_group_membership,
+                receipt.provider_id,
+                acknowledged_create=acknowledged_create,
+                verify=verify_membership,
+            )
+        else:
+            self._provider_read(
+                self.client.get_grant,
+                receipt.provider_id,
+                acknowledged_create=acknowledged_create,
+                attributes="id,grantee,app,entitlement,grantMechanism,isFulfilled,domainOcid,tenancyOcid,deleteInProgress",
+                verify=lambda value: self._grant(
+                    value, receipt, acknowledged_create=acknowledged_create
+                ),
+            )
+
     # Bound read-only pagination explicitly; SDK convenience pagination retries outside our policy.
-    def _keys(self, user_ocid):
+    def _keys(self, user_ocid, *, check_single_page=None):
         values, seen, page = [], set(), None
         for _ in range(32):
-            response = self.identity.list_api_keys(
-                user_ocid,
-                **({"page": page} if page else {}),
-                retry_strategy=oci.retry.NoneRetryStrategy(),
+            # Retry the exact page only. A continuation page cannot establish whole-list
+            # visibility, so the optional check runs only on one complete first page.
+            def read_page(page=page):
+                result = self.identity.list_api_keys(
+                    user_ocid,
+                    **({"page": page} if page else {}),
+                    retry_strategy=oci.retry.NoneRetryStrategy(),
+                )
+                if (
+                    check_single_page is not None
+                    and page is None
+                    and not result.headers.get("opc-next-page")
+                ):
+                    check_single_page(result.data)
+                return result
+
+            response = (
+                retry_refresh_read(
+                    read_page, self.read_guard, candidate_auth_pending=self.candidate_auth_pending
+                )
+                if self.read_guard is not None
+                else read_page()
             )
             values.extend(response.data)
             page = response.headers.get("opc-next-page")
@@ -241,24 +325,32 @@ class ChildAccessWriter:
             seen.add(page)
         raise ValueError("CHILD_PUBLIC_KEY_INVENTORY_INCOMPLETE")
 
-    # Direct user grants have no group-wide or application-wide side effects.
-    def _grant(self, value, receipt):
+    # Match the direct user or the exact built-in group named by an inherited-role receipt.
+    def _grant(self, value, receipt, *, acknowledged_create=False):
+        grantee_type, grantee_id, mechanism = (
+            ("Group", receipt.targets.group_id, "ADMINISTRATOR_TO_GROUP")
+            if receipt.via_administrators
+            else ("User", receipt.subject.scim_id, "ADMINISTRATOR_TO_USER")
+        )
         if (
             value.id != receipt.provider_id
             or value.tenancy_ocid != self.scope.tenancy_ocid
             or value.domain_ocid != self.scope.domain_ocid
-            or value.is_fulfilled is not True
             or value.delete_in_progress not in (None, False)
-            or value.grant_mechanism != "ADMINISTRATOR_TO_USER"
+            or value.grant_mechanism != mechanism
             or value.grantee is None
-            or value.grantee.type != "User"
-            or value.grantee.value != receipt.subject.scim_id
+            or value.grantee.type != grantee_type
+            or value.grantee.value != grantee_id
             or value.app is None
             or value.app.value != "IDCSAppId"
             or value.entitlement is None
             or value.entitlement.attribute_name != "appRoles"
             or value.entitlement.attribute_value != receipt.targets.role_id
         ):
+            raise ValueError("CHILD_DOMAIN_GRANT_CHANGED")
+        if acknowledged_create and value.is_fulfilled is False:
+            raise ValueError("OCI_OWNER_TRANSFER_GRANT_PENDING")
+        if value.is_fulfilled is not True:
             raise ValueError("CHILD_DOMAIN_GRANT_CHANGED")
 
     # Callers commit their durable dispatch before this callback; capture precedes any readback.
@@ -285,6 +377,46 @@ class ChildAccessWriter:
             before_send()
         except Exception:
             raise ChildAccessBlocked("CHILD_ACCESS_PREFLIGHT_FAILED") from None
+        return self._dispatch(
+            kind,
+            subject,
+            request.operation_id,
+            targets,
+            capture_receipt,
+            public_pem=public_pem,
+            fingerprint=fingerprint,
+        )
+
+    # Transfer and recovery replacement supply exact subjects and already verified default targets.
+    def grant_verified_administrator(
+        self, kind, subject, operation_id, targets, *, before_send, capture_receipt
+    ):
+        if (
+            kind not in {"group", "role"}
+            or subject.purpose not in {"owner", "member", "recovery"}
+            or subject.purpose == "recovery"
+            and subject.user_name != "otm-recovery"
+            or subject.scope != self.scope
+            or targets.scope != self.scope
+            or self.read_guard is None
+        ):
+            raise ValueError("CHILD_ACCESS_TARGET_CHANGED")
+        self.users.transport_guard(self.client if kind == "role" else self.identity)
+        before_send()
+        return self._dispatch(kind, subject, operation_id, targets, capture_receipt)
+
+    # After independently checked authority and a committed send fence, dispatch exactly one grant.
+    def _dispatch(
+        self,
+        kind,
+        subject,
+        operation_id,
+        targets,
+        capture_receipt,
+        *,
+        public_pem=None,
+        fingerprint=None,
+    ):
         try:
             if kind == "group":
                 value = self.identity.add_user_to_group(
@@ -306,9 +438,7 @@ class ChildAccessWriter:
                             "attributeValue": targets.role_id,
                         },
                     },
-                    opc_retry_token=str(
-                        uuid5(request.operation_id, request.purpose + ":domain-admin")
-                    ),
+                    opc_retry_token=str(uuid5(operation_id, subject.purpose + ":domain-admin")),
                     retry_strategy=oci.retry.NoneRetryStrategy(),
                 ).data
                 identifier = value.id

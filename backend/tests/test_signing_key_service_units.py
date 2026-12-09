@@ -339,3 +339,66 @@ def test_new_recovery_window_admission(mode):
     else:
         with pytest.raises(OrganizationConflict, match="SIGNING_KEY_MAINTENANCE_REQUIRED"):
             require_signing_window_admission(c.connection, c.a.workspace_id, c.a.tenancy_id, at)
+
+
+# OCI hosts may show a registered rotation schedule without accepting a manual write.
+def test_oci_manual_rotation_can_be_disabled():
+    c = worker_case()
+    queue = Mock()
+    service = SigningKeys(c.store, c.loader, queue, provider_mode="oci", manual_requests=False)
+    with pytest.raises(OrganizationConflict, match="SIGNING_KEY_ROTATION_UNAVAILABLE"):
+        service.request(Mock(), c.a.tenancy_id, Mock())
+    c.store._write.assert_not_called()
+    assert not queue.mock_calls
+
+
+# Laptop qualification can expose only the approved waiting operation, never its successor.
+@pytest.mark.parametrize("case", ["approved", "other_operation", "attention", "overdue"])
+def test_oci_signing_qualification_is_exact_and_only_early(case):
+    c = worker_case()
+    c.row.update(state="waiting", wait_reason="signing_rotation_due")
+    if case == "attention":
+        c.row.update(state="needs_attention")
+        c.head["state"] = "attention"
+    if case == "overdue":
+        c.clock.return_value = c.old.retire_at
+    c.connection.execute.return_value = result(c.row)
+    service = SigningKeys(
+        c.store,
+        c.loader,
+        Mock(),
+        provider_mode="oci",
+        manual_requests=False,
+        qualification_operation=uuid4() if case == "other_operation" else c.row["id"],
+    )
+    view = service.project(c.connection, c.principal, c.child, c.head)
+    assert view.provider_mode == "oci" and view.available == (case == "approved")
+
+    # The temporary pilot cannot resume a held write even with a fabricated preview.
+    command = SigningKeyRequest(
+        client_request_key=uuid4(), preview_hash="a" * 64, acknowledged=True, action="resume"
+    )
+    with pytest.raises(OrganizationConflict, match="SIGNING_KEY_ROTATION_UNAVAILABLE"):
+        service.request(c.principal, c.a.tenancy_id, command)
+    c.store._write.assert_not_called()
+
+
+# A queued OCI resume remains visibly in progress without reopening held provider-read authority.
+@pytest.mark.parametrize(
+    "operation_state,expected,available",
+    [("queued", "rotating", False), ("needs_attention", "attention", True)],
+)
+def test_retained_attention_head_projects_queued_resume_as_progress(
+    operation_state, expected, available
+):
+    c = worker_case()
+    c.head["state"] = "attention"
+    c.row.update(state=operation_state, wait_reason=None)
+    c.connection.execute.return_value = result(c.row)
+    service = SigningKeys(c.store, c.loader, Mock(), provider_mode="oci")
+    view = service.project(c.connection, c.principal, c.child, c.head)
+    assert view.state == expected and view.available == available
+    assert c.head["state"] == "attention"
+    service.enqueuer.enqueue.assert_not_called()
+    c.connection.execute.return_value = result(c.head)
+    assert not signing_dispatch_allowed(c.connection, c.a.workspace_id, c.a.tenancy_id, c.clock())

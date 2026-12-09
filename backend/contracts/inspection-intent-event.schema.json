@@ -929,8 +929,11 @@
       "additionalProperties": false,
       "properties": {
         "profile": {
-          "const": "simulated-usd-utc-1",
           "default": "simulated-usd-utc-1",
+          "enum": [
+            "simulated-usd-utc-1",
+            "oci-usd-utc-1"
+          ],
           "title": "Profile",
           "type": "string"
         },
@@ -1302,6 +1305,19 @@
           "title": "Person Was Manager",
           "type": "boolean"
         },
+        "recipient_association_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recipient Association Id"
+        },
         "recipient_compartment_name": {
           "anyOf": [
             {
@@ -1325,6 +1341,20 @@
           ],
           "default": null,
           "title": "Recipient Compartment Ocid"
+        },
+        "recipient_display_name": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recipient Display Name"
         },
         "recipient_domain_ocid": {
           "anyOf": [
@@ -1373,6 +1403,11 @@
           ],
           "default": null,
           "title": "Recipient Person Id"
+        },
+        "recipient_retained_owner": {
+          "default": false,
+          "title": "Recipient Retained Owner",
+          "type": "boolean"
         },
         "recipient_scim_id": {
           "anyOf": [
@@ -1854,6 +1889,19 @@
           ],
           "default": null
         },
+        "oci_member_enrollment_operation": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oci Member Enrollment Operation"
+        },
         "oci_owner_profile": {
           "anyOf": [
             {
@@ -1866,6 +1914,19 @@
           ],
           "default": null,
           "title": "Oci Owner Profile"
+        },
+        "oci_owner_transfer": {
+          "anyOf": [
+            {
+              "const": "owner-transfer-1",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oci Owner Transfer"
         },
         "oci_resource_environment": {
           "anyOf": [
@@ -1883,6 +1944,55 @@
           ],
           "default": null,
           "title": "Oci Resource Environment"
+        },
+        "oci_retained_member_removal": {
+          "default": false,
+          "title": "Oci Retained Member Removal",
+          "type": "boolean"
+        },
+        "oci_shared_member": {
+          "anyOf": [
+            {
+              "enum": [
+                "workload-1",
+                "compartment-admin-2",
+                "consolidated-admin-3",
+                "consolidated-remove-1"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oci Shared Member"
+        },
+        "oci_termination_source": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oci Termination Source"
+        },
+        "oci_termination_user_purge": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oci Termination User Purge"
         },
         "onboarding_version": {
           "anyOf": [
@@ -2314,6 +2424,15 @@
           "title": "Policy Hash",
           "type": "string"
         },
+        "provider_mode": {
+          "default": "simulated",
+          "enum": [
+            "simulated",
+            "oci"
+          ],
+          "title": "Provider Mode",
+          "type": "string"
+        },
         "recovery_console_fingerprint": {
           "anyOf": [
             {
@@ -2394,6 +2513,19 @@
           "title": "Expires At",
           "type": "string"
         },
+        "full_replacement": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Full Replacement"
+        },
         "kind": {
           "const": "recovery_network_repair",
           "default": "recovery_network_repair",
@@ -2409,6 +2541,23 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Preview Hash",
           "type": "string"
+        },
+        "replacement_condition": {
+          "anyOf": [
+            {
+              "enum": [
+                "user_absent",
+                "grants",
+                "console"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replacement Condition"
         },
         "snapshot": {
           "$ref": "#/$defs/PresenceSnapshot"
@@ -2716,7 +2865,8 @@
         "phase": {
           "enum": [
             "setup",
-            "rotation"
+            "rotation",
+            "replacement"
           ],
           "title": "Phase",
           "type": "string"
@@ -2725,6 +2875,17 @@
           "pattern": "^[0-9a-f]{64}$",
           "title": "Policy Hash",
           "type": "string"
+        },
+        "replacement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SigningReplacementAuthority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "source_evidence_event_id": {
           "format": "uuid",
@@ -2820,6 +2981,41 @@
         "material_created_at"
       ],
       "title": "SigningKeyVersion",
+      "type": "object"
+    },
+    "SigningReplacementAuthority": {
+      "additionalProperties": false,
+      "properties": {
+        "rotation_id": {
+          "format": "uuid",
+          "title": "Rotation Id",
+          "type": "string"
+        },
+        "session_id": {
+          "format": "uuid",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "tenancy_revision": {
+          "minimum": 1,
+          "title": "Tenancy Revision",
+          "type": "integer"
+        },
+        "user_ocid": {
+          "maxLength": 256,
+          "minLength": 15,
+          "pattern": "^ocid1\\.user\\.[A-Za-z0-9.]+$",
+          "title": "User Ocid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "user_ocid",
+        "session_id",
+        "rotation_id",
+        "tenancy_revision"
+      ],
+      "title": "SigningReplacementAuthority",
       "type": "object"
     },
     "TagDefault": {

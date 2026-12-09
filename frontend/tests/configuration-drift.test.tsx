@@ -297,3 +297,46 @@ it("preserves a contextual operation URL through configuration details",async()=
  const back=await screen.findByRole("link",{name:"← Back to operation"});
  expect(back).toHaveAttribute("href",operation);await userEvent.click(back);expect(c.navigate).toHaveBeenCalledWith(operation);
 });
+
+// Existing OCI check entry points preserve read-only scope, including for confirmed drift.
+it("offers individual and fleet OCI checks through their existing controls",async()=>{
+ const c=mount({identifier:id,summary:{...child,provider_mode:"oci"},url:`/configuration/drift/${id}`});
+ await screen.findByRole("heading",{name:"Assigned configuration"});
+ expect(screen.queryByText("Read-only OCI check of the assigned configuration.")).toBeNull();
+ expect(screen.queryByText(/Read-only local simulation/)).toBeNull();
+ expect(screen.queryByRole("button",{name:/repair/i})).toBeNull();
+ await userEvent.click(screen.getByRole("button",{name:"Check now"}));
+ expect(c.start).toHaveBeenCalledWith({client_request_key:expect.any(String),tenancy_id:id},expect.any(AbortSignal));
+ c.unmount();
+ const fleet=mount({data:{...directory,provider_mode:"oci"}});
+ await screen.findByRole("region",{name:"Configuration check results"});
+ expect(screen.queryByText("Read-only OCI check of the assigned configuration.")).toBeNull();
+ await userEvent.click(screen.getByRole("button",{name:"Check all tenancies"}));
+ expect(fleet.start).toHaveBeenLastCalledWith({client_request_key:expect.any(String),tenancy_id:null},expect.any(AbortSignal));
+ await screen.findByText(/Check request accepted/);
+});
+
+
+it("offers live repair only for selected eligible differences",async()=>{
+ const budget:ConfigurationIssue={...policy,category:"budget",repairable:true,expected:'{"monthly_amount":"762"}',observed:'{"monthly_amount":"901"}'};
+ const tags:ConfigurationIssue={...policy,category:"tags",repairable:false};
+ const c=mount({identifier:id,summary:{...child,provider_mode:"oci",categories:[budget,tags]}});
+ const preview=vi.spyOn(api,"previewConfigurationRepair").mockResolvedValue({
+  baseline:{id,version_number:4} as never,tenancy_id:id,ready_count:1,pending_count:0,blockers:[],preview_hash:"a".repeat(64),
+  repair_expected:{budget:budget.expected!},repair_observed:{budget:budget.observed!},
+ });
+ const submit=vi.spyOn(api,"startConfigurationUpdate").mockResolvedValue({operation_id:op,state:"queued",provider_mode:"oci",accepted_at:time});
+ vi.spyOn(api,"configurationProgress").mockResolvedValue({operation_id:op,state:"succeeded",change_kind:"repair",baseline:{id,version_number:4} as never,targets:[],can_retry:false});
+ await userEvent.click(await screen.findByRole("button",{name:"Repair configuration"}));
+ const dialog=within(screen.getByRole("dialog"));
+ expect(dialog.getByRole("checkbox",{name:/Monthly budget/})).toBeChecked();
+ expect(dialog.queryByRole("checkbox",{name:/Tag defaults/})).toBeNull();
+ await userEvent.click(dialog.getByRole("button",{name:"Preview repair"}));
+ expect(preview).toHaveBeenCalledWith({tenancy_id:id,categories:["budget"]},expect.any(AbortSignal));
+ expect(await dialog.findByText("Observed at last check")).toBeVisible();
+ expect(dialog.queryByText(/worker will recheck access/i)).toBeNull();
+ await userEvent.click(dialog.getByRole("button",{name:"Repair selected objects"}));
+ expect(submit).toHaveBeenCalledWith(expect.objectContaining({tenancy_id:id,repair_categories:["budget"]}),expect.any(AbortSignal));
+ expect(await screen.findByText(/Selected objects verified/)).toBeVisible();
+ c.client.clear();
+});

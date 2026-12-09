@@ -67,8 +67,9 @@ def require_network_repair(authority, command):
 # Adapters cannot certify writes by returning desired values or changing unrelated policy facts.
 class RecoveryNetworkRepair:
     # Composition selects the provider and aware UTC clock; construction performs no I/O.
-    def __init__(self, provider: RecoveryNetworkProvider, clock):
+    def __init__(self, provider: RecoveryNetworkProvider, clock, *, readback=None):
         self.provider, self.clock = provider, clock
+        self.readback = readback
 
     # Fresh exact authority is required even when a prior UI check already confirmed drift.
     def preview(self, command):
@@ -88,10 +89,10 @@ class RecoveryNetworkRepair:
             raise ProviderContractError("RECOVERY_NETWORK_REPAIR_BLOCKED") from None
 
     # Recheck authority before a conditional write; unexpected output remains an unknown effect.
-    def apply(self, authority, *, before_write=None):
+    def apply(self, authority, *, before_write=None, just_verified=False):
         command = authority.command
         try:
-            current = self.preview(command)
+            current = authority if just_verified else self.preview(command)
         except ProviderContractError:
             return RecoveryNetworkOutcome(effect="none")
         if (
@@ -107,26 +108,28 @@ class RecoveryNetworkRepair:
             )
             if outcome.effect != "known":
                 return RecoveryNetworkOutcome(effect=outcome.effect)
-            capture = outcome.capture
             started = self.clock()
             readback = RecoveryNetworkAuthority.model_validate(
-                self.provider.inspect_network_authority(command)
+                (self.readback or self.provider.inspect_network_authority)(command)
             )
             ended = self.clock()
+            capture = RecoveryConsoleCapture(
+                binding=command.binding,
+                scim_resource_id=command.target.scim_resource_id,
+                facts=readback.facts,
+            )
             if (
-                capture is None
-                or readback.command != command
+                readback.command != command
                 or not started <= readback.captured_at <= ended
                 or ended - started > timedelta(seconds=30)
-                or capture.facts != readback.facts
-                or capture.binding != command.binding
-                or capture.scim_resource_id != command.target.scim_resource_id
+                or outcome.capture is not None
+                and outcome.capture != capture
                 or capture.facts.model_dump(exclude={"perimeter"})
                 != current.facts.model_dump(exclude={"perimeter"})
                 or evaluate_console(command, capture.facts).state != "verified"
             ):
                 raise ValueError("RECOVERY_NETWORK_READBACK_INVALID")
-            return outcome
+            return RecoveryNetworkOutcome(effect="known", capture=capture)
         except Exception:
             # Once a write may have been sent, an exception cannot be relabeled safe to retry.
             return RecoveryNetworkOutcome(effect="unknown")

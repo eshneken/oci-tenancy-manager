@@ -49,6 +49,27 @@
     "0044-oci-managed-connection.sql": "27d25fed9fd8e6ab10d5ffc816f36753dbfeeaf31d99b1fb757c430adb23487b",
     "0045-oci-credential-worker-evidence.sql": "ff5477ddc1081202d566f3b2f129e4d80aaf6e6b6e0e319f1139593fd94b6365",
     "0046-oci-management-guards.sql": "91fd6abdd280535097954202130950b83973231dd41cbc70e38f45f2f716c67d",
-    "0047-oci-console-group-ownership.sql": "b07e0087da72aeffeea9b954c47f33e69c3ea9f854de5740451ce827f8dfd80f"
+    "0047-oci-console-group-ownership.sql": "b07e0087da72aeffeea9b954c47f33e69c3ea9f854de5740451ce827f8dfd80f",
+    "0048-oci-user-presence.sql": "733c9bb437cc32f16aeea73256e555ef7af8fcda9f632b95ef2029c9a212d1e4",
+    "0049-oci-tenancy-overrides.sql": "815224a66740bf8b01eade47d550e7c3febd7fa7e9ecb51c111df81733ac1b87",
+    "0050-oci-override-rejection.sql": "345fe4dbdb9d0f519dda298f4c30c24c066a49284baacdf9cdd0b52de7cd7fea",
+    "0051-oci-configuration-repair.sql": "22298cf84358eea5a78ef53f781d63ed854eacba0ee7f0148ee9aeeaa3bc2766",
+    "0052-oci-configuration-recreation.sql": "6c3b428caa00104778141aaa26ef0498306f91a524fc9b26090d73f0809e5eac",
+    "0053-oci-tag-reactivation.sql": "910f8dd6ea7b3ee435b38088a08454286df9488e088885e07a8b1bb2ae72471b",
+    "0054-oci-namespace-reactivation.sql": "6d8a381a60c7ed006ff39c2a6d96e9028bccb0cde8089789a1b82445b3a4d98a",
+    "0055-oci-namespace-recreation.sql": "ea200cfd6d40fdd37848e663728190a7b3ffbbc27a91c2e9b975c6fbc5c65287",
+    "0056-oci-baseline-rollout.sql": "b99fc9633321638c33c2ea8fea297df6c04d5628a927cd8ed72c17ead8aa3337",
+    "0057-oci-shared-members.sql": "02d385ee2973f25e0fdb1f34e1aff08b4aefbe0d0671f955a34306dc0f8f3f25",
+    "0058-oci-per-member-policy.sql": "3bf771fd789e2c6e62d284faed88aa54cebde9dde6e54be35c85fffa70cd7d84",
+    "0059-oci-consolidated-member-policy.sql": "c75ca499732c59187a44223ad208d5113cf203de0ca4952213a0da7964fc3b11",
+    "0060-oci-shared-member-removal.sql": "6578b0992f6e3e3266c3f1ad455e6c07e152e1ad1251ec9b9d0e6e3f84dfa3ac",
+    "0061-oci-owner-transfer.sql": "4e2331c9b427e2a9ecf719deedf73636136bcb7fbac66becd2759e0088ceb852",
+    "0062-oci-retained-owner-transfer.sql": "2f320bf62dc27578d11e1d3160d92c799bdd56c65b62abb32b74642af8a03f42",
+    "0063-oci-retained-member-removal.sql": "144a59b9560b2a47d3f5b9c4a153505b487ea1de2d93afa14a46f11bd7c9b1e3",
+    "0064-oci-tenancy-termination.sql": "c7bfc08521e624b2a37684b554908985343d7ac8b7f9246a6e1f965fabc51e68",
+    "0065-oci-recovery-preflight.sql": "4a43fcd5ad8ca8c36f33bebd0d0915a95246fe8e7efc81018a9cc09221034798",
+    "0066-oci-recovery-installation-readback.sql": "e4285d67a0f5f80f0febbeb20cc0ffb8461d0a990b803c044049d3e98e724250",
+    "0067-oci-recovery-network-reservation.sql": "daa66c041ae2c14de8eb8fe198ac10e11dd91b29a326b2b657717196551e868a",
+    "0068-oci-recovery-replacement.sql": "5d0d13ae5d7863164e32ce095170a6e206d065f8fcd9e4a6e9b488242e78b554"
   }
 }

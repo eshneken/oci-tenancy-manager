@@ -28,6 +28,10 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
     owner_person_id:id,owner_name:view.owner_name,owner_email:"owner@example.test",manager_name:null,
     leader_name:null,lob_name:null,member_count:1,operation_id:op,operation_state:"waiting",
     verified_at:null,created_at:time,cleanup_count:0};
+  const presenceOperation="55555555-5555-4555-8555-555555555555";
+  const inventory={state:"known",checked_at:time,age_as_of:time,operation_id:presenceOperation,
+    keys:[{provider_key_id:"synthetic-key",fingerprint:"ab:".repeat(15)+"ab",created_at:time,age_state:"within_limit"}]};
+  let presenceSubmitted=false, presenceCompleted=false, accessReads=0;
   await page.route("**/api/**",async route=>{
     const request=route.request(),path=new URL(request.url()).pathname;
     let json:unknown;
@@ -39,7 +43,13 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
         content:{policy_statements:["Allow group Example to read all-resources in tenancy"],quota_statements:["set example quota example-count to 1 in tenancy"],monthly_budget_amount:"200",budget_currency:"USD",budget_period:"MONTHLY",tag_namespace:"OTM",tag_defaults:[{key:"Owner",value:"${iam.principal.name}"},{key:"PrincipalType",value:"${iam.principal.type}"},{key:"Created",value:"${oci.datetime}"}]}},
       latest:null,selected:null,items:[],total:0,page:1,pages:1,page_size:10};
     else if(path==="/api/email-policy")json={environment:"local",redirected:true,effective_test_email:"capture@example.test"};
+    else if(path==="/api/tenancies/attention")json={access_issue_count:0};
+    else if(path==="/api/configuration/drift")json={confirmed_count:0};
+    else if(path==="/api/configuration/updates/preview")json={baseline:null,blockers:[],ready_count:0};
     else if(path==="/api/operations")json={items:[],total:0,page:1,pages:1,page_size:10,attention_count:view.issue_code==="OCI_CREATION_PREFLIGHT_BLOCKED"||view.available_actions.includes("finalize_setup")?1:0};
+    else if(path==="/api/operations/"+presenceOperation)json={operation:{id:presenceOperation,kind:"required_user_check",state:"succeeded",stage:"Required-user presence check complete",
+      provider_mode:"oci",title:"Check required users",accepted_at:time,updated_at:time,completed_at:time,initiated_by:"Synthetic operator",
+      target_tenancy_ocid:child},steps:[],events:[{kind:"required_user_check_outcome",at:time,automation_keys:inventory}],events_limited:false};
     else if(path==="/api/operations/"+op)json={operation:{id:op,kind:"organization_action",state:"needs_attention",
       stage:view.issue_code==="OCI_CREATION_PREFLIGHT_BLOCKED"?"OCI creation preflight needs attention":view.available_actions.includes("finalize_setup")?"Review finalization and retire temporary access":"Verify child recovery before retiring temporary access",provider_mode:"oci",guided_onboarding:true,
       result_tenancy_id:view.issue_code==="OCI_CREATION_PREFLIGHT_BLOCKED"?null:id,title:"Create child tenancy",target_label:"synthetic-child",target_tenancy_ocid:child,
@@ -47,7 +57,31 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
     else if(path==="/api/organization/reviews")json={items:[],total:0,page:1,pages:1,page_size:10,actionable_count:0};
     else if(path==="/api/oci/discovery/status")json={enabled:true,provider_mode:"oci"};
     else if(path==="/api/oci/discovery")json={parent_tenancy_ocid:parent,organization_id:"synthetic-org",observed_at:time,regions:[],tenancies:[]};
-    else if(path==="/api/tenancies/"+id)json={tenancy:tenant,memberships:[],people:[],compartment_parents:[],onboarding_operation_id:op};
+    else if(path==="/api/tenancies/"+id)json={tenancy:tenant,memberships:[],people:[],compartment_parents:[],onboarding_operation_id:tenant.status==="active"?null:op};
+    else if(path==="/api/tenancies/"+id+"/required-users/check"&&request.method()==="POST"){
+      presenceSubmitted=true;
+      json={operation_id:presenceOperation,state:"queued",provider_mode:"oci",accepted_at:time};
+    }
+    else if(path==="/api/tenancies/"+id+"/required-users"&&request.method()==="GET"&&tenant.status==="active")
+      json={tenancy_id:id,tenancy_status:"active",provider_mode:"oci",check_available:true,signing_rotation_available:true,
+        pending_operation_id:presenceSubmitted&&!presenceCompleted ? presenceOperation : null,
+        recovery_console:presenceCompleted ? {state:"verified",mfa_exemption:"verified",network_boundary:"verified",checked_at:time,operation_id:presenceOperation} : undefined,
+        automation_keys:presenceCompleted ? inventory : undefined,
+        users:["automation","recovery"].map(purpose=>({purpose,identity_state:"recorded",
+          administrator_access:presenceCompleted ? {group:"verified",domain_role:"verified",checked_at:time,operation_id:presenceOperation,stale:false} : undefined,
+          presence:presenceCompleted ? {state:"present",checked_at:time,operation_id:presenceOperation,stale:false} : {state:"not_checked",stale:false},identity:{
+          user_name:"otm-"+purpose,user_ocid:"ocid1.user.oc1..synthetic"+purpose,
+          domain_ocid:"ocid1.domain.oc1..synthetic",scim_resource_id:"synthetic-"+purpose,
+          recorded_at:time,retired_at:null,source_operation_id:op,
+        }}))};
+    else if(path==="/api/tenancies/"+id+"/signing-key-rotation"&&request.method()==="GET")
+      json={tenancy_id:id,tenancy_name:tenant.name,provider_mode:"oci",state:"scheduled",available:false,
+        generation:1,operation_id:presenceOperation,starts_at:time,retire_at:time};
+    else if(path==="/api/tenancies/"+id+"/administrator-access"&&request.method()==="GET"){
+      accessReads++;
+      json={tenancy_id:id,tenancy_name:tenant.name,provider_mode:"oci",state:"unavailable",available:false,
+        user_name:"otm-recovery"};
+    }
     else if(path==="/api/tenancy-onboarding/"+op){
       if(request.method()==="POST"){
         const command=request.postDataJSON();commands.push(command);
@@ -198,6 +232,43 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   await expect(page.getByRole("alert")).toContainText("Unable to load this operation");
   await expect(page.getByRole("heading",{name:"Operation",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Import inspection",exact:true})).toHaveCount(0);
+  tenant.status="active";
+  await page.goto("/tenancies/"+id);
+  const users=page.getByRole("region",{name:"Required users",exact:true});
+  await expect(users.getByText("otm-automation",{exact:true})).toBeVisible();
+  await expect(users.getByText("otm-recovery",{exact:true})).toBeVisible();
+  await expect(users.getByText(/simulated data/i)).toHaveCount(0);
+  await expect(users.getByRole("button",{name:"Request password"})).toBeEnabled();
+  const readsBeforeRefresh=accessReads;
+  await users.getByRole("button",{name:"Refresh user data"}).click();
+  await expect(users.getByRole("button",{name:"Refreshing user data…"})).toBeDisabled();
+  presenceCompleted=true;
+  await expect(users.getByText("Present",{exact:true})).toHaveCount(2);
+  await expect(users.getByText("Verified in OCI",{exact:true})).toHaveCount(6);
+  const keyInventory=page.getByRole("region",{name:"Automation signing keys"});
+  await expect(keyInventory.getByText("OCI inventory")).toBeVisible();
+  await expect(keyInventory.getByText("Next rotation scheduled")).toBeVisible();
+  await expect(keyInventory.getByRole("button",{name:"Rotate key"})).toHaveCount(0);
+  await expect(users.getByRole("button",{name:"Request password"})).toBeEnabled();
+  await expect.poll(()=>accessReads).toBeGreaterThan(readsBeforeRefresh);
+  await users.getByRole("button",{name:"Request password"}).click();
+  const recoveryDialog=page.getByRole("dialog",{name:"Administrator access"});
+  await expect(recoveryDialog.getByRole("button",{name:"Get password"})).toBeDisabled();
+  await expect(recoveryDialog.getByText(/local simulation/i)).toHaveCount(0);
+  await recoveryDialog.getByRole("button",{name:"Close",exact:true}).click();
+  await expect(keyInventory.getByText("ab:".repeat(15)+"ab",{exact:true})).toBeVisible();
+  await expect(users.getByRole("link",{name:/View presence check/}).first())
+    .toHaveAttribute("href",new RegExp("/operations/"+presenceOperation));
+  for(const width of [1280,390,320]){
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+  await users.getByText("Identity details",{exact:true}).first().click();
+  await expect(users.getByRole("link",{name:"View setup operation"}).first())
+    .toHaveAttribute("href","/operations/"+op+"?returnTo="+encodeURIComponent("/tenancies/"+id));
+  await keyInventory.getByRole("link",{name:/View automation signing-key inventory check/}).click();
+  await expect(page).toHaveURL(new RegExp("/operations/"+presenceOperation));
+  await expect(page.getByRole("region",{name:"Automation signing keys"}).getByText("OCI inventory")).toBeVisible();
   expect(unhandled).toEqual([]);expect(errors).toEqual([]);
 });
 
@@ -214,6 +285,8 @@ test("OCI duplicate Close dismisses the error and preserves the creation form",a
   else if(path==="/api/branding")json={display_name:"Synthetic Atlas fixture",logo_url:null,icon_url:null};
   else if(path==="/api/auth/sso/status")json={enabled:true};
   else if(path==="/api/email-policy")json={environment:"local",redirected:true,effective_test_email:"capture@example.test"};
+  else if(path==="/api/tenancies/attention")json={access_issue_count:0};
+  else if(path==="/api/configuration/drift")json={confirmed_count:0};
   else if(path==="/api/oci/discovery/status")json={enabled:true,provider_mode:"oci"};
   else if(path==="/api/oci/discovery")json={parent_tenancy_ocid:parent,organization_id:"synthetic-org",observed_at:time,regions:[],tenancies:[]};
   else if(path==="/api/organization/reviews")json={items:[],total:0,page:1,pages:1,page_size:10,actionable_count:0};

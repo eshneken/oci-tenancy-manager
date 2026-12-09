@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "access_issue_count": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Access Issue Count"
+    },
+    "recovery_access_issue_count": {
+      "minimum": 0,
+      "title": "Recovery Access Issue Count",
+      "type": "integer"
+    },
+    "recovery_policy_drift_count": {
+      "minimum": 0,
+      "title": "Recovery Policy Drift Count",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "recovery_policy_drift_count",
+    "recovery_access_issue_count"
+  ],
+  "title": "TenancyAttention",
+  "type": "object"
+}

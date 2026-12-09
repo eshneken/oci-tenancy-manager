@@ -1,8 +1,8 @@
 # Selected configuration repair
 
 Configuration drift detail now supports an explicit preview and confirmation for selected confirmed
-Missing/Different categories. The current capability is simulated, using the existing native
-configuration worker. There is no live OCI call, scheduler, simulation-control UI or new table.
+Missing/Different categories. Both paths use the existing native configuration worker. The [OCI path](#live-oci-configuration-repair)
+supports in-place repair and confirmed missing-object recreation.
 [Check semantics](configuration-drift.md) and [assigned baseline/overrides](tenancy-overrides.md)
 remain authoritative; repair never chooses the latest publication or creates a desired revision.
 
@@ -22,9 +22,9 @@ bindings before writing. Only the selected owned objects can be changed. The ass
 accepted statement-list/budget overrides are preserved, even if a newer baseline is published.
 Owner-created objects and unrelated resources are outside scope.
 
-All four categories are independently read after selected writes. Complete selected readback plus
-complete overall observation permits completion; unselected differences remain confirmed drift.
-Only an all-matching read advances the whole-configuration verification time. A failed/incomplete
+Complete selected readback plus complete overall observation permits completion; unselected
+differences remain confirmed drift. The simulator advances the whole-configuration verification
+time only when all categories match. A failed/incomplete
 read leaves the operation unverified and prior findings open, preserving partial local effects for
 an explicit supported retry in Operations. It does not seal a misleading success check. A changed
 assignment/binding is a blocked target, not authorization to adopt another object.
@@ -46,12 +46,14 @@ preserves them. A full browser reload requires reviewing Operations before new w
 
 The first dispatch requires the original observation fingerprint. A known partial local attempt may
 retry after independently rereading the same retained bindings; its own partial effects do not
-invalidate the original target. Workspace/administrator/operation/child locking serializes local
-reads and writes. Completion advances the tenancy revision and seals current-context evidence in
+invalidate the original target. Workspace, administrator, operation and child locks serialize
+local state changes. OCI requests run outside database transactions. Completion advances the
+tenancy revision and seals current-context evidence in
 that same transaction. Older queued checks become superseded and cannot green the repaired context.
 Repeated native deliveries skip verified targets and cannot duplicate the sealed check.
 
-No migration is required: new fields are typed immutable intent JSON. Existing accepted update
+The original simulator path required no migration. Repair fields are typed immutable intent JSON.
+Existing accepted update
 JSON remains readable, and request hashing omits empty new fields to retain replay compatibility.
 The [configuration model](../engineering-design/10-configuration-data-model.md) still describes the
 larger future OCI binding model. This local implementation does not qualify real OCI recreation,
@@ -90,3 +92,89 @@ aggregate namespace/default bundle. These tests do not qualify all real OCI tag 
 syntax, credentials, permissions, network failures or new identities after recreation. All
 [live manual cases](../how-to/configuration-drift-runbook.md#pending-real-oci-manual-validation)
 remain Pending. The earlier single-policy browser checkpoint remains dated history.
+
+## Live OCI configuration repair
+
+The OCI path updates present, owned policy statements, quota statements and monthly budget amounts.
+It also recreates confirmed missing policy, quota and budget objects, tag defaults and the
+missing tag definitions those defaults depend on. **Check now** captures fresh evidence in the
+child's home region. A provider 404 alone does not establish absence. An authorized inventory
+must cover the original slot and exclude both the old ID and a competing object. Denied,
+truncated or conflicting reads cannot authorize recreation. A same-name replacement remains
+outside Atlas ownership.
+
+When a complete child inventory proves the managed namespace was deleted, OCI's cascade also
+establishes absence of its managed definitions. Atlas reads the compartment's tag-default
+inventory once per check, identifies any surviving defaults by their original IDs and parents,
+and previews the full assigned tag configuration. Repair creates and verifies a replacement
+namespace first, then each assigned definition and its default. The worker activates the new
+namespace and child bindings together after complete readback. Existing resource tag values
+removed by OCI during deletion are outside the assigned configuration restored by this operation.
+On a one-page inventory path with N retained defaults, repair uses 9 + 4N GETs and 1 + 2N
+creates. The count includes the shared Vault and tenancy reads, the namespace absence and
+readback, the destination inventory and readback for each child, and the final reads of policy,
+quota and budget. A default that was already absent adds its original-ID preflight GET. A
+later delivery reconciles any acknowledged replacement ID and reuses verified bindings without
+resending creates. Unacknowledged default creates remain held for review.
+
+OCI can retain a default after its tag definition is deleted, including defaults that appear as
+Failed in the console and return 404 on direct lookup. Once Atlas confirms the definition is
+gone, the child inventory can identify the retained default by its original ID and parent.
+Repair verifies the new definition and checks the destination slot before creating a default
+with the assigned value. Atlas records the new bindings after readback. The old default stays
+in OCI and continues to count toward the compartment limit until removed separately.
+
+A retired, owned tag definition with matching configuration is confirmed drift. Repair reactivates
+that exact definition with an ETag-conditional update and verifies that it is active before
+recreating missing dependent defaults. The tag definition retains its OCI ID. Retirement requires
+one preflight GET, at most one update and one readback on the normal path. The verified readback
+also covers the parent for default creation and the final tag observation in the same delivery.
+
+An owned retired namespace is also repairable. Atlas reactivates the namespace and verifies it
+is active before individually reactivating the reviewed retired definitions. Existing matching
+defaults keep their bindings. OCI's namespace update has no If-Match option. Atlas compares
+the reviewed ETag during the final preflight, changes only the retirement flag on the exact
+namespace ID, and independently verifies the result before proceeding. OCI can accept a concurrent
+change after the namespace preflight.
+
+The preview and confirmation require a complete latest check and bind it to the assignment, effective values and
+selected IDs using local records. Budget comparisons show the observed amount. Policy and quota
+previews show observed statement counts and exact assigned statements. Raw OCI statement text
+stays out of persisted check evidence. A worker verifies the selected fingerprints before
+conditional updates and independently reads back each selected object. Only selected targets
+can receive a write. The stored baseline and override assignment remain intact.
+
+A normal in-place policy, quota or budget repair for M selected categories and N assigned tag
+defaults uses 7 + 2N + M GETs and at most M conditional updates. Two parent Vault reads and one
+native tenancy read are shared.
+Each selected preflight GET reads its exact object and supplies the conditional-update ETag.
+Selected readbacks also serve as that object's final observation during the same delivery. On a
+later delivery, the worker rereads previously verified objects for fresh evidence and skips their
+writes. If a previously verified object has drifted again, the new finding stays visible for a
+separate repair. The worker reads each remaining object once. Each eligible GET uses scoped bounded
+backoff, with no mutation replay.
+An uncertain write is read-only reconciled, and earlier verified writes remain sealed.
+Changed observation before the first dispatch releases the tenancy for a fresh review.
+
+Recreation uses the onboarding create request with the assigned baseline and any accepted
+overrides. The worker rechecks absence immediately before a single create for each selected leaf.
+When a tag definition is missing, the worker verifies its replacement before creating the default
+against the new tag OCID. It saves an acknowledged replacement ID before verification and seals
+new bindings together when selected writes are verified and the final check is complete.
+An ambiguous create can reconcile a uniquely marked replacement by exact ID and values. OCI tag
+defaults cannot carry a dispatch marker, so a lost acknowledgement with no retained ID needs
+operator review. No ambiguous create is resent.
+
+Recreation checks the destination with a bounded inventory search and normally verifies the
+original ID first. Definitions under a verified replacement namespace and orphaned defaults
+use the new parent and destination inventory directly. The replacement GET supplies that
+leaf's final observation. An existing shared tag parent GET also supplies its final observation.
+Budget recreation adds a second inventory search after exact-ID readback because budget display
+names can collide. Each inventory page uses its own bounded retry and checks current authority.
+
+Verified selected writes and complete readback release the reservation and seal current check
+evidence. Unselected differences remain visible. An incomplete read keeps the reservation and
+the earlier confirmed findings; a selected repair does not advance whole-configuration verification fields.
+Migrations 0051 through 0055 restrict reservation, release and binding updates to worker-protected
+evidence for the exact child. Repair leaves the original onboarding proof in the audit history.
+The navigation badge uses the existing confirmed-tenancy count from stored evidence.

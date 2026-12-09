@@ -1,5 +1,20 @@
 # Documentation
 
+- [OCI assigned baseline check](reference/configuration-drift.md#oci-assigned-baseline-check) — the read-only tenancy details check and its call budget.
+
+- [Exact retired Vault version cleanup](reference/oci-read-retry-audit.md#exact-retired-vault-version-cleanup--3-december-2026) — predecessor receipt, one-send scheduling and separate cleanup disposition; [live qualification Pending](how-to/real-oci-test-manifest.md#retired-vault-version-worker-cleanup--3-december-2026).
+
+- [300-second initial pause experiment](reference/oci-read-retry-audit.md#300-second-initial-pause-experiment) — latest 8445 timing change and baseline.
+- [Simplified signing rotation](reference/oci-read-retry-audit.md#simplified-signing-rotation--3-december-2026) — current four-GET candidate proof, one-send CURRENT/retirement and 41-GET source model; [live qualification Pending](how-to/real-oci-test-manifest.md#simplified-signing-rotation--3-december-2026).
+
+- [Candidate proof endpoint propagation](reference/oci-read-retry-audit.md#candidate-proof-across-independently-accepting-endpoints--3-december-2026) — exact-candidate authentication recovery across proof reads.
+
+- [Staging exception recovery and held resume](reference/oci-read-retry-audit.md#staging-exception-recovery-and-held-resume--3-december-2026) — original version reconciliation, guarded resume and live qualification.
+
+- [Confirmed signing-key CURRENT publication](reference/oci-read-retry-audit.md#confirmed-signing-key-current-publication--3-december-2026) — exact confirmed version, one conditional promotion and read-only replay.
+
+- [Automatic signing propagation recovery](reference/oci-read-retry-audit.md#queued-propagation-recovery--3-december-2026) — bounded native deferral, exact receipts and pending live verification.
+
 - [Vault retirement readback correction](how-to/real-oci-test-manifest.md#vault-retirement-readback-correction--2-december-2026) — synthetic and live disposable-secret qualification of automatic reads without repeated scheduling.
 
 - [Second-child completion and owner restoration](how-to/real-oci-test-manifest.md#second-child-finalization-and-owner-restoration--2-december-2026) — verified cleanup, preserved history, timing fixes and pending fresh-flow qualification.
@@ -21,7 +36,9 @@ are not competing implementation instructions or proof of real OCI behavior.
 [review simulator on8443](https://localhost:8443) is preserved separately from the explicitly approved
 [OCI laptop development instance on8445](how-to/laptop-oci-development.md).
 The [former8444 instance is retired](how-to/parallel-local-instance.md).
-Interactive recovery-network repair testing is [deferred until real OCI](reference/recovery-network-repair.md#manual-local-checkpoint-runbook).
+[OCI recovery replacement and canonical Console names](reference/recovery-network-repair.md#full-oci-recovery-replacement) and [recovery write backoff](reference/recovery-network-repair.md#recovery-replacement-write-throttling) have [pending operator cases](how-to/real-oci-test-manifest.md#full-oci-recovery-replacement-qualification). The [OCI write throttling inventory](reference/oci-read-retry-audit.md#explicit-oci-write-throttling) tracks the covered dispatch boundaries.
+
+[Shared OCI write backoff qualification](how-to/real-oci-test-manifest.md#shared-oci-write-backoff-qualification) tracks live results for the newly connected writes.
 Earlier dated preservation receipts remain historical evidence.
 
 - [Refresh all tenancy data: fleet scope, progress and replay limits](reference/fleet-refresh.md) — targeted local qualification PASS; saved publication PASS.
@@ -63,7 +80,8 @@ Earlier dated preservation receipts remain historical evidence.
 | Manual required-user presence checks | [Current check fields, authority and ER](reference/user-presence-checks.md) |
 | Presence-only connection foundation | [Current fields, ER and qualification boundary](reference/user-presence-connections.md) |
 | Compact required-user inventory summary | [Fields and state rules](reference/required-users-summary.md) — [local qualification/main update](history/required-users-summary-checkpoint-2026-11-06.md) |
-| Review required user identities | [Screen and field map](reference/required-users-screen.md), [local runbook](how-to/required-users-runbook.md) |
+| Review required user identities | [Screen and field map](reference/required-users-screen.md), [OCI tenancy detail](reference/required-users-screen.md#oci-tenancy-detail), [local runbook](how-to/required-users-runbook.md) |
+| Replace the automation account | [Operator steps](how-to/required-users-runbook.md#replace-the-automation-account), [provider request audit](reference/oci-read-retry-audit.md#manual-automation-access-verification) |
 | Canonical domain/user identities and ER | [Binding field guide](reference/managed-object-bindings.md) |
 | Implemented fields, API behavior and limits | [Reference guides](reference/README.md) |
 | Directory return and destructive consent correction | [Current source contract](reference/organization-workflows.md#destructive-consent-and-directory-return-correction--source-checkpoint) — locally qualified; main preview updated, live OCI pending |
@@ -94,6 +112,8 @@ Recovery predicate grammar, permanent-signer audit gate and held worker/transpor
 - [Repaired child finalization](how-to/real-oci-test-manifest.md#repaired-child-finalization-and-matched-8445-installation) — verified cleanup, atomic activation and the matched local installation after recovery.
 - [Clean laptop creation qualification](how-to/real-oci-test-manifest.md#clean-laptop-creation-qualification--2-december-2026-et) — user-initiated creation in Phoenix reached Active with 43 verified steps and no holds or repairs.
 - [Development IAM and disposable Vault qualification](how-to/laptop-oci-development.md#development-iam-and-vault-qualification--30-november-2026) — policy-only apply, zero-change plan, scheduled test-secret deletion and remaining creation gates.
+- [Parent Vault cleanup after OCI termination](reference/tenancy-deletion.md#parent-vault-cleanup) — verified user removal, delayed whole-secret schedules and live qualification.
+- [Post-merge Vault policy qualification](how-to/laptop-oci-development.md#post-merge-vault-cleanup-policy-qualification) — verify the existing development grant in the protected Terraform plan.
 
 ## Source of truth
 
@@ -159,7 +179,7 @@ outputs are not an excuse to leave a broken public link.
 The [implemented current-month cost reference](reference/cost-visibility.md) covers the unified
 Tenancies dashboard, durable reads, two financial tables, failure emails and deferred staging schedule.
 See the [implemented ER](architecture/diagrams/financial-implemented.mmd) and
-[manual cost test runbook](how-to/test-cost-visibility.md).
+[manual cost test runbook](how-to/test-cost-visibility.md) and the [individual Tenancy Details operator tracker](how-to/real-oci-test-manifest.md#individual-tenancy-details-operator-tracker).
 
 Financial validation and saved-data preservation: [5 November checkpoint](history/cost-visibility-checkpoint-2026-11-05.md).
 
@@ -186,7 +206,7 @@ Compact create/import help: [Collapsed OCI operator checklist](reference/tenancy
 
 Owner retention, verified identity removal and manual cleanup: [explicit former-owner disposition](reference/organization-workflows.md#explicit-former-owner-disposition--7-november-2026).
 
-- [Recovery console checks, private setup evidence and remaining credential milestone](reference/recovery-console-verification.md): private CIDR settings, exact setup capture, independent policy/presence UI results and remaining custody/rotation work.
+- [Recovery console checks, private setup evidence and remaining credential milestone](reference/recovery-console-verification.md): private CIDR settings, exact setup capture, CIDR settings drift and independent policy/presence UI results.
 
 - [Manual recovery-policy UI checkpoint](how-to/recovery-policy-ui-checkpoint.md): exercise separate presence/MFA/network results and stored refresh behavior in local simulation.
 
@@ -305,3 +325,21 @@ The [second creation checkpoint](how-to/real-oci-test-manifest.md#second-creatio
 The [handoff backoff checkpoint](how-to/real-oci-test-manifest.md#handoff-propagation-backoff-checkpoint--2-december-2026) records the read-only retry qualification before setup starts.
 
 - [Duplicate-name fallback checkpoint](how-to/real-oci-test-manifest.md#duplicate-name-fallback-checkpoint--2-december-2026) — targeted 8445 qualification, laptop signup preflight and pending live qualification of duplicate responses and automatic bootstrap cleanup.
+
+Initial identity readiness: [initial first-use pause](reference/oci-read-retry-audit.md#initial-identity-propagation-pause--3-december-2026); one fresh 8445 rotation completed without intervention, with CURRENT promotion and old-key retirement independently verified.
+
+[Fresh uninterrupted signing rotation](how-to/real-oci-test-manifest.md#fresh-uninterrupted-signing-rotation--3-december-2026) records the successful 8445 run and remaining diagnostic limits.
+
+[Ten-second initial rotation pause](reference/oci-read-retry-audit.md#ten-second-initial-pause-experiment) records four candidate 401 continuations and completion after one user resume.
+
+[Thirty-second initial rotation pause preparation](reference/oci-read-retry-audit.md#thirty-second-initial-pause-preparation) records five candidate continuations and completion after one user resume.
+
+[Sixty-second initial rotation pause preparation](reference/oci-read-retry-audit.md#sixty-second-initial-pause-preparation) records four candidate 401 continuations and completion after one user resume; the queued-resume status fix remains installed.
+
+[Accepted OCI resume status](reference/signing-key-rotation.md#accepted-oci-resume-status) keeps metadata polling active without changing held provider-read authority.
+
+[120-second initial rotation pause preparation](reference/oci-read-retry-audit.md#120-second-initial-pause-preparation) completed automatically on 8445 in 8:59 with four candidate 401 waits, CURRENT 8 and old-key retirement verified.
+
+[120-second live result and client isolation](reference/oci-read-retry-audit.md#120-second-live-result-and-client-isolation) records the five-run comparison and fresh-client regression.
+
+[240-second initial rotation pause preparation](reference/oci-read-retry-audit.md#240-second-initial-pause-preparation) records the next user-requested experiment and bounded four-minute browser check.

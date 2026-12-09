@@ -3,7 +3,7 @@ Concrete frozen setup inputs; SDK callbacks receive these same values rather tha
 """
 
 from typing import Literal
-from uuid import uuid5
+from uuid import UUID, uuid5
 
 from pydantic import Field, model_validator
 
@@ -26,6 +26,17 @@ class ChildUserInput(Contract):
     request: ChildUserRequest
     credential: SecretReference | None = None
     material_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    # Replacement changes the user marker but keeps the original registration-owned secret.
+    recovery_registration_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    # Both the original and a replacement use the stable credential UUID from registration.
+    @property
+    def recovery_credential_id(self):
+        return uuid5(
+            self.recovery_registration_id or self.request.operation_id, "recovery-credential"
+        )
 
     # The recovery password must be the exact operation-owned version; other users have no password.
     @model_validator(mode="after")
@@ -36,11 +47,15 @@ class ChildUserInput(Contract):
                 or self.material_digest is None
                 or self.credential.binding.purpose != "recovery-password"
                 or self.credential.binding.workspace_id != self.request.workspace_id
-                or self.credential.binding.credential_id
-                != uuid5(self.request.operation_id, "recovery-credential")
+                or self.credential.binding.credential_id != self.recovery_credential_id
+                or self.recovery_registration_id == self.request.operation_id
             ):
                 raise ValueError("OCI_RECOVERY_CUSTODY_REQUIRED")
-        elif self.credential is not None or self.material_digest is not None:
+        elif (
+            self.credential is not None
+            or self.material_digest is not None
+            or self.recovery_registration_id is not None
+        ):
             raise ValueError("OCI_UNEXPECTED_USER_PASSWORD")
         return self
 

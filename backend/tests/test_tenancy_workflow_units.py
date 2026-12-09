@@ -549,10 +549,14 @@ def test_request_receipts_and_conflicting_reuse(registry, monkeypatch):
     connection.execute.return_value.mappings.return_value.one_or_none.return_value = row
     frozen = Mock()
     frozen.intent.onboarding_version = 4
+    frozen.intent.oci_termination_source = None
     monkeypatch.setattr("otm.tenancies.onboarding.load_intent", Mock(return_value=frozen))
     assert app._replay(connection, s.workspace, actor, cmd).operation_id == row["id"]
     assert app._replay(connection, s.workspace, actor, cmd).provider_mode == "simulated"
     frozen.intent.onboarding_version = 5
+    assert app._replay(connection, s.workspace, actor, cmd).provider_mode == "oci"
+    frozen.intent.onboarding_version = None
+    frozen.intent.oci_owner_transfer = "owner-transfer-1"
     assert app._replay(connection, s.workspace, actor, cmd).provider_mode == "oci"
     row["request_digest"] = "different"
     with pytest.raises(RequestConflict):

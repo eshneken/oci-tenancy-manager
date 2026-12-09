@@ -146,7 +146,8 @@ run "onboarding_permissions_are_explicit" {
   variables { application_tenancy_onboarding = true }
   assert {
     condition = (
-      length(oci_identity_policy.runtime_application.statements) == 12 &&
+      length(oci_identity_policy.runtime_application.statements) == 9 &&
+      contains(oci_identity_policy.runtime_application.statements, "Allow group Default/otm-development-localapp to manage secret-family in compartment otm-development where target.vault.id = '${oci_kms_vault.application.id}'") &&
       alltrue([for statement in oci_identity_policy.runtime_application.statements : startswith(statement, "Allow group Default/otm-development-localapp to ")]) &&
       contains(oci_identity_policy.runtime_application.statements, "Allow group Default/otm-development-localapp to manage organizations-tenancy in tenancy where all {request.operation = 'CreateChildTenancy', request.permission = 'ORGANIZATIONS_TENANCY_CREATE'}") &&
       alltrue([for statement in oci_identity_policy.runtime_application.statements : !(strcontains(statement, "secret-family") || strcontains(statement, "manage secrets")) || (strcontains(statement, "compartment otm-development") && strcontains(statement, oci_kms_vault.application.id))]) &&

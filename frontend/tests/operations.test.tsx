@@ -742,3 +742,73 @@ it("reopens a confirmed duplicate from its operation page",async()=>{
  await userEvent.click(screen.getByRole("button",{name:"Done"}));
  expect(trigger).toHaveFocus();
 });
+
+// Read the step's projected result and attempt count from the operation API.
+it.each([["failed", "Failed", 1], ["needs_attention", "Needs attention", 2]] as const)(
+  "shows the OCI override step as %s", async (state, label, attempt) => {
+    vi.spyOn(api, "operation").mockResolvedValue({
+      ...detail,
+      operation: {...row, kind:"configuration_update", provider_mode:"oci", state},
+      steps: [{step_key:"configuration:"+id, state, attempt_number:attempt, verified_at:null,
+        safe_code:state==="failed"?"CONFIGURATION_REJECTED":"CONFIGURATION_UNVERIFIED"}],
+    });
+    vi.spyOn(api,"configurationProgress").mockRejectedValue(new ApiError(503));
+    mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
+    const steps=within(await screen.findByRole("region",{name:"Steps and verification"}));
+    expect(steps.getByText(label,{exact:true})).toBeVisible();
+    expect(steps.getByText("Attempt "+attempt,{exact:true})).toBeVisible();
+    expect(steps.queryByText(state==="failed"?"Needs attention":"Failed",{exact:true})).toBeNull();
+  },
+);
+
+
+// Only baseline operations deep-link to the rollout panel; eligible OCI repairs still resume in place.
+it.each([
+  ["baseline_update","succeeded",false],
+  ["baseline_update","needs_attention",true],
+  ["override_change","failed",false],
+  ["repair","needs_attention",true],
+] as const)("shows actions for OCI %s in %s",async(change_kind,state,can_retry)=>{
+  vi.spyOn(api,"operation").mockResolvedValue({...detail,
+    operation:{...row,kind:"configuration_update",provider_mode:"oci",state}});
+  const navigate=vi.fn();
+  const progress=vi.spyOn(api,"configurationProgress").mockResolvedValue({
+    operation_id:id,state,change_kind,can_retry,targets:[],
+    baseline:{id,version_number:2,edit_revision:1,created_by:"test",created_at:row.accepted_at,
+      publication_mode:"oci",content_hash:"a".repeat(64),
+      content:{policy_statements:["Allow test"],quota_statements:["Quota test"],monthly_budget_amount:"250",budget_currency:"USD"}},
+  });
+  if(state==="succeeded")progress.mockRejectedValueOnce(new ApiError(503));
+  mount(<Operations operationId={id} expired={vi.fn()} navigate={navigate}/>);
+  await waitFor(()=>expect(progress).toHaveBeenCalledWith(id,expect.any(AbortSignal)));
+  if(state==="succeeded"){
+    expect(screen.queryByRole("link",{name:"Open baseline update"})).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button",{name:"Refresh"}));
+  }
+  if(change_kind==="baseline_update"){
+    const link=await screen.findByRole("link",{name:"Open baseline update"});
+    expect(link).toHaveAttribute("href","/configuration?update="+id);
+    await userEvent.click(link);
+    expect(navigate).toHaveBeenCalledWith("/configuration?update="+id);
+  }else{
+    if(can_retry)expect(await screen.findByRole("button",{name:"Resume configuration repair"})).toBeVisible();
+    expect(screen.queryByRole("link",{name:"Open baseline update"})).not.toBeInTheDocument();
+  }
+  if(can_retry&&change_kind==="baseline_update")expect(screen.getByRole("button",{name:"Resume baseline update"})).toBeVisible();
+});
+
+// An OCI ownership step displays the tenancy target and the actual operation name.
+it("labels the native transfer and its registered tenancy in operation details", async () => {
+  vi.spyOn(api, "operation").mockResolvedValue({
+    ...detail,
+    operation: {...row, kind: "organization_action", provider_mode: "oci",
+      title: "Transfer tenancy ownership", target_label: "Synthetic shared child",
+      state: "needs_attention", stage: "Owner transfer needs verification", completed_at: null},
+    steps: [{step_key: "apply_lifecycle", state: "needs_attention", attempt_number: 1,
+      verified_at: null, safe_code: "OCI_OWNER_TRANSFER_UNVERIFIED"}],
+  });
+  mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
+  await screen.findByText("Synthetic shared child");
+  expect(screen.getByRole("heading", {level: 3, name: "Transfer tenancy ownership"})).toBeVisible();
+  expect(screen.queryByText("Apply simulated lifecycle")).toBeNull();
+});

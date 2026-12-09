@@ -36,6 +36,7 @@ ONBOARDING_OUTCOME_VERSIONS = frozenset(
         "oci-management-1",
         "oci-password-install-1",
         "oci-finalization-1",
+        "oci-termination-1",
     }
 )
 

@@ -222,14 +222,14 @@ class SimulatedSigningKeys:
         ):
             raise ValueError("SIGNING_KEY_CUSTODY_CHANGED")
 
-    # Inventory, retained material and independent grants qualify only this simulator profile.
+    # Simulate independent native/domain access without re-auditing unchanged administrator grants.
     def probe(self, candidate, context):
         facts = self.inventory(candidate, context)
         active = any(
             key.fingerprint == candidate.version.fingerprint and key.state == "active"
             for key in facts.keys
         )
-        from otm.providers.administrator_access import AdministratorCapture, assess_assignments
+        from otm.providers.administrator_access import AdministratorCapture
 
         name = candidate.version.credential_id.hex + ".profile.json"
         with self.records.locked(name) as directory:
@@ -247,16 +247,14 @@ class SimulatedSigningKeys:
             candidate.version.target.scim_resource_id,
         ):
             raise ValueError("SIGNING_KEY_SCOPE_INVALID")
-        grants = assess_assignments(capture.binding, capture.facts)
-        privileges = grants.group == "verified" and grants.domain_role == "verified"
+        # Legacy profiles predate independent access switches; successful enrollment supplied both.
         return SigningKeyProbe(
             context=context,
             version=candidate.version,
             checked_at=self.clock(),
             complete=facts.authorized and facts.complete and facts.supported,
-            oci_identity=active,
-            identity_domain_administration=active and privileges,
-            root_configuration=active and profile["root_configuration"] is True,
+            oci_identity=active and profile.get("oci_identity", True) is True,
+            identity_domain_access=active and profile.get("identity_domain_access", True) is True,
         )
 
     # Serialize public inventory writes per child; an unknown key is never deleted to free a slot.
@@ -324,12 +322,34 @@ class SimulatedSigningKeys:
         self.mutate(candidate.version.target, add)
         return SigningKeyMutation(effect="known")
 
+    # Mirror confirmed CURRENT publication in private simulator custody without changing the signer.
+    # The same dispatched checkpoint forbids another write after an interrupted promotion.
+    def promote_rotation(self, replacement, *, reconcile_only=False, proof_expires_at=None):
+        from otm.providers.read_backoff_oci import SigningPropagationPending
+
+        replacement = SigningKeyReplacement.model_validate(replacement)
+        self.require_material(self.material(replacement.candidate), replacement.context)
+        name = replacement.old.version.credential_id.hex + ".profile.json"
+        with self.records.locked(name) as directory:
+            profile = self.records.read(directory, name)
+            current = profile.get(
+                "current_version", replacement.old.version.model_dump(mode="json")
+            )
+            candidate = replacement.candidate.model_dump(mode="json")
+            if current == candidate:
+                return
+            if current != replacement.old.version.model_dump(mode="json"):
+                raise ValueError("SIGNING_KEY_CUSTODY_CHANGED")
+            if reconcile_only:
+                raise SigningPropagationPending() from None
+            self.records.write(
+                directory, name, {**profile, "current_version": candidate}, replace=True
+            )
+
     # Retire only the exact old resource; replacement and unknown resources are protected.
     def retire(self, old, authority, context):
         self.require_material(authority, context)
         SigningKeyReplacement(context=context, old=old, candidate=authority.version)
-        if not self.probe(authority, context).oci_identity:
-            raise ValueError("SIGNING_KEY_PROBE_FAILED")
 
         # Provider IDs alone are insufficient if the resource now belongs to another fingerprint.
         def remove(keys):

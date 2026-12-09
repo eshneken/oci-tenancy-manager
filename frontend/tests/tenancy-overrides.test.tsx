@@ -23,6 +23,7 @@ function mount(data:OverrideEditor=editor,chooser=false){
 it("copies assigned blocks and previews independent replacement values before queuing",async()=>{
  const c=mount();await userEvent.click(screen.getByRole("button",{name:"Manage overrides"}));
  await screen.findByText("Example shared child");
+ expect(screen.queryByText(/Required automation and recovery access are managed separately/)).toBeNull();
  expect(screen.getByRole("link",{name:"baseline v1"})).toHaveAttribute("target","_blank");
  await userEvent.click(screen.getByRole("checkbox",{name:"Override policy statements"}));
  expect(screen.getByRole("textbox",{name:"Policy statement override"})).toHaveValue("Old baseline policy");
@@ -148,4 +149,19 @@ it("shows resolved effective blocks and provenance in the confirmation",async()=
  expect(screen.getByText("Old baseline policy",{exact:true})).toBeVisible();
  await userEvent.click(screen.getByText("Tag defaults · Assigned baseline"));
  expect(screen.getByText("No tag defaults.",{exact:true})).toBeVisible();expect(c.apply).not.toHaveBeenCalled();c.client.clear();
+});
+
+// The existing OCI editor describes a real write and opens the accepted operation for tracking.
+it("opens OCI operation progress after reviewed overrides are accepted",async()=>{
+ const c=mount({...editor,baseline:{...editor.baseline,publication_mode:"oci"}});
+ c.apply.mockResolvedValue({operation_id:op,state:"queued",provider_mode:"oci",accepted_at:time});
+ await userEvent.click(screen.getByRole("button",{name:"Manage overrides"}));
+ expect(await screen.findByText("Applying changes updates the selected policy, quota, or budget in this OCI tenancy.")).toBeVisible();
+ await userEvent.click(screen.getByRole("checkbox",{name:"Override quota statements"}));
+ fireEvent.change(screen.getByRole("textbox",{name:"Quota statement override"}),{target:{value:"New quota"}});
+ await userEvent.click(screen.getByRole("button",{name:"Preview changes"}));
+ await userEvent.click(await screen.findByRole("button",{name:"Apply overrides"}));
+ await waitFor(()=>expect(c.navigate).toHaveBeenCalledWith("/operations/"+op));
+ expect(c.apply.mock.calls[0][0].overrides?.quota_override_statements).toEqual(["New quota"]);
+ c.client.clear();
 });

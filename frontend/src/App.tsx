@@ -185,11 +185,14 @@ export function App() {
         <nav aria-label="Main navigation">
           <a
             href="/tenancies"
-            className={"nav-item" + (tenancyPage ? " selected" : "")}
+            aria-label="Tenancies"
+            aria-describedby="navigation-tenancies-count"
+            className={"nav-item has-count" + (tenancyPage ? " selected" : "")}
             aria-current={tenancyPage ? "page" : undefined}
             onClick={(event) => followLink(event, "/tenancies", navigate)}
           >
-            Tenancies
+            <span>Tenancies</span>
+            <NavigationCount kind="tenancies" expired={expired} navigationRevision={revision} />
           </a>
           <a
             href="/organization"
@@ -218,7 +221,7 @@ export function App() {
             <NavigationCount kind="organization" expired={expired} navigationRevision={revision} />
           </a>
           <a href="/configuration" className={"nav-item" + (configurationPage ? " selected" : "")} aria-current={configurationPage ? "page" : undefined} onClick={event => followLink(event, "/configuration", navigate)}>Configuration</a>
-          <a href="/configuration/drift" className={"nav-item nav-child"+(driftPage?" selected":"")} aria-current={driftPage?"page":undefined} onClick={event=>followLink(event,"/configuration/drift",navigate)}>Configuration drift</a>
+          <a href="/configuration/drift" aria-label="Configuration drift" aria-describedby="navigation-configuration-count" className={"nav-item nav-child has-count"+(driftPage?" selected":"")} aria-current={driftPage?"page":undefined} onClick={event=>followLink(event,"/configuration/drift",navigate)}><span>Configuration drift</span><NavigationCount kind="configuration" expired={expired} navigationRevision={revision}/></a>
           <span className="nav-section">ACTIVITY &amp; HISTORY</span>
           <a
             href="/operations"

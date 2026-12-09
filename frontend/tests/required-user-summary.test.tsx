@@ -54,3 +54,24 @@ it.each([false,true])("links separate recovery assignment warning stale=%s",stal
   expect(screen.getByRole("link",{name:`Recovery assignments ${stale?"out of date":"missing"} for Synthetic`})).toHaveAttribute("href","/tenancies/"+id+"#required-users");
   expect(screen.getByRole("link",{name:"Users: Not checked for Synthetic"})).toBeVisible();
 });
+
+// A failed live check remains distinct from confirmed drift and unsupported or undated checks.
+it("links dated OCI policy and assignment checks that could not be verified",()=>{
+  const observed={checked_at:"2026-12-08T12:00:00Z",operation_id:id};
+  render(<RequiredUserSummary id={id} name="Synthetic" status="active" providerMode="oci" navigate={vi.fn()}
+    summary={{recovery_console:{...observed,state:"unknown"},administrator_access:{...observed,group:"unknown",domain_role:"verified"}}}/>);
+  expect(screen.getByRole("link",{name:"Recovery policy unable to verify for Synthetic"})).toBeVisible();
+  expect(screen.getByRole("link",{name:"Automation assignments unable to verify for Synthetic"})).toBeVisible();
+  expect(screen.queryByRole("link",{name:/drift/})).not.toBeInTheDocument();
+});
+
+// Signing warnings lead to the dedicated inventory without exposing any individual identifier.
+it("links an overdue OCI signing key warning to its inventory",async()=>{
+  const navigate=vi.fn();
+  render(<RequiredUserSummary id={id} name="Synthetic" status="active" providerMode="oci" navigate={navigate}
+    summary={{automation_key_issue:"overdue"}}/>);
+  const link=screen.getByRole("link",{name:"Signing keys: Overdue for Synthetic"});
+  expect(link).toHaveAttribute("href",`/tenancies/${id}#automation-keys`);
+  await userEvent.click(link);
+  expect(navigate).toHaveBeenCalledWith(`/tenancies/${id}#automation-keys`);
+});

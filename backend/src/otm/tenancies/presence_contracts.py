@@ -21,6 +21,10 @@ class PresenceCheckRequest(Contract):
 
 # A complete registered context freezes the child and both exact independently observed subjects.
 class PresenceSnapshot(Contract):
+    # Explicit OCI scope; omit the historical simulator default from frozen intent hashes.
+    provider_mode: Literal["simulated", "oci"] = Field(
+        default="simulated", exclude_if=lambda value: value == "simulated"
+    )
     import_access: ImportedAccessSnapshot | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -279,6 +283,8 @@ class RequiredUsersSummary(Contract):
     recovery_administrator_access: AdministratorAccessView = Field(
         default_factory=AdministratorAccessView
     )
+    # Directory rows retain only a current signing-inventory warning, with no individual key data.
+    automation_key_issue: Literal["stale", "unavailable", "no_active", "overdue"] | None = None
 
     # Positive summaries require dated per-subject source references, not a caller's label alone.
     @model_validator(mode="after")

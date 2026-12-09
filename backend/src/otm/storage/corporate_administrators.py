@@ -23,6 +23,7 @@ from otm.auth.corporate_enrollment import (
 )
 from otm.auth.service import AdminPrincipal
 from otm.operations.contracts import canonical_hash
+from otm.providers.oci_write_transport import write_retry_authority
 from otm.storage.administrators import SqlAdministratorStore, administrator_record
 from otm.storage.security_events import corporate_grant_event
 from otm.storage.tables import administrator
@@ -174,7 +175,8 @@ class CorporateAdministrators:
                 if command.name is None:
                     raise AdministratorFailure(400, "INVALID_ADMINISTRATOR_COMMAND")
                 self.store.current_actor(connection, principal)
-                account = self._provision(enrollment, command.name)
+                with write_retry_authority(lambda: self.store.current_actor(connection, principal)):
+                    account = self._provision(enrollment, command.name)
                 if self._subject(connection, account.guid) is not None:
                     raise AdministratorFailure(409, "ADMINISTRATOR_CONFIRMATION_CHANGED")
             elif command.name is not None:

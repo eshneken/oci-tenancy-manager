@@ -1,6 +1,7 @@
 """Inventory summaries preserve exact evidence and a fixed, scoped five-query read budget."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -8,8 +9,20 @@ import pytest
 from test_required_user_presence import NOW
 from test_user_presence_check_units import case
 
-from otm.tenancies.presence_contracts import RequiredUsersSummary, UserPresenceView
-from otm.tenancies.presence_summary import summaries, summarize
+from otm.operations.contracts import canonical_hash
+from otm.providers.automation_keys import AutomationKeyCheck
+from otm.tenancies.presence_contracts import (
+    AdministratorAccessView,
+    RequiredUsersSummary,
+    UserPresenceView,
+)
+from otm.tenancies.presence_summary import (
+    automation_attention,
+    automation_key_issue,
+    summaries,
+    summarize,
+    tenancy_access_attention,
+)
 
 
 # Mixed outcomes retain each subject; only fresh complete positives can produce a green summary.
@@ -141,6 +154,97 @@ def test_fixed_query_budget(count):
     assert all(v.state == "not_checked" for v in result.values())
 
 
+# The navigation filter only proposes candidates; the current scoped view owns classification.
+def test_navigation_count_qualifies_candidates_before_counting():
+    c = case()
+    c.service.provider_mode = "oci"
+    child = {**c.child, "workspace_id": c.row["workspace_id"]}
+    c.connection.execute.return_value = rows([child])
+    qualified = {
+        uuid4(): RequiredUsersSummary.model_construct(
+            recovery_console=SimpleNamespace(state=policy),
+            recovery=SimpleNamespace(state=presence, stale=stale),
+            recovery_administrator_access=SimpleNamespace(
+                group=group, domain_role=role, stale=stale
+            ),
+        )
+        for policy, presence, group, role, stale in (
+            ("drift", "present", "missing", "missing", False),
+            ("verified", "present", "missing", "verified", False),
+            ("verified", "present", "verified", "missing", False),
+            ("unknown", "missing", "unknown", "unknown", False),
+            ("stale", "missing", "missing", "missing", True),
+            ("unknown", "unknown", "unknown", "unknown", False),
+        )
+    }
+    with patch("otm.tenancies.presence_summary.summaries", return_value=qualified) as project:
+        count = tenancy_access_attention(c.service, c.connection, child["workspace_id"])
+    assert (count.recovery_policy_drift_count, count.recovery_access_issue_count) == (1, 4)
+    assert count.access_issue_count == 4
+    assert tuple(project.call_args.args[-1]) == (child,)
+    params = c.connection.execute.call_args.args[0].compile().params.values()
+    assert child["workspace_id"] in params and "oci" in params and "drift" in params
+
+
+# The OCI dashboard uses one bounded signing-head query and invalidates older inventory.
+@pytest.mark.parametrize("changed", [False, True])
+def test_live_page_signing_warning_uses_current_inventory(changed):
+    c = case()
+    c.service.provider_mode = "oci"
+    child = {**c.child, "workspace_id": c.row["workspace_id"]}
+    subject = c.evidence.results[0]
+    keys = AutomationKeyCheck(
+        context=subject.context,
+        target=subject.target,
+        checked_at=c.evidence.checked_at,
+        state="known",
+        keys=(),
+    )
+    payload = c.evidence.model_copy(update={"automation_keys": keys}).model_dump(mode="json")
+    latest = {**c.check, "data": payload, "data_hash": canonical_hash(payload)}
+    signing = MagicMock()
+    signing.all.return_value = (
+        [(child["id"], c.evidence.checked_at + timedelta(seconds=1))] if changed else []
+    )
+    c.connection.execute.side_effect = [
+        rows([{"tenancy_id": child["id"]}]),
+        rows([]),
+        rows([latest]),
+        signing,
+        rows([]),
+        rows([]),
+    ]
+    with patch("otm.tenancies.presence_summary.bound_snapshot", return_value=c.snapshot):
+        result = summaries(c.service, c.connection, c.row["workspace_id"], (child,))
+    assert result[child["id"]].automation_key_issue == ("stale" if changed else "no_active")
+    assert c.connection.execute.call_count == 6
+    query = c.connection.execute.call_args_list[3].args[0].compile()
+    assert c.row["workspace_id"] in query.params.values()
+    assert [child["id"]] in query.params.values()
+
+
+# Never confuse denied inventory or unknown records with a positive finding of no active key.
+@pytest.mark.parametrize(
+    "state,key_state,age_state,warn",
+    [
+        ("unavailable", "unknown", "unknown", "unavailable"),
+        ("not_checked", "unknown", "unknown", None),
+        ("known", "unknown", "unknown", "unavailable"),
+        ("known", "active", "unknown", "unavailable"),
+        ("known", "active", "overdue", "overdue"),
+        ("known", "active", "within_limit", None),
+        ("known", "inactive", "inactive", "no_active"),
+    ],
+)
+def test_dashboard_signing_issue_keeps_uncertainty_distinct(state, key_state, age_state, warn):
+    view = SimpleNamespace(
+        state=state,
+        checked_at=NOW,
+        keys=[SimpleNamespace(key_state=key_state, age_state=age_state)],
+    )
+    assert automation_key_issue(view) == warn
+
+
 # Undated positive labels are unavailable; foreign pages fail before any database read.
 def test_undated_positive_and_foreign_page():
     assert summarize({"automation": UserPresenceView(state="present")}).state == "unavailable"
@@ -229,3 +333,89 @@ def test_actual_bound_records_in_summary(damage):
     assert result.state == (
         "present" if damage is None else "not_checked" if damage == "legacy" else "unavailable"
     )
+
+
+# Fresh automation failures qualify while unchecked and stale observations keep their normal state.
+@pytest.mark.parametrize(
+    ("presence", "assignment", "key_issue", "stale", "checked", "expected"),
+    [
+        ("unknown", "not_checked", None, False, True, True),
+        ("missing", "not_checked", None, False, True, True),
+        ("present", "missing", None, False, True, True),
+        ("present", "unknown", None, False, True, True),
+        ("present", "verified", "no_active", False, True, True),
+        ("present", "verified", "overdue", False, True, True),
+        ("present", "verified", "unavailable", False, True, True),
+        ("missing", "missing", "stale", True, True, False),
+        ("unknown", "unknown", None, False, False, False),
+        ("present", "verified", None, False, True, False),
+    ],
+)
+def test_automation_navigation_findings(presence, assignment, key_issue, stale, checked, expected):
+    stamp = {"checked_at": NOW, "operation_id": uuid4()} if checked else {}
+    summary = RequiredUsersSummary(
+        automation=UserPresenceView(state=presence, stale=stale, **stamp),
+        administrator_access=AdministratorAccessView(
+            group=assignment, domain_role=assignment, stale=stale, **stamp
+        ),
+        automation_key_issue=key_issue,
+    )
+    assert automation_attention(summary) is expected
+
+
+# Combine independent findings into one count per tenancy and preserve simulated recovery behavior.
+@pytest.mark.parametrize("mode,expected", [("oci", 2), ("simulated", 1)])
+def test_tenancy_badge_counts_each_affected_child_once(mode, expected):
+    c = case()
+    c.service.provider_mode = mode
+    child = {**c.child, "workspace_id": c.row["workspace_id"]}
+    c.connection.execute.return_value = rows([child])
+    failed = UserPresenceView(state="unknown", checked_at=NOW, operation_id=uuid4())
+    findings = {
+        uuid4(): RequiredUsersSummary.model_construct(automation=failed),
+        uuid4(): RequiredUsersSummary.model_construct(
+            automation=failed,
+            recovery_console=SimpleNamespace(state="drift"),
+        ),
+    }
+    with patch("otm.tenancies.presence_summary.summaries", return_value=findings):
+        count = tenancy_access_attention(c.service, c.connection, child["workspace_id"])
+    assert count.access_issue_count == expected
+    assert count.recovery_access_issue_count == count.recovery_policy_drift_count == 1
+
+
+# The navigation route scopes the combined count to its authenticated workspace and read snapshot.
+@pytest.mark.parametrize("configured", [False, True])
+def test_navigation_workflow_reads_scoped_attention(configured):
+    from contextlib import nullcontext
+
+    from otm.tenancies.views import TenancyAttention
+    from otm.tenancies.workflows import OrganizationWorkflows
+
+    c = case()
+    workspace = c.row["workspace_id"]
+    principal = object()
+    store = SimpleNamespace(_principal=MagicMock(return_value=workspace), engine=object())
+    workflow = SimpleNamespace(store=store, presence_checks=c.service if configured else None)
+    expected = TenancyAttention(
+        recovery_policy_drift_count=0,
+        recovery_access_issue_count=0,
+        access_issue_count=1 if configured else 0,
+    )
+    with (
+        patch(
+            "otm.tenancies.workflows.read_snapshot", return_value=nullcontext(c.connection)
+        ) as snapshot,
+        patch(
+            "otm.tenancies.presence_summary.tenancy_access_attention", return_value=expected
+        ) as attention,
+    ):
+        count = OrganizationWorkflows.tenancy_attention(workflow, principal)
+    store._principal.assert_called_once_with(principal)
+    assert count == expected
+    if configured:
+        snapshot.assert_called_once_with(store.engine)
+        attention.assert_called_once_with(c.service, c.connection, workspace)
+    else:
+        snapshot.assert_not_called()
+        attention.assert_not_called()

@@ -9,11 +9,12 @@ from sqlalchemy import text
 from otm.platform_auth import OciAuthenticationUnavailable, platform_identity
 
 
-# Require the OCI dev origin on the loopback IP and disable real recipient delivery.
+# Require the OCI dev origin on loopback and restrict optional notices to unauthenticated capture.
 def validate_local_oci(settings):
     server = settings.local_server
     origin = urlsplit(server.public_origin) if server else None
     override = settings.mail_policy().email_override
+    mail = settings.notifications
     if (
         settings.environment != "local"
         or settings.provider_mode != "oci"
@@ -22,7 +23,14 @@ def validate_local_oci(settings):
         or origin.hostname != "127.0.0.1"
         or origin.port in {None, 8443, 8444}
         or server.organization_reset_enabled
-        or settings.notifications.enabled
+        or mail.enabled
+        and (
+            origin.port != 8445
+            or mail.smtp_host != "127.0.0.1"
+            or mail.tls_mode != "local"
+            or mail.username is not None
+            or mail.password_secret_reference is not None
+        )
         or not override
         or not override.lower().endswith(".test")
     ):

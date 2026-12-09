@@ -203,7 +203,7 @@ class ConfigurationPlans:
     def create(self, principal, command):
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            require_published_baseline(connection, workspace, mode=self.rollouts.provider_mode)
             old = (
                 connection.execute(
                     select(configuration_plan).where(
@@ -261,7 +261,7 @@ class ConfigurationPlans:
     def review(self, principal, identifier, command):
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            require_published_baseline(connection, workspace, mode=self.rollouts.provider_mode)
             row = plan_row(connection, workspace, principal.actor.key, identifier)
             view, _ = reviewed_preview(self.rollouts, connection, workspace, principal, row)
             if view.state != "draft" or row["revision"] != command.expected_revision:

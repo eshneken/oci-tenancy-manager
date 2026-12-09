@@ -55,6 +55,7 @@ from otm.tenancies.signing_key_contracts import (
     SigningKeyRequestEvidence,
     signing_event_summary,
 )
+from otm.tenancies.termination_oci import OciTerminationEvidence
 
 AUTHENTICATION = (
     "local_sign_in_succeeded",
@@ -321,6 +322,17 @@ def entry(row):
         }:
             raise ValueError("INVALID_AUDIT_ACTOR")
         actor_name = "OCI recovery password worker"
+    elif kind == "onboarding_outcome" and row.get("contract_version") in {
+        "oci-recovery-replacement-plan-1",
+        "oci-recovery-replacement-step-1",
+        "oci-recovery-replacement-1",
+    }:
+        if row["actor_subject"] != "otm-worker:recovery-replacement" or row["actor_snapshot"] != {
+            "kind": "worker",
+            "subject": "recovery-replacement",
+        }:
+            raise ValueError("INVALID_AUDIT_ACTOR")
+        actor_name = "OCI recovery replacement worker"
     elif kind == "onboarding_outcome" and (row.get("contract_version") or "").startswith("oci-"):
         if row["actor_subject"] != "otm-worker:oci-onboarding" or row["actor_snapshot"] != {
             "kind": "worker",
@@ -376,7 +388,11 @@ def entry(row):
         and row.get("contract_version", "onboarding-1") not in ONBOARDING_OUTCOME_VERSIONS
     )
     if historical_onboarding:
-        summary = "Historical onboarding record"
+        summary = (
+            "Recovery replacement checkpoint"
+            if row.get("actor_subject") == "otm-worker:recovery-replacement"
+            else "Historical onboarding record"
+        )
     outcome = (
         None
         if historical_onboarding
@@ -412,6 +428,9 @@ def entry(row):
                 and row.get("contract_version") == "oci-password-install-1"
                 else OciSignerEvidence
                 if kind == "onboarding_outcome" and row.get("contract_version") == "oci-signer-1"
+                else OciTerminationEvidence
+                if kind == "onboarding_outcome"
+                and row.get("contract_version") == "oci-termination-1"
                 else OciReadEvidence
                 if kind == "onboarding_outcome" and row.get("contract_version") == "oci-read-1"
                 else OciHandoffEvidence

@@ -90,6 +90,7 @@ def signing_case(workflow_case, tmp_path):
         provider,
         queue,
         InspectionEnqueuer(workspace_queue(c.policy.workspace_id), task=ORGANIZATION_TASK),
+        promote_rotation=provider.promote_rotation,
     )
     service = SigningKeys(c.store, c.loader, queue)
     return SimpleNamespace(
@@ -763,3 +764,250 @@ def test_rotation_request_blocks_first_recovery_window(overlap_case):
     assert all(
         row["active_window_grant_id"] is None for row in password_records(c, recovery_credential)
     )
+
+
+# Native deferrals survive restarts/early duplicates and retain exactly one of every key mutation.
+def test_rotation_propagation_deliveries_keep_single_mutations(signing_case):
+    from unittest.mock import Mock
+
+    from otm.providers.read_backoff_oci import SigningPropagationPending
+
+    c = signing_case
+    enroll(c)
+    view = c.signing.view(c.principal, c.child.id)
+    queued = c.signing.request(
+        c.principal,
+        c.child.id,
+        SigningKeyRequest(
+            client_request_key=uuid4(),
+            preview_hash=view.preview_hash,
+            acknowledged=True,
+        ),
+    )
+    provider = c.keys.provider
+    original_stage, original_probe = provider.stage, provider.probe
+
+    # The external stage succeeds once but the original delivery cannot observe its version yet.
+    def delayed_stage(old, context):
+        original_stage(old, context)
+        raise SigningPropagationPending()
+
+    stage = Mock(side_effect=delayed_stage)
+    provider.stage = stage
+    upload, retire = Mock(wraps=provider.upload), Mock(wraps=provider.retire)
+    provider.upload, provider.retire = upload, retire
+    c.keys.run(queued.operation_id)
+    with c.engine.connect() as connection:
+        row = (
+            connection.execute(select(operation).where(operation.c.id == queued.operation_id))
+            .mappings()
+            .one()
+        )
+        assert row["state"] == "waiting" and row["wait_reason"] == "signing_propagation"
+        step = (
+            connection.execute(
+                select(operation_step).where(operation_step.c.operation_id == queued.operation_id)
+            )
+            .mappings()
+            .one()
+        )
+        checkpoint = step["last_outcome"]["checkpoint"]
+        assert checkpoint["stage_dispatched"] and checkpoint["propagation_attempts"] == 1
+    c.keys.run(queued.operation_id)
+    stage.assert_called_once()
+    upload.assert_not_called()
+    c.clock.return_value += timedelta(minutes=3)
+    original_promote = provider.promote_rotation
+    promotions = []
+
+    # A committed CURRENT update loses its response; replay must only reconcile the stored pointer.
+    def delayed_current(replacement, *, reconcile_only=False, proof_expires_at=None):
+        if not reconcile_only:
+            promotions.append(replacement.candidate)
+            original_promote(replacement)
+            raise SigningPropagationPending()
+        return original_promote(replacement, reconcile_only=True)
+
+    cleanup_calls = []
+
+    # Persist a Vault cleanup dispatch before a lost acknowledgement. A new native delivery
+    # completes only readback from the same complete signing-key checkpoint.
+    def delayed_cleanup(state, context, save):
+        assert state.phase == "complete"
+        cleanup_calls.append(state.vault_cleanup_dispatched)
+        if not state.vault_cleanup_dispatched:
+            assert save(state.model_copy(update={"vault_cleanup_dispatched": True}))
+            raise SigningPropagationPending()
+        return state.model_copy(update={"vault_cleanup_result": "scheduled"})
+
+    # Recreate the worker object to prove the delay budget and stage receipt are database owned.
+    reader = SigningKeyWorker(
+        c.engine,
+        c.policy.workspace_id,
+        c.clock,
+        c.loader,
+        provider,
+        c.keys.enqueuer,
+        c.keys.organization_enqueuer,
+        promote_rotation=delayed_current,
+        cleanup_rotation=delayed_cleanup,
+    )
+    calls = [0]
+
+    # First candidate proof delays; one later success suffices before the fenced CURRENT write.
+    def delayed_probe(material, context):
+        if material.version.generation == 2:
+            calls[0] += 1
+            if calls[0] == 1:
+                raise SigningPropagationPending()
+        return original_probe(material, context)
+
+    provider.probe = delayed_probe
+    for _ in range(12):
+        reader.run(queued.operation_id)
+        c.clock.return_value += timedelta(minutes=3)
+    completed = SqlOperationDirectory(c.engine).detail(c.policy.workspace_id, queued.operation_id)
+    assert completed.operation.state == "succeeded", completed.model_dump_json()
+    stage.assert_called_once()
+    upload.assert_called_once()
+    retire.assert_called_once()
+    assert len(promotions) == 1
+    assert cleanup_calls == [False, True]
+    assert c.signing.view(c.principal, c.child.id).generation == 2
+
+
+# A restarted worker cannot authenticate the candidate before the sealed 300-second upload delay.
+def test_initial_candidate_pause_survives_early_delivery_and_restart(signing_case):
+    from unittest.mock import Mock
+
+    c = signing_case
+    enroll(c)
+    view = c.signing.view(c.principal, c.child.id)
+    queued = c.signing.request(
+        c.principal,
+        c.child.id,
+        SigningKeyRequest(
+            client_request_key=uuid4(), preview_hash=view.preview_hash, acknowledged=True
+        ),
+    )
+    provider = c.keys.provider
+    probe, upload = Mock(wraps=provider.probe), Mock(wraps=provider.upload)
+    provider.probe, provider.upload = probe, upload
+    c.keys.machine.pause_candidate_auth = True
+    for _ in range(3):
+        c.keys.run(queued.operation_id)
+    with c.engine.connect() as connection:
+        step = (
+            connection.execute(
+                select(operation_step).where(operation_step.c.operation_id == queued.operation_id)
+            )
+            .mappings()
+            .one()
+        )
+    checkpoint = step["last_outcome"]["checkpoint"]
+    assert checkpoint["phase"] == "verify" and checkpoint["propagation_attempts"] == 0
+    assert checkpoint["propagation_not_before"] is not None
+    upload.assert_called_once()
+    probe.reset_mock()
+    reader = SigningKeyWorker(
+        c.engine,
+        c.policy.workspace_id,
+        c.clock,
+        c.loader,
+        provider,
+        c.keys.enqueuer,
+        c.keys.organization_enqueuer,
+        promote_rotation=provider.promote_rotation,
+        pause_candidate_auth=True,
+    )
+    reader.run(queued.operation_id)
+    probe.assert_not_called()
+    for seconds in (1, 29, 30, 60, 120, 59):
+        c.clock.return_value += timedelta(seconds=seconds)
+        reader.run(queued.operation_id)
+        probe.assert_not_called()
+    c.clock.return_value += timedelta(seconds=1)
+    reader.run(queued.operation_id)
+    assert probe.call_count == 1
+    assert probe.call_args.args[0].version.generation == 2
+    for _ in range(6):
+        reader.run(queued.operation_id)
+    completed = SqlOperationDirectory(c.engine).detail(c.policy.workspace_id, queued.operation_id)
+    assert completed.operation.state == "succeeded"
+    upload.assert_called_once()
+
+
+# A sealed earlier ETA admits the still-waiting operation under its new intent revision.
+def test_earlier_sealed_due_time_rotates_without_manual_request(signing_case):
+    from otm.operations.contracts import canonical_hash
+    from otm.tenancies.signing_key_contracts import SigningKeyIntent
+
+    c = signing_case
+    enroll(c)
+    scheduled = c.signing.view(c.principal, c.child.id).operation_id
+    due = c.clock() + timedelta(seconds=10)
+    with c.engine.begin() as connection:
+        row, frozen, _, _ = c.keys.locked(connection, scheduled)
+        assert row["state"] == "waiting" and row["wait_reason"] == "signing_rotation_due"
+        intent = SigningKeyIntent.model_validate(frozen.intent.model_dump() | {"due_at": due})
+        payload = frozen.model_copy(update={"intent": intent}).model_dump(mode="json")
+        revision = uuid4()
+        connection.execute(
+            audit_event.insert().values(
+                id=revision,
+                workspace_id=c.policy.workspace_id,
+                operation_id=scheduled,
+                actor=frozen.actor.key,
+                actor_subject=frozen.actor.key,
+                actor_snapshot=frozen.actor.model_dump(mode="json"),
+                kind="operation_intent",
+                intent_revision=2,
+                at=c.clock(),
+                contract_version=intent.contract_version,
+                data=payload,
+                data_hash=canonical_hash(payload),
+            )
+        )
+        connection.execute(
+            update(operation)
+            .where(operation.c.id == scheduled)
+            .values(
+                current_intent_revision=2,
+                current_intent_event_id=revision,
+            )
+        )
+    c.keys.run(scheduled)
+    with c.engine.connect() as connection:
+        assert (
+            connection.scalar(
+                select(operation_step.c.step_key).where(operation_step.c.operation_id == scheduled)
+            )
+            is None
+        )
+    c.clock.return_value = due
+    for _ in range(8):
+        c.keys.run(scheduled)
+    with c.engine.connect() as connection:
+        assert (
+            connection.scalar(select(operation.c.state).where(operation.c.id == scheduled))
+            == "succeeded"
+        )
+        assert (
+            connection.scalar(
+                select(operation_step.c.intent_revision).where(
+                    operation_step.c.operation_id == scheduled
+                )
+            )
+            == 2
+        )
+        assert (
+            connection.scalar(
+                select(audit_event.c.id).where(
+                    audit_event.c.operation_id == scheduled,
+                    audit_event.c.kind == "signing_key_requested",
+                )
+            )
+            is None
+        )
+    successor = c.signing.view(c.principal, c.child.id)
+    assert successor.generation == 2 and successor.operation_id != scheduled

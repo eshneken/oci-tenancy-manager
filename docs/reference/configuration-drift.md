@@ -307,3 +307,37 @@ The Tenancies dashboard [Refresh all data](fleet-refresh.md) independently admit
 read workflow for eligible registered children across all pages/filters. Detail controls and this
 page's stored-result refresh semantics remain unchanged. Admission and job completion do not prove
 healthy/fresh observations. This source change has targeted local qualification PASS; saved publication PASS.
+
+## OCI assigned baseline check
+
+On active 8445 OCI tenancies, the existing Configuration check opens the same tenancy evidence
+page. Check now requests an asynchronous read-only check for that child. Check all tenancies
+queues one operation for eligible active children, skipping busy children, already pending
+checks and children without a usable automation signer. The worker reads each frozen assignment
+sequentially with that child's own signer and home region. Opening a page or viewing saved findings
+requires only local records.
+
+The OCI worker pins the assigned baseline and verifies its digest and signed setup receipts. It
+uses the usable child automation key in the child's verified home region. Assigned overrides replace the associated baseline policy, quota, or budget values before comparison. Missing setup evidence or a mismatched recipe remains unverified. Authorization,
+operation state, assignment and signer are rechecked before each GET and before sealing results.
+SQL locks are released across network I/O. Native reads use the application retry owner with
+the SDK retry disabled, a 30-second pass per child, and no retry of successful objects.
+Fleet scope uses the same per-child reads as individual scope and queues no provider mutations.
+For an intact child with N managed defaults, it reads the owned Vault secret metadata and exact
+pinned bundle version, proves the child with a tenancy GET, then reads policy, quota, budget,
+namespace and 2N tag objects.
+Absent objects can require authorized paginated inventory. Each affected read or page retries
+independently. Sealed child results are skipped on job redelivery. If an eligible
+OCI object returns a 404 or is explicitly deleted, the worker uses a bounded authorized inventory
+to distinguish confirmed absence from a missing read and a competing object. TLS, foreign bindings
+and malformed metadata abort the pass. Check now is read-only. [Repair](configuration-repair.md)
+has its own review and confirmation.
+
+The worker reports per-category counts of matching managed objects, without retaining raw OCI
+policy statements, tag values or unrelated SDK response fields. The four categories cover the
+policy, quota, budget and tag namespace plus exact tag/default pairs registered during setup or
+verified through recreation.
+The normal request model is two parent Vault GETs, one child tenancy GET and four plus two per
+tag default child object GETs. The first isolated live read pass matched ten objects with
+13 GETs and no writes. This qualifies the adapter read path; application UI checks and saved
+worker evidence are verified separately.

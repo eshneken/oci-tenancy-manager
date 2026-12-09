@@ -25,14 +25,15 @@ def decode_check(row):
         or evidence.context_hash != row["context_hash"]
         or evidence.state != row["state"]
         or evidence.checked_at != row["checked_at"]
-        or [item.model_dump(mode="json") for item in evidence.results] != row["results"]
+        or [item.model_dump(mode="json", exclude_unset=True) for item in evidence.results]
+        != row["results"]
     ):
         raise ValueError("INVALID_CHECK_EVIDENCE")
     return context, evidence
 
 
 # Ordinals, not wall clocks, select the latest attempted and latest complete observation per child.
-def check_history(connection, workspace):
+def check_history(connection, workspace, *, tenancy_id=None):
     query = select(
         configuration_check,
         audit_event.c.data.label("audit_data"),
@@ -53,6 +54,8 @@ def check_history(connection, workspace):
             configuration_check.c.tenancy_id, configuration_check.c.acquisition_sequence.desc()
         )
     )
+    if tenancy_id is not None:
+        latest = latest.where(configuration_check.c.tenancy_id == tenancy_id)
     complete = latest.where(configuration_check.c.state.in_(("matching", "drifted")))
     # Bound the projection to at most two records per child, independently of retained history size.
     rows = (

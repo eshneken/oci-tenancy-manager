@@ -8,6 +8,7 @@ import oci
 from sqlalchemy import select, update
 
 from otm.operations.contracts import canonical_hash
+from otm.providers.oci_write_transport import write_retry_authority
 from otm.providers.onboarding_baseline_oci import BaselineObjectBinding
 from otm.providers.onboarding_password_oci import ChildRecoveryPasswordInstalled
 from otm.providers.onboarding_retirement_oci import ChildRetirementInput
@@ -584,11 +585,14 @@ class OciChildSetupSteps:
                 egress_ready = True
 
             try:
-                mutate(
-                    expected.plan.inputs,
-                    before_send=DispatchReadGate(before_send, lambda: self.before_send(expected)),
-                    capture_receipt=lambda receipt: self.publish(expected, receipt),
-                )
+                with write_retry_authority(lambda: self.before_send(expected)):
+                    mutate(
+                        expected.plan.inputs,
+                        before_send=DispatchReadGate(
+                            before_send, lambda: self.before_send(expected)
+                        ),
+                        capture_receipt=lambda receipt: self.publish(expected, receipt),
+                    )
             except Exception as failure:
                 self.failed(expected, not_sent=not egress_ready, failure=failure)
             with self.engine.begin() as connection:

@@ -45,6 +45,7 @@ def setup_case(rows=None):
     flow = SimpleNamespace(
         store=store,
         policy=policy,
+        mode="simulated",
         cost_collections=Mock(),
         presence_checks=Mock(),
         configuration_checks=Mock(),
@@ -78,6 +79,35 @@ def test_fleet_read_categories_and_repeat_keys():
         assert service.start.call_args_list[0].args[-1] == service.start.call_args_list[1].args[-1]
     compiled = str(connection.execute.call_args.args[0])
     assert "workspace_id" in compiled and "status" in compiled
+
+
+# OCI dashboard refresh must use the management inspection policy and exclude all other scopes.
+def test_fleet_accepts_only_registered_oci_children():
+    flow, connection, row = setup_case()
+    flow.mode, flow.policy = "oci", None
+    parent = "ocid1.tenancy.oc1..syntheticparent"
+    flow.presence_checks.policy = SimpleNamespace(
+        organization_id=row["organization_id"], parent_tenancy_ocid=parent
+    )
+    child = dict(
+        row,
+        provider_mode="oci",
+        parent_tenancy_ocid=parent,
+        tenancy_ocid="ocid1.tenancy.oc1..syntheticchild",
+    )
+    connection.execute.return_value.mappings.return_value.all.return_value = [
+        row,
+        child,
+        dict(child, id=uuid4(), tenancy_ocid=parent),
+        dict(child, id=uuid4(), organization_id="foreign"),
+    ]
+    with patch("otm.tenancies.refresh.read_snapshot", return_value=nullcontext(connection)):
+        receipt = refresh_fleet(flow, Mock(), FleetRefreshRequest(client_request_key=uuid4()))
+    assert receipt.tenancy_count == 1
+    assert all(len(category.operation_ids) == 1 for category in receipt.categories)
+    assert flow.cost_collections.start.call_args.args[1].tenancy_id == child["id"]
+    assert flow.presence_checks.start.call_args.args[1] == child["id"]
+    assert flow.configuration_checks.start.call_args.args[1].tenancy_id == child["id"]
 
 
 # Busy/unconfigured checks and failed admission stay separate and never reflect exception text.

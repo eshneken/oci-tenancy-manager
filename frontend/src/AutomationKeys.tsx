@@ -6,7 +6,7 @@ import {followLink} from "./navigation";
 const names={within_limit:"Under 30 days",due_soon:"Due within 1 day",overdue:"30 days or older",unknown:"Age unknown",inactive:"Inactive"};
 
 // Display dated public inventory only; a key row is never a usable credential or compliance claim.
-export function AutomationKeys({inventory,historical=false,navigate,tenancyId,expired}:{inventory?:AutomationKeysView|null;historical?:boolean;navigate:(path:string)=>void;tenancyId?:string;expired?:()=>void}) {
+export function AutomationKeys({inventory,historical=false,providerMode="simulated",refreshAvailable=true,navigate,tenancyId,expired}:{inventory?:AutomationKeysView|null;historical?:boolean;providerMode?:"simulated"|"oci";refreshAvailable?:boolean;navigate:(path:string)=>void;tenancyId?:string;expired?:()=>void}) {
   const state=inventory?.state??"not_checked";
   const rows=inventory?.keys??[];
   const known=state==="known"||state==="stale";
@@ -19,10 +19,10 @@ export function AutomationKeys({inventory,historical=false,navigate,tenancyId,ex
     return <time dateTime={at} title={new Date(at).toLocaleString("en-US",{timeZone:"UTC",timeZoneName:"short"})}>{new Date(at).toLocaleDateString("en-US",{timeZone:"UTC",month:"short",day:"numeric",year:"numeric"})}</time>;
   }
   return <section id="automation-keys" tabIndex={-1} className="operation-panel signing-key-panel" aria-labelledby="automation-keys-title">
-    <div className="required-users-heading"><h2 id="automation-keys-title">Automation signing keys</h2><span className="badge required-user-state">Simulated inventory</span></div>
-    <p className="muted">Public key metadata only. Rotation and credential custody are not verified.{!historical&&" Refresh user data above to check this inventory."}</p>
+    <div className="required-users-heading"><h2 id="automation-keys-title">Automation signing keys</h2><span className="badge required-user-state">{providerMode==="oci"?"OCI inventory":"Simulated inventory"}</span></div>
+    <p className="muted">Public key metadata only. Rotation and credential custody are not verified.{!historical&&refreshAvailable&&" Refresh user data above to check this inventory."}</p>
     {state==="not_checked"&&<p className="notice">Signing-key inventory has not been checked.</p>}
-    {state==="unavailable"&&<p className="notice">Signing-key inventory is unavailable. Older simulated setups may not have recorded key metadata. Refresh does not create or enroll keys.</p>}
+    {state==="unavailable"&&<p className="notice">Signing-key inventory is unavailable. {providerMode==="simulated"&&"Older simulated setups may not have recorded key metadata. "}</p>}
     {state==="stale"&&<p className="notice">Inventory is out of date. These are the last recorded keys.</p>}
     {known&&rows.length===0&&<p className="notice">No signing keys were found in the complete authorized inventory.</p>}
     {known&&Boolean(rows.length)&&<ul className="signing-key-list">{rows.map(key=><li key={key.provider_key_id} className="signing-key-row">

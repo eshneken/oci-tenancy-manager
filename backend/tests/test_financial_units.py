@@ -509,3 +509,71 @@ def test_http_error_redaction(error, status):
     assert guarded(Mock(side_effect=error)).status_code == status
     assert b"private" not in guarded(Mock(side_effect=error)).body
     assert guarded(lambda: 1) == 1
+
+
+# A cost GET may proceed only with the exact current attempt and unchanged authority.
+@pytest.mark.parametrize("case", ["valid", "closed", "reclaimed", "revoked"])
+def test_oci_cost_read_guard_enforces_current_claim(cost_case, case):
+    c = cost_case
+    c.connection.scalar.return_value = (
+        c.collection["attempt_id"] if case != "reclaimed" else uuid4()
+    )
+    c.connection.execute.return_value.mappings.return_value.one_or_none.return_value = c.row
+    problem = "COST_AUTHORIZATION_CHANGED" if case == "revoked" else None
+    with (
+        patch.object(c.worker, "_locked", return_value=None if case == "closed" else c.operation),
+        patch.object(c.worker, "_problem", return_value=problem) as check,
+    ):
+        args = c.operation["id"], c.collection, c.target
+        if case == "valid":
+            c.worker._read_guard(*args)
+        else:
+            with pytest.raises(
+                ValueError,
+                match="COST_AUTHORIZATION_CHANGED" if case == "revoked" else "COST_TARGET_CHANGED",
+            ):
+                c.worker._read_guard(*args)
+        assert check.call_count == int(case in {"valid", "revoked"})
+
+
+# Only an authenticated child setup or verified successor can resolve an OCI budget source.
+@pytest.mark.parametrize(
+    "case", ["valid", "missing_signer", "foreign", "bad_receipt", "wrong_currency"]
+)
+def test_oci_cost_source_resolves_exact_audited_budget(cost_case, case):
+    from types import SimpleNamespace
+
+    c = cost_case
+    c.row.update(
+        provider_mode="oci",
+        tenancy_ocid="ocid1.tenancy.oc1..syntheticchild",
+        configuration_observation=None,
+    )
+    cost = CostPolicy(profile="oci-usd-utc-1", retry_delays_seconds=())
+    head = (uuid4(), uuid4()) if case != "missing_signer" else None
+    c.connection.execute.return_value.one_or_none.return_value = head
+    proof = SimpleNamespace(
+        tenancy_id=c.row["id"] if case != "foreign" else uuid4(),
+        required_users=SimpleNamespace(
+            tenancy_ocid=c.row["tenancy_ocid"],
+            parent_tenancy_ocid=c.row["parent_tenancy_ocid"],
+            organization_id=c.row["organization_id"],
+        ),
+    )
+    bound = SimpleNamespace(logical_key="budget", object_ocid=c.target.budget_ocid)
+    scope = SimpleNamespace(billing_currency="EUR" if case == "wrong_currency" else "USD")
+    with (
+        patch("otm.financial.context.read_management_genesis", return_value=proof) as genesis,
+        patch(
+            "otm.financial.context.registered_baseline_receipts",
+            return_value=(scope, c.baseline, (bound,)),
+            side_effect=ValueError("SYNTHETIC_CHANGED") if case == "bad_receipt" else None,
+        ) as resolve,
+    ):
+        source = source_context(c.row, c.policy, cost, connection=c.connection)
+    if case == "valid":
+        assert source["budget_ocid"] == c.target.budget_ocid
+        resolve.assert_called_once_with(c.connection, proof, c.row["baseline_version_id"])
+        genesis.assert_called_once_with(c.connection, c.policy.workspace_id, *head)
+    else:
+        assert source is None

@@ -3,6 +3,7 @@
 from typing import Literal
 from uuid import UUID, uuid4
 
+from pydantic import Field
 from sqlalchemy import select, update
 
 from otm.contracts import Contract
@@ -23,6 +24,9 @@ class TenancyDeletionCommand(Contract):
     confirm_manager: bool = False
     confirm_shared: bool = False
     confirm_deletion: bool = False
+    confirm_oci_user_purge: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 # Show each person's current scope and the consequence of retiring this one tenancy association.
@@ -46,7 +50,9 @@ class TenancyDeletionPreview(Contract):
 
 
 # Reject pending/unregistered/foreign/parent targets and conflicting work before building the plan.
-def deletion_plan(state, identifier, policy):
+def deletion_plan(state, identifier, policy, *, provider_mode="simulated"):
+    from otm.configuration.drift_context import registered_child
+
     row = state.tenancies.get(identifier)
     if row is None:
         raise OrganizationConflict("TENANCY_NOT_FOUND")
@@ -61,12 +67,9 @@ def deletion_plan(state, identifier, policy):
     ):
         raise OrganizationConflict("TENANCY_DELETION_UNAVAILABLE")
     if (
-        policy is None
-        or row["provider_mode"] != "simulated"
-        or row["parent_tenancy_ocid"] != policy.parent_tenancy_ocid
-        or row["organization_id"] != policy.organization_id
-        or row["tenancy_ocid"] == policy.parent_tenancy_ocid
-        or not row["tenancy_ocid"].startswith("ocid1.tenancy.oc1..otmsim")
+        not registered_child(row, policy, provider_mode=provider_mode)
+        or provider_mode == "oci"
+        and row["origin"] != "create"
     ):
         raise OrganizationConflict("REGISTERED_CHILD_REQUIRED")
     return tuple(
@@ -88,7 +91,7 @@ def deletion_plan(state, identifier, policy):
 
 
 # Recheck the exact full frozen set at dispatch; an added member cannot be silently swept in.
-def validate_deletion(state, intent, identifier):
+def validate_deletion(state, intent, identifier, *, provider_mode="simulated"):
     items = intent.associations
     if intent.action != "delete_tenancy" or not items or any(a.action != "delete" for a in items):
         raise LifecycleBlocked("TARGET_CHANGED")
@@ -105,7 +108,9 @@ def validate_deletion(state, intent, identifier):
         or row["parent_tenancy_ocid"] != intent.parent_tenancy_ocid
         or row["organization_id"] != intent.organization_id
         or row["tenancy_ocid"] == intent.parent_tenancy_ocid
-        or row["provider_mode"] != "simulated"
+        or row["provider_mode"] != provider_mode
+        or provider_mode == "oci"
+        and row["origin"] != "create"
         or len(items) != len(links)
         or {a.id for a in items} != set(links)
         or sum(a.role == "owner" and a.person_id == intent.target.person_id for a in items) != 1
@@ -146,8 +151,10 @@ def validate_deletion(state, intent, identifier):
             raise LifecycleBlocked("TARGET_CHANGED")
 
 
-# Verified simulated initiation retires all target links; other tenancies and history remain.
-def publish_deletion(connection, state, intent, completion, identifier, at):
+# Verified initiation retires all target links; other tenancies and history remain.
+def publish_deletion(
+    connection, state, intent, completion, identifier, at, *, provider_mode="simulated"
+):
     if completion.bindings:
         raise LifecycleBlocked("TARGET_CHANGED")
     from otm.storage.managed_bindings import retire_bindings
@@ -228,6 +235,6 @@ def publish_deletion(connection, state, intent, completion, identifier, at):
             {
                 "action": "delete_tenancy",
                 "operation_id": str(identifier),
-                "provider_mode": "simulated",
+                "provider_mode": provider_mode,
             },
         )

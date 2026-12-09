@@ -1,4 +1,4 @@
-"""Resolve exact registered user identities and one current simulated automation connection."""
+"""Resolve exact registered user identities and one current automation connection."""
 
 from sqlalchemy import select
 
@@ -12,8 +12,10 @@ from otm.tenancies.presence_contracts import PresenceSnapshot
 
 
 # These reads never create connections or infer identity from names/setup labels.
-def capture_snapshot(connection, workspace, child, policy, recovery_console=None):
-    if policy is None or policy.workspace_id != workspace or not registered_child(child, policy):
+def capture_snapshot(
+    connection, workspace, child, policy, recovery_console=None, *, provider_mode="simulated"
+):
+    if not scoped_child(workspace, child, policy, provider_mode):
         return None
     if child["status"] != "active" or child["operation_id"]:
         return None
@@ -23,7 +25,7 @@ def capture_snapshot(connection, workspace, child, policy, recovery_console=None
                 connections.c.workspace_id == workspace,
                 connections.c.tenancy_id == child["id"],
                 connections.c.state == "active",
-                connections.c.provider_mode == "simulated",
+                connections.c.provider_mode == provider_mode,
             )
         )
         .mappings()
@@ -43,7 +45,12 @@ def capture_snapshot(connection, workspace, child, policy, recovery_console=None
             )
         ).mappings()
     )
-    if bound_snapshot(workspace, child, policy, current, rows, recovery_console) is None:
+    if (
+        bound_snapshot(
+            workspace, child, policy, current, rows, recovery_console, provider_mode=provider_mode
+        )
+        is None
+    ):
         return None
     links = (
         connection.execute(
@@ -59,12 +66,47 @@ def capture_snapshot(connection, workspace, child, policy, recovery_console=None
     from otm.tenancies.owner_access import authenticate
 
     authenticate(connection, workspace, links)
-    return bound_snapshot(workspace, child, policy, current, rows, recovery_console, links)
+    return bound_snapshot(
+        workspace,
+        child,
+        policy,
+        current,
+        rows,
+        recovery_console,
+        links,
+        provider_mode=provider_mode,
+    )
+
+
+# OCI scope uses registered child, parent, and organization IDs; simulated IDs stay local.
+def scoped_child(workspace, child, policy, provider_mode):
+    if policy is None or policy.workspace_id != workspace:
+        return False
+    if provider_mode == "simulated":
+        return registered_child(child, policy)
+    return (
+        provider_mode == "oci"
+        and child["provider_mode"] == "oci"
+        and child["organization_id"] == policy.organization_id
+        and child["parent_tenancy_ocid"] == policy.parent_tenancy_ocid
+        and child["tenancy_ocid"] != policy.parent_tenancy_ocid
+        and not child["tenancy_ocid"].startswith("ocid1.tenancy.oc1..otmsim")
+    )
 
 
 # Both single-child and batched views validate the same exact current records, never names.
-def bound_snapshot(workspace, child, policy, current, rows, recovery_console=None, memberships=()):
-    if policy is None or policy.workspace_id != workspace or not registered_child(child, policy):
+def bound_snapshot(
+    workspace,
+    child,
+    policy,
+    current,
+    rows,
+    recovery_console=None,
+    memberships=(),
+    *,
+    provider_mode="simulated",
+):
+    if not scoped_child(workspace, child, policy, provider_mode):
         return None
     if child["status"] != "active" or child["operation_id"] or current is None:
         return None
@@ -91,6 +133,7 @@ def bound_snapshot(workspace, child, policy, current, rows, recovery_console=Non
                 b["source_evidence_event_id"] != current["source_evidence_event_id"]
                 or b["created_operation_id"] != current["created_operation_id"]
                 for b in (user, domain)
+                if b is not user or not (provider_mode == "oci" and user["generation"] > 1)
             )
         ):
             raise ValueError("PRESENCE_RECORDS_UNAVAILABLE")
@@ -111,6 +154,9 @@ def bound_snapshot(workspace, child, policy, current, rows, recovery_console=Non
                 tenancy_ocid=child["tenancy_ocid"],
             )
         )
+        if provider_mode == "oci" and user["generation"] > 1:
+            if user["created_operation_id"] == current["created_operation_id"]:
+                raise ValueError("PRESENCE_RECORDS_UNAVAILABLE")
     from otm.tenancies.import_adoption import membership_snapshot
 
     imported = membership_snapshot(workspace, child, memberships)
@@ -130,6 +176,7 @@ def bound_snapshot(workspace, child, policy, current, rows, recovery_console=Non
             }
         )
     return PresenceSnapshot(
+        provider_mode=provider_mode,
         import_access=imported,
         tenancy_id=child["id"],
         tenancy_name=child["name"],

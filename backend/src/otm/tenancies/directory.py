@@ -70,7 +70,7 @@ class RegistryState:
 
     # Source rows and managed status jointly establish eligible recipients; names never
     # establish identity.
-    def eligible(self, identifier):
+    def eligible(self, identifier, *, operation_id=None):
         p = self.people.get(identifier)
         control = self.controls.get(identifier)
         return bool(
@@ -80,7 +80,7 @@ class RegistryState:
             and p.email in self.supplied
             and not p.absence_review
             and control["directory_status"] == "included"
-            and not control["pending_operation_id"]
+            and control["pending_operation_id"] == operation_id
         )
 
     # Retain readable identity for historical/retired links without synthesizing an employee row.
@@ -620,7 +620,31 @@ def person_workflow(state, identifier, *, mode, review_id=None):
         actions = [
             a for a in actions if a not in {"create_tenancy", "import_tenancy", "join_shared"}
         ]
+    can_transfer_oci = (
+        mode == "oci"
+        and "transfer_owner" in actions
+        and any(
+            association.role == "owner"
+            and association.imported_access is None
+            and association.user_ocid
+            and "transfer" in association.actions
+            for association in associations
+        )
+    )
     can_create_oci = mode == "oci" and "create_tenancy" in actions
+    can_join_oci = mode == "oci" and "join_shared" in actions
+    can_remove_oci = (
+        mode == "oci"
+        and "remove_member" in actions
+        and any(
+            association.role == "member"
+            and association.tenancy_kind == "shared"
+            and association.imported_access is None
+            and association.user_ocid
+            and "remove" in association.actions
+            for association in associations
+        )
+    )
     if mode != "simulated":
         actions = [
             a
@@ -639,6 +663,12 @@ def person_workflow(state, identifier, *, mode, review_id=None):
         ]
     if can_create_oci:
         actions.append("create_tenancy")
+    if can_join_oci:
+        actions.append("join_shared")
+    if can_remove_oci:
+        actions.append("remove_member")
+    if can_transfer_oci:
+        actions.append("transfer_owner")
     setup = {
         r["person_id"]
         for r in state.reviews
@@ -687,6 +717,7 @@ def person_workflow(state, identifier, *, mode, review_id=None):
             for t in state.tenancies.values()
             if t["kind"] == "shared"
             and t["status"] == "active"
+            and t["provider_mode"] == mode
             and not t["operation_id"]
             and not state.associations(person=identifier, tenant=t["id"])
         ),

@@ -574,7 +574,8 @@ active checks poll. Exact child/category detail shows assigned baseline, overrid
 text, UTC timestamps and operation context with guarded Back routes. Queueing does not clear drift.
 The original read-only check foundation added no Repair control. The later
 [explicit repair flow](reference/configuration-repair.md) adds its guarded preview/confirmation;
-there is still no fake acknowledgment/delete or drift navigation-action badge. Four local category
+there is no acknowledgment or delete action. The current Configuration drift sidebar badge counts
+tenancies with confirmed drift. Four local category
 bundles do not imply real OCI grammar/binding/access qualification.
 
 [Field/evidence authority](reference/configuration-drift.md) ·

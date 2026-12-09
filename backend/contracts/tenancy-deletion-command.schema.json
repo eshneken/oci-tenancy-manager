@@ -51,6 +51,19 @@
       "title": "Confirm Manager",
       "type": "boolean"
     },
+    "confirm_oci_user_purge": {
+      "anyOf": [
+        {
+          "const": true,
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Confirm Oci User Purge"
+    },
     "confirm_shared": {
       "default": false,
       "title": "Confirm Shared",

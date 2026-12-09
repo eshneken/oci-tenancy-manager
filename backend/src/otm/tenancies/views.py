@@ -192,6 +192,16 @@ class TenancyDirectory(Contract):
     issue_count: int
 
 
+# Navigation counts distinct active children with current required-user access issues.
+class TenancyAttention(Contract):
+    recovery_policy_drift_count: int = Field(ge=0)
+    # Distinct children with confirmed Console drift or a fresh OCI recovery account/grant finding.
+    # This total includes the policy drift count.
+    recovery_access_issue_count: int = Field(ge=0)
+    # A child with automation and recovery findings contributes once.
+    access_issue_count: int | None = Field(default=None, ge=0)
+
+
 # Existing parent choices are discovered through the facade, never accepted as arbitrary SDK
 # targets.
 class CompartmentOption(Contract):

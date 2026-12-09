@@ -14,23 +14,27 @@ from otm.providers.configuration import desired_objects
 
 
 # Scope never comes from display names or a browser-supplied object identity.
-def registered_child(row, policy):
+def registered_child(row, policy, *, provider_mode="simulated"):
     return bool(
         policy
-        and row["provider_mode"] == "simulated"
+        and row["provider_mode"] == provider_mode
         and row["organization_id"] == policy.organization_id
         and row["parent_tenancy_ocid"] == policy.parent_tenancy_ocid
         and row["tenancy_ocid"] != policy.parent_tenancy_ocid
-        and row["tenancy_ocid"].startswith("ocid1.tenancy.oc1..otmsim")
+        and provider_mode in {"oci", "simulated"}
+        and (
+            row["tenancy_ocid"].startswith("ocid1.tenancy.oc1..otmsim")
+            == (provider_mode == "simulated")
+        )
     )
 
 
 # An assignment fence ignores mutable observed values but includes every actual desired-
 # generation fact.
-def same_assignment(target, row, policy):
+def same_assignment(target, row, policy, *, provider_mode="simulated"):
     return bool(
         row
-        and registered_child(row, policy)
+        and registered_child(row, policy, provider_mode=provider_mode)
         and row["status"] == "active"
         and (
             target.tenancy_id,
@@ -76,6 +80,19 @@ def capture_target(connection, workspace, row, policy):
     if configuration and (baseline is None or configuration.baseline_version_id != baseline.id):
         raise ValueError("ASSIGNED_CONFIGURATION_CHANGED")
     bindings = binding_inventory(row["configuration_observation"])
+    if row["provider_mode"] == "oci":
+        observation = row["configuration_observation"] or {}
+        replacements = {
+            **observation.get("oci_assignment", {}).get("bindings", {}),
+            **observation.get("oci_replacements", {}),
+        }
+        bindings.update(
+            {
+                ("tags" if key == "namespace" else key): value["object_ocid"]
+                for key, value in replacements.items()
+                if key in {"policy", "quota", "budget", "namespace"}
+            }
+        )
     target = CheckTarget(
         tenancy_id=row["id"],
         tenancy_name=row["name"],

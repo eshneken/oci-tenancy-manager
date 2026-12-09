@@ -23,19 +23,24 @@ CostCode = Literal[
 ]
 
 
-# Only the explicit simulator profile qualifies currency/cycle locally; it certifies no live OCI
-# SLA.
+# A profile fixes UTC monthly USD semantics and the worker retry policy.
 class CostPolicy(Contract):
-    # Trusted profile identity; live billing profiles need their own provider qualification.
-    profile: Literal["simulated-usd-utc-1"] = "simulated-usd-utc-1"
+    # Select the qualified USD calendar-month source used to admit and verify a read.
+    profile: Literal["simulated-usd-utc-1", "oci-usd-utc-1"] = "simulated-usd-utc-1"
     # Maximum retrieval age in seconds, 1–604800; age never refreshes merely by viewing a page.
     retrieval_max_age_seconds: Annotated[int, Field(ge=1, le=604800)] = 86400
     # Maximum provider calculation age, 1–604800 seconds; independent from retrieval time.
     source_max_age_seconds: Annotated[int, Field(ge=1, le=604800)] = 86400
-    # Read retry delays: 0–2 entries, each 1–3600 seconds; no sleeping worker or automatic writes.
+    # Durable read retry delays: 0–2 entries of 1–3600 seconds. Native OCI composition uses
+    # an empty tuple and retries only the exact eligible GET in the current attempt.
     retry_delays_seconds: Annotated[
         tuple[Annotated[int, Field(ge=1, le=3600)], ...], Field(min_length=0, max_length=2)
     ] = (30, 120)
+
+    # Provider is derived from the persisted profile without changing older intent hashes.
+    @property
+    def provider_mode(self):
+        return "oci" if self.profile == "oci-usd-utc-1" else "simulated"
 
     # TOML arrays are lists; freeze them before strict bounds/type validation.
     @field_validator("retry_delays_seconds", mode="before")
@@ -57,7 +62,7 @@ class CostRefreshReceipt(Contract):
     joined_count: int
     skipped_count: int
     accepted_at: UtcInstant
-    provider_mode: Literal["simulated"] = "simulated"
+    provider_mode: Literal["simulated", "oci"] = "simulated"
 
 
 # Context is captured from the registered child and retained binding, never a browser OCID.

@@ -23,6 +23,13 @@ def qualify_oci_tag_keys(content):
         raise ValueError("OCI_TAG_VARIABLE_NOT_SUPPORTED")
 
 
+# Restrict OCI override budgets to the documented maximum of 999,999,999,999 whole units.
+def qualify_oci_override(content):
+    OciBaselineQualifier().qualify(content)
+    if content.monthly_budget_amount > 999_999_999_999:
+        raise ValueError("OCI_BUDGET_AMOUNT_OUT_OF_RANGE")
+
+
 # Publication freezes author intent only; onboarding must independently apply and read back OCI.
 class OciBaselineQualifier:
     # Check the shared closed recipe and whole-unit budget, without creating test cloud resources.

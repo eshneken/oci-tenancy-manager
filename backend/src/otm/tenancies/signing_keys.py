@@ -73,14 +73,27 @@ def require_signing_window_admission(connection, workspace, identifier, at):
 
 # Normal metadata GETs cannot enroll, stage, rotate or fetch secret material.
 class SigningKeys:
-    # Trusted store/policy/queue composition, never client credential or target selections.
-    def __init__(self, store, policy_loader, enqueuer):
+    # Manual admission is a server choice independent of scheduled work and metadata reads.
+    def __init__(
+        self,
+        store,
+        policy_loader,
+        enqueuer,
+        *,
+        provider_mode="simulated",
+        manual_requests=True,
+        qualification_operation=None,
+    ):
         self.store, self.policy_loader, self.enqueuer = store, policy_loader, enqueuer
+        self.provider_mode, self.manual_requests = provider_mode, manual_requests
+        self.qualification_operation = qualification_operation
 
     # Scope both rows to the authenticated workspace, with the standard child row lock for writes.
     def rows(self, connection, workspace, identifier, *, lock=False):
         statement = select(tenancy).where(
-            tenancy.c.workspace_id == workspace, tenancy.c.id == identifier
+            tenancy.c.workspace_id == workspace,
+            tenancy.c.id == identifier,
+            tenancy.c.provider_mode == self.provider_mode,
         )
         child = (
             connection.execute(statement.with_for_update() if lock else statement)
@@ -110,7 +123,9 @@ class SigningKeys:
 
     # Bind preview to generation, job revision, actor and child, without secret locators.
     def project(self, connection, principal, child, head):
-        base = dict(tenancy_id=child["id"], tenancy_name=child["name"])
+        base = dict(
+            tenancy_id=child["id"], tenancy_name=child["name"], provider_mode=self.provider_mode
+        )
         if child["status"] not in {"active", "pending"}:
             return SigningKeyView(**base, state="inactive")
         if head is None:
@@ -128,9 +143,13 @@ class SigningKeys:
             .mappings()
             .one()
         )
+        # An OCI resume queues before claiming its held head. Keep polling that admission without
+        # changing the head or granting provider reads while it still requires worker validation.
         state = (
             "preparing"
             if head["state"] == "staging"
+            else "rotating"
+            if head["state"] == "attention" and row["state"] == "queued"
             else "attention"
             if head["state"] == "attention"
             else "rotating"
@@ -151,7 +170,12 @@ class SigningKeys:
             state = "overdue"
         policy = self.policy_loader()
         available = (
-            child["status"] == "active"
+            (
+                self.manual_requests
+                or self.qualification_operation == row["id"]
+                and state == "scheduled"
+            )
+            and child["status"] == "active"
             and not policy.execution_paused
             and child["tenancy_ocid"] != policy.policy.parent_tenancy_ocid
             and child["parent_tenancy_ocid"] == policy.policy.parent_tenancy_ocid
@@ -216,10 +240,14 @@ class SigningKeys:
 
     # Historical request replay cannot accidentally rotate the next generation.
     def request(self, principal, identifier, command):
+        if not self.manual_requests and (
+            self.qualification_operation is None or command.action != "rotate"
+        ):
+            raise OrganizationConflict("SIGNING_KEY_ROTATION_UNAVAILABLE")
         digest = canonical_hash({"tenancy_id": str(identifier), **command.model_dump(mode="json")})
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            require_published_baseline(connection, workspace, mode=self.provider_mode)
             previous = (
                 connection.execute(
                     select(audit_event).where(
@@ -241,6 +269,8 @@ class SigningKeys:
                     or proof.tenancy_id != identifier
                 ):
                     raise RequestConflict("REQUEST_KEY_REUSED_FOR_DIFFERENT_INTENT")
+                if not self.manual_requests and proof.operation_id != self.qualification_operation:
+                    raise OrganizationConflict("SIGNING_KEY_ROTATION_UNAVAILABLE")
                 row = (
                     connection.execute(
                         select(operation).where(
@@ -251,7 +281,7 @@ class SigningKeys:
                     .mappings()
                     .one()
                 )
-                return receipt(row)
+                return receipt(row, self.provider_mode)
             if not command.acknowledged:
                 raise OrganizationConflict("SIGNING_KEY_CONFIRMATION_REQUIRED")
             child, head = self.rows(connection, workspace, identifier, lock=True)
@@ -288,16 +318,20 @@ class SigningKeys:
                     revision=operation.c.revision + 1,
                 )
             )
-            connection.execute(
-                update(signing_credential)
-                .where(
-                    signing_credential.c.workspace_id == workspace,
-                    signing_credential.c.id == head["id"],
+            # Early OCI requests queue the existing operation without editing its key head.
+            # The worker acquires the rotation reservation and performs the state change.
+            if self.provider_mode == "simulated":
+                connection.execute(
+                    update(signing_credential)
+                    .where(
+                        signing_credential.c.workspace_id == workspace,
+                        signing_credential.c.id == head["id"],
+                    )
+                    .values(
+                        state="rotating" if command.action == "resume" else head["state"],
+                        updated_at=at,
+                    )
                 )
-                .values(
-                    state="rotating" if command.action == "resume" else head["state"], updated_at=at
-                )
-            )
             proof = SigningKeyRequestEvidence(
                 operation_id=row["id"],
                 tenancy_id=identifier,
@@ -322,7 +356,7 @@ class SigningKeys:
                 )
             )
             self.enqueuer.enqueue(connection, row["id"])
-            return receipt(dict(row) | {"state": "queued"})
+            return receipt(dict(row) | {"state": "queued"}, self.provider_mode)
 
     # Owned maintenance rescues persisted due work without another business job.
     def enqueue_due(self, connection, workspace, at, limit=100):

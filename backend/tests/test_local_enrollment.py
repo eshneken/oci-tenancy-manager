@@ -124,6 +124,43 @@ def test_create_forwards_closed_payload_and_releases_hold(adapter_case):
     assert list(c.holds.iterdir()) == []
 
 
+# The enrollment caller reauthorizes a definitive 429 without repeating an accepted create.
+@pytest.mark.parametrize("refused_write", [True, False])
+def test_enrollment_retries_only_direct_rejection_on_the_caller(
+    adapter_case, monkeypatch, refused_write
+):
+    from threading import get_ident
+
+    from otm.providers import oci_write_transport
+
+    c = adapter_case
+    origin = get_ident()
+    throttle = oci.exceptions.ServiceError(429, "TooManyRequests", {}, "synthetic")
+    if refused_write:
+        c.client.create_user.side_effect = [throttle, c.client.create_user.return_value]
+    else:
+        c.client.list_users.side_effect = throttle
+    authorized_on = []
+
+    # The SQL-backed authorization callback belongs to the request thread.
+    def authorize():
+        authorized_on.append(get_ident())
+
+    monkeypatch.setattr(oci_write_transport, "sleep", Mock())
+    with oci_write_transport.write_retry_authority(authorize):
+        if refused_write:
+            assert c.adapter.create(c.payload, "a" * 64).guid == GUID
+            assert c.client.create_user.call_count == 2
+            assert c.client.create_user.call_args_list[0] == c.client.create_user.call_args_list[1]
+            assert not list(c.holds.iterdir())
+        else:
+            with pytest.raises(TimeoutError, match="FEDERATED_CREATE_READBACK_UNVERIFIED"):
+                c.adapter.create(c.payload, "a" * 64)
+            c.client.create_user.assert_called_once()
+            assert list(c.holds.iterdir())
+    assert authorized_on == ([origin] if refused_write else [])
+
+
 # Definite negative responses release the hold while a timeout fences new writes after restart.
 @pytest.mark.parametrize(
     "error,exception,retained",
@@ -368,6 +405,8 @@ def test_laptop_activation_rejects_bad_or_shared_registration(adapter_case, monk
 @pytest.mark.parametrize("create", [False, True])
 def test_laptop_registration_routes_to_pinned_writer(adapter_case, monkeypatch, create):
     c = adapter_case
+    configure = Mock(side_effect=lambda client: client)
+    monkeypatch.setattr("otm.local_enrollment.harden_write_transport", configure)
     settings = SimpleNamespace(
         oci=SimpleNamespace(profile="readiness", region="region", tenancy_ocid="id")
     )
@@ -534,6 +573,8 @@ def test_enrollment_can_share_the_explicit_scoped_application_profile(
     adapter_case, monkeypatch, fault
 ):
     c = adapter_case
+    configure = Mock(side_effect=lambda client: client)
+    monkeypatch.setattr("otm.local_enrollment.harden_write_transport", configure)
     frontend = c.holds / "dist"
     config_file = str(c.holds / "oci-config")
     registration = c.holds / "corporate-enrollment.json"

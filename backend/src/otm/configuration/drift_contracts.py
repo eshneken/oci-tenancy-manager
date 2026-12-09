@@ -90,6 +90,16 @@ class ConfigurationCheckIntent(Contract):
         return self
 
 
+# Exact leaf repair evidence is private to the check-to-worker authorization path.
+class MissingObjectEvidence(Contract):
+    binding_ocid: Text
+    fingerprint: Digest
+    # Reactivation retains the namespace or definition ID. Omit false for old recreation evidence.
+    reactivate: bool = Field(default=False, exclude_if=lambda value: not value)
+    # An orphaned default is recreated only against a verified replacement definition.
+    orphaned: bool = Field(default=False, exclude_if=lambda value: not value)
+
+
 # Observed payloads are canonical managed data only; fixed codes replace raw provider exceptions.
 class ConfigurationObjectCheck(Contract):
     category: Category
@@ -99,6 +109,10 @@ class ConfigurationObjectCheck(Contract):
     binding_ocid: str | None
     expected: Annotated[str, Field(max_length=700000)] | None
     observed: Annotated[str, Field(max_length=700000)] | None
+
+    # Different values bind the editable fields and ETag. Missing values bind each exact leaf.
+    repair_fingerprint: Digest | None = None
+    repair_missing: dict[str, MissingObjectEvidence] = Field(default_factory=dict)
 
     # Covered absence and values must be explicit; failed/conflicting reads never prove absence.
     @model_validator(mode="after")
@@ -158,12 +172,14 @@ class ConfigurationIssue(Contract):
     observed: Annotated[str, Field(max_length=700000)] | None
     evidence_at: UtcInstant | None
     retained: bool = False
+    repairable: bool = False
 
 
 # One current tenancy projection powers both directory tabs and the compact inventory indicator.
 class ConfigurationCheckSummary(Contract):
     tenancy_id: UUID
     tenancy_name: Text
+    provider_mode: Literal["simulated", "oci"] = "simulated"
     baseline_id: UUID | None
     baseline_version_number: int | None
     override_categories: tuple[Category, ...]
@@ -206,4 +222,4 @@ class ConfigurationDriftDirectory(Contract):
     checking_count: int
     # Age is independent of retained confirmed findings or an in-progress verification.
     stale_count: int = 0
-    provider_mode: Literal["simulated"] = "simulated"
+    provider_mode: Literal["simulated", "oci"] = "simulated"
