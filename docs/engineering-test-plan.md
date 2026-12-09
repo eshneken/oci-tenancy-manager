@@ -60,6 +60,10 @@ The required backend lanes partition the complete authored suite by the postgres
 - Database/browser integration runs every test selected by `-m postgres` through
   `scripts/run_backend_postgres_tests.py`, including the native HTTP/worker/Playwright cases hosted
   by PostgreSQL-marked fixtures. It uses disposable Docker PostgreSQL, never a saved preview.
+  If the required-user presence assertion in the simulated lifecycle journey fails, CI reports
+  a fixed category from a follow-up read. The category distinguishes a pending check, unreadable
+  or noncurrent results, and whether the read shows both users present. The summary omits
+  response bodies, runtime identifiers, selectors and credentials.
 
 Each backend test belongs to exactly one of these selections. Deselection by the complementary
 marker is lane ownership, not a skipped required test; the separately required companion lane must

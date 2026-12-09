@@ -119,4 +119,10 @@ def test_ci_browser_failure_kinds_distinguish_timeouts(monkeypatch):
         "playwright_assertion_timeout",
         "chromium_connection_retry_limit",
     ]
+    assert classify(
+        fromstring(
+            "<testsuite><testcase><failure>Error: E2E_REQUIRED_USERS_PRESENT_AFTER_FAILURE"
+            " private detail</failure></testcase></testsuite>"
+        )
+    ) == ["required_users_present_after_failure"]
     assert classify([]) == []
