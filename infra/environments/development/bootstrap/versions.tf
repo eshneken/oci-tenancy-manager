@@ -8,11 +8,11 @@ terraform {
     }
     external = {
       source  = "hashicorp/external"
-      version = "= 2.3.5"
+      version = "= 2.4.2"
     }
     oci = {
       source  = "oracle/oci"
-      version = "= 9.14.0"
+      version = "= 9.15.0"
     }
   }
   # Bucket creation precedes remote state. Operators must select an explicit private local path.

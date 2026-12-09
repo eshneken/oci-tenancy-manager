@@ -88,7 +88,7 @@ objects, discovery and resource reads to the intended environment. No complete e
 IAM policy is invented by this source checkpoint.
 
 Primary contracts: [OCI JWT-to-RPST exchange](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/token_exchange_grant_type_workload_id-federation.htm),
-[pinned provider federation](https://github.com/oracle/terraform-provider-oci/blob/v9.14.0/internal/provider/workload_identity_federation.go),
+[pinned provider federation](https://github.com/oracle/terraform-provider-oci/blob/v9.15.0/internal/provider/workload_identity_federation.go),
 [pinned backend authentication](https://github.com/hashicorp/terraform/blob/v1.15.5/internal/backend/remote-state/oci/auth.go),
 [GitHub OIDC claims](https://docs.github.com/en/actions/reference/security/oidc).
 
