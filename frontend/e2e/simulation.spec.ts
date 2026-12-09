@@ -1,4 +1,5 @@
 import {layoutSnapshot} from "./layout";
+import {expectRequiredUsersPresent} from "./required-user-observation";
 import {recoveryAccess} from "./recovery-access";
 import {keepOwnershipRoundTrip,removeFormerOwner} from "./ownership-transfer";
 import {tenancyOverrides} from "./tenancy-overrides";
@@ -471,7 +472,7 @@ async function organizationFlows(page: Page) {
       const response = await accepted;
       expect(response.status()).toBe(202);
       const checkId = (await response.json()).operation_id;
-      await expect(users.getByText("Present", { exact: true })).toHaveCount(2, { timeout: 20_000 });
+      await expectRequiredUsersPresent(page, users, checkId);
       await expect(users.getByText("Not checked", { exact: true })).toHaveCount(0);
       const keyPanel=page.getByRole("region",{name:"Automation signing keys",exact:true});
       await expect(keyPanel.getByText("Fingerprint",{exact:true})).toBeVisible();

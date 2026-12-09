@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pyotp
 import pytest
+from browser_tls import browser_tls_environment
 from docker_test_resources import remove_owned
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -344,6 +345,7 @@ def run_browser_runtime(c, script, extra=None, *, responsive_polling=False):
             OTM_E2E_SEED=c.seed.get_secret_value(),
         )
         browser_env.update(extra or {})
+        browser_env.update(browser_tls_environment(c.root / "tls.crt"))
         result = subprocess.run(
             # Keep diagnostics in this owned runtime: another browser suite must not erase them.
             [

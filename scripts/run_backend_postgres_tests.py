@@ -69,6 +69,7 @@ def browser_failure_locations(cases):
         "baseline-authoring.ts",
         "configuration-drift.ts",
         "shared-membership.ts",
+        "required-user-observation.ts",
     }
     pattern = re.compile(
         r"^\s*(?:E\s+)?at\s+[^\r\n]*?frontend[/\\]e2e[/\\]"
@@ -111,6 +112,11 @@ def browser_failure_kinds(cases):
         "playwright_test_timeout": r"\bTest timeout of [1-9][0-9]{0,7}ms exceeded\.",
         "playwright_assertion_timeout": r"\bTimed out [1-9][0-9]{0,7}ms waiting for expect\(",
         "chromium_connection_retry_limit": r"\bnet::ERR_TOO_MANY_RETRIES\b",
+        "required_users_projection_unavailable": r"\bE2E_REQUIRED_USERS_PROJECTION_UNAVAILABLE\b",
+        "required_users_check_pending": r"\bE2E_REQUIRED_USERS_CHECK_PENDING\b",
+        "required_users_result_not_current": r"\bE2E_REQUIRED_USERS_RESULT_NOT_CURRENT\b",
+        "required_users_result_not_present": r"\bE2E_REQUIRED_USERS_RESULT_NOT_PRESENT\b",
+        "required_users_present_after_failure": r"\bE2E_REQUIRED_USERS_PRESENT_AFTER_FAILURE\b",
     }
     failures = [
         item.text or ""
