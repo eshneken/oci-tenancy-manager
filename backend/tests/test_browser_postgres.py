@@ -14,6 +14,7 @@ from uuid import uuid4
 import httpx
 import pyotp
 import pytest
+from browser_tls import browser_tls_environment
 from psycopg import sql
 from sqlalchemy.engine import make_url
 from test_administrators import grant
@@ -227,6 +228,7 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
         OTM_E2E_PASSWORD=password,
         OTM_E2E_SEED=seed,
     )
+    environment.update(browser_tls_environment(root / "tls.crt"))
     process = subprocess.Popen(
         [
             str(PROJECT / "backend/.venv/bin/python"),

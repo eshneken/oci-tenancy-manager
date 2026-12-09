@@ -63,7 +63,9 @@ The required backend lanes partition the complete authored suite by the postgres
   If the required-user presence assertion in the simulated lifecycle journey fails, CI reports
   a fixed category from a follow-up read. The category distinguishes a pending check, unreadable
   or noncurrent results, and whether the read shows both users present. The summary omits
-  response bodies, runtime identifiers, selectors and credentials.
+  response bodies, runtime identifiers, selectors and credentials. These disposable HTTPS fixtures pass the
+  generated certificate's public-key pin to Chromium and the certificate itself to Playwright's
+  Node request client for the test process. Neither changes machine-wide or application trust.
 
 Each backend test belongs to exactly one of these selections. Deselection by the complementary
 marker is lane ownership, not a skipped required test; the separately required companion lane must
