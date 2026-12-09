@@ -99,7 +99,8 @@ test("check a qualified child through HTTPS and the separate native worker", asy
   await page.getByText("Source details",{exact:true}).click();await expect(page.getByText("OCI calculation time",{exact:true})).toBeVisible();
   await page.screenshot({path:resolve(".local-dev/browser","cost-detail-1280.png"),fullPage:true});
   for(const width of [390,320]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:resolve(".local-dev/browser",`cost-detail-${width}.png`),fullPage:true});}
-  await page.unroute(detailPath);
+  // Let any in-flight detail refresh finish before leaving its mocked route.
+  await page.unrouteAll({behavior:"wait"});
   // The actual worker's audit records must load and remain searchable after a real cost refresh.
   await page.getByRole("link",{name:"Audit history",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Audit history",exact:true})).toBeVisible();
