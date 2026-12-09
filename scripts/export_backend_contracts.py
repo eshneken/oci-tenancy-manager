@@ -66,6 +66,12 @@ from otm.organization.persistence_contracts import (
 from otm.organization.views import OrganizationDirectory, OrganizationQuery
 from otm.providers.inspection_contracts import RESULT_ADAPTER, InspectTenancy
 from otm.settings import ApplicationSettings, BrandingView
+from otm.tenancies.automation_recovery import (
+    AutomationRecoveryPreview,
+    AutomationRecoveryResult,
+    AutomationRecoveryVerification,
+    AutomationReplacementRequest,
+)
 from otm.tenancies.contracts import ActionReceipt, OrganizationAction
 from otm.tenancies.deletion import TenancyDeletionCommand, TenancyDeletionPreview
 from otm.tenancies.onboarding_contracts import OnboardingCommand, OnboardingView
@@ -91,6 +97,7 @@ from otm.tenancies.views import (
     PersonWorkflow,
     ReviewDirectory,
     ReviewQuery,
+    TenancyAttention,
     TenancyDetail,
     TenancyDirectory,
     TenancyQuery,
@@ -105,6 +112,14 @@ def contracts() -> dict[str, dict]:
         "recovery-password-view.schema.json": RecoveryPasswordView.model_json_schema(),
         "recovery-password-request.schema.json": RecoveryPasswordRequest.model_json_schema(),
         "recovery-password-disclosure.schema.json": RecoveryPasswordDisclosure.model_json_schema(),
+        "automation-replacement-request.schema.json": (
+            AutomationReplacementRequest.model_json_schema()
+        ),
+        "automation-recovery-preview.schema.json": AutomationRecoveryPreview.model_json_schema(),
+        "automation-recovery-result.schema.json": AutomationRecoveryResult.model_json_schema(),
+        "automation-recovery-verification.schema.json": (
+            AutomationRecoveryVerification.model_json_schema()
+        ),
         "recovery-network-preview.schema.json": RecoveryNetworkPreview.model_json_schema(),
         "recovery-network-request.schema.json": RecoveryNetworkRequest.model_json_schema(),
         "cost-refresh-request.schema.json": CostRefreshRequest.model_json_schema(),
@@ -154,6 +169,7 @@ def contracts() -> dict[str, dict]:
         "fleet-refresh-receipt.schema.json": FleetRefreshReceipt.model_json_schema(),
         "fleet-refresh-status-request.schema.json": FleetRefreshStatusRequest.model_json_schema(),
         "fleet-refresh-status.schema.json": FleetRefreshStatus.model_json_schema(),
+        "tenancy-attention.schema.json": TenancyAttention.model_json_schema(),
         "tenancy-directory.schema.json": TenancyDirectory.model_json_schema(),
         "tenancy-detail.schema.json": TenancyDetail.model_json_schema(),
         "required-users-directory.schema.json": RequiredUsersDirectory.model_json_schema(),

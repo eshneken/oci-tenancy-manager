@@ -440,6 +440,24 @@
         "automation": {
           "$ref": "#/$defs/UserPresenceView"
         },
+        "automation_key_issue": {
+          "anyOf": [
+            {
+              "enum": [
+                "stale",
+                "unavailable",
+                "no_active",
+                "overdue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Automation Key Issue"
+        },
         "checking": {
           "default": false,
           "title": "Checking",

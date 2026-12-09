@@ -50,7 +50,11 @@ those templates as release inputs.
 Validation accepts 1–64 canonicalized IPv4/IPv6 CIDRs and caps serialized input at4096 bytes. It trims,
 deduplicates and sorts, rejects malformed values, missing CIDR syntax, scoped IPv6, host bits, empty
 entries and `/0`. It also collapses each address family's union to reject split unrestricted ranges.
-Every element must pass; validation never partially accepts or silently widens a list. Desired
+Every element must pass; validation never partially accepts or silently widens a list.
+
+A fresh check authenticates the retained perimeter and Console graph before comparing OCI's
+current networks against the current approved settings. A CIDR-only settings change appears as
+approved-network drift while the MFA exemption keeps its independently verified status. Desired
 fingerprints describe effective unions, so order/duplicates/redundant subsets do not imply a change.
 The model representation and fixed configuration diagnostics do not expose configured networks.
 

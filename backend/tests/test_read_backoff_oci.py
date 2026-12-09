@@ -5,8 +5,9 @@ from unittest.mock import Mock
 import pytest
 from oci._vendor.requests.exceptions import ConnectionError as HttpConnectionError
 from oci._vendor.requests.exceptions import ReadTimeout, SSLError, Timeout
-from oci.exceptions import ConnectTimeout, RequestException
+from oci.exceptions import ConnectTimeout, RequestException, ServiceError
 
+from otm.providers import read_backoff_oci
 from otm.providers.read_backoff_oci import READ_DELAYS, read_failure_details, retry_read
 
 
@@ -233,3 +234,15 @@ def test_vault_custody_uses_its_explicit_finite_read_schedule():
     )
     assert check.call_count == 8 and guard.call_count == 8
     assert sum(waits) == 127 and waits == list(VAULT_READ_DELAYS)
+
+
+# Durable delays share every exponential cap and respect OCI's numeric minimum.
+@pytest.mark.parametrize(("header", "expected"), [(None, 4), ("12", 12), ("Tuesday", 4)])
+def test_durable_throttle_delay(monkeypatch, header, expected):
+    choose_cap = Mock(side_effect=lambda minimum, maximum: maximum)
+    monkeypatch.setattr(read_backoff_oci, "uniform", choose_cap)
+    response = ServiceError(429, "TooManyRequests", {"rEtRy-AfTeR": header}, "synthetic throttle")
+    error = RuntimeError()
+    error.__cause__ = response
+    assert read_backoff_oci.throttle_delay(2, error) == expected
+    choose_cap.assert_called_once_with(2, 4)

@@ -60,8 +60,11 @@
       "additionalProperties": false,
       "properties": {
         "profile": {
-          "const": "simulated-usd-utc-1",
           "default": "simulated-usd-utc-1",
+          "enum": [
+            "simulated-usd-utc-1",
+            "oci-usd-utc-1"
+          ],
           "title": "Profile",
           "type": "string"
         },
@@ -271,6 +274,24 @@
           ],
           "default": null,
           "title": "Oci Activation Email Override"
+        },
+        "oci_signing_manual_rotation_enabled": {
+          "default": false,
+          "title": "Oci Signing Manual Rotation Enabled",
+          "type": "boolean"
+        },
+        "oci_signing_qualification_operation": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oci Signing Qualification Operation"
         },
         "organization_reset_enabled": {
           "default": false,

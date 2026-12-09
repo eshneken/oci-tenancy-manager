@@ -631,7 +631,7 @@ cover creation, version updates and scheduled deletion of bootstrap secrets in t
 Vault. The key statement also permits direct encryption and decryption. Before a live IAM apply,
 review the exact plan and qualify the narrowed operation and secret-name conditions. The laptop
 creation receipt used the earlier live grants. See [Oracle's Organizations policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/organizationsreference.htm)
-and [Vault/key policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/keypolicyreference.htm).
+and [Vault/key policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/keypolicyreference.htm).
 
 Staging and production use the same capabilities under their exact OKE worker workload tuple:
 cluster OCID, namespace `otm-<environment>`, and service account `otm-worker`. The API remains a
@@ -682,3 +682,30 @@ plan against current shared state, then synchronize the payload and require a ze
 development plan. Dispatching the older published input contract with the new flag is not qualified.
 Workflow apply remains disabled. This input synchronization is separate from the locally completed
 OCI policy apply. No Git publication or new live resource change is implied by this procedure.
+
+### Post-merge Vault cleanup policy qualification
+
+The existing live `otm-development-localapp` policy grants `manage secret-family` in its
+exact application Vault. Development Terraform preserves that grant. It covers whole-secret
+deletion and version deletion, so tenancy cleanup requires no separate development IAM apply.
+
+On 7 December 2026, the configured development signer used the exact worker scheduling and
+readback methods on one disposable synthetic recovery-password secret. The single
+`ScheduleSecretDeletion` request returned HTTP 200. Independent metadata verified
+`PENDING_DELETION` and the requested time on 8 December. Physical removal remains pending
+the OCI retention period. The qualification left live IAM and existing credentials untouched.
+
+1. On merged `master`, run **Development infrastructure → Plan** with the existing protected
+   development inputs. Verify the plan retains the exact live Vault grant and its signer,
+   compartment and Vault OCID. Treat a plan that replaces or broadens that grant as a
+   review finding. A zero-change plan completes the check.
+2. Any separately approved infrastructure change still uses the protected **Apply** dispatch
+   with the successful plan run ID and the exact reviewed digest. Independently read back the
+   live policy and require a subsequent zero-change plan.
+3. Before enabling hosted tenancy management, qualify the operation-specific staging and
+   production worker grants with disposable secrets and the exact environment worker signer.
+   Verify both whole-secret schedules and both deprecated-version scheduling paths against the
+   appropriate environment Vault. Preserve the hosted API's read-only role.
+
+[Development infrastructure workflow](../../.github/workflows/infra-development.yml) ·
+[Oracle Vault policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/keypolicyreference.htm)

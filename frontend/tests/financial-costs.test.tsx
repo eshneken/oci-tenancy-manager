@@ -44,7 +44,7 @@ it("colors actual and forecast independently and keeps unknown facts neutral", (
 it("opens and dismisses the retrieval tooltip through keyboard, pointer and viewport movement", async () => {
   const c = render(<CostFreshness cost={cost}/>);
   const button=screen.getByRole("button",{name:"Cost retrieval time"});
-  fireEvent.focus(button); expect(screen.getByRole("tooltip")).toHaveTextContent("OTM retrieved");
+  fireEvent.focus(button); expect(screen.getByRole("tooltip")).toHaveTextContent("OTM retrieved 2026-11-05 12:00 UTC");
   fireEvent.keyDown(button,{key:"Escape"});expect(screen.queryByRole("tooltip")).toBeNull();
   fireEvent.click(button);expect(screen.getByRole("tooltip")).toBeVisible();
   fireEvent.pointerDown(document.body);expect(screen.queryByRole("tooltip")).toBeNull();
@@ -88,8 +88,25 @@ it("handles expired refresh authority and disabled unbound targets", async () =>
 it("shows current-month detail and optional source diagnostics", async () => {
   const c=mount(<CostPanel tenancyId="child" cost={{...cost,desired_budget:"500.0000",computed_at:null,period_start:null,cycle_facts:{reset_period:"MONTHLY",processing_period_type:"MONTH",budget_processing_period_start_offset:1}}} expired={vi.fn()}/>);
   expect(screen.getByText(/Desired budget:/)).toHaveTextContent("$500.00");
+  const title = screen.getByRole("heading", { name: "Current month costs" });
+  expect(title.parentElement).toContainElement(screen.getByRole("button", { name: "Cost retrieval time" }));
   await userEvent.click(screen.getByText("Source details"));expect(screen.getByText("OCI calculation time")).toBeVisible();expect(screen.getByText("MONTHLY · MONTH · day 1")).toBeVisible();
   c.client.clear();
+});
+
+// Display both OCI and Atlas source timestamps in UTC, including the bounds of the period.
+it("shows source timestamps without seconds or a timezone suffix code", async () => {
+  mount(<CostPanel tenancyId="child" providerMode="oci" expired={vi.fn()} cost={{
+    ...cost,
+    retrieved_at:"2026-12-04T18:59:58.302114Z",
+    computed_at:"2026-12-04T09:06:05.243000-05:00",
+    period_start:"2026-12-01T00:00:00Z",
+    period_end:"2027-01-01T00:00:00Z",
+  }}/>);
+  await userEvent.click(screen.getByText("Source details"));
+  expect(screen.getByText("2026-12-04 18:59 UTC")).toBeVisible();
+  expect(screen.getByText("2026-12-04 14:06 UTC")).toBeVisible();
+  expect(screen.getByText("2026-12-01 00:00 UTC → 2027-01-01 00:00 UTC")).toBeVisible();
 });
 
 // Inventory sorts Actual and Budget independently while retaining five visual columns and shared filtering.
@@ -153,4 +170,23 @@ it("retains and reanchors a focused tooltip until focus leaves or Escape is pres
     vi.useRealTimers();
     c.unmount();
   }
+});
+
+
+// A live panel uses the exact tenancy-scoped read and keeps absent forecasts visibly unavailable.
+it("renders OCI costs and refreshes just that child",async()=>{
+  const refresh=vi.spyOn(api,"refreshCosts").mockResolvedValue({
+    provider_mode:"oci",operation_ids:[],accepted_count:1,joined_count:0,skipped_count:0,
+    accepted_at:"2026-11-05T12:00:00Z",
+  });
+  const c=mount(<CostPanel tenancyId="child" providerMode="oci" cost={{
+    ...cost,state:"partial",forecast:null,forecast_over_budget:false,
+  }} expired={vi.fn()}/>);
+  expect(screen.getByText("OCI Budget · USD")).toBeVisible();
+  expect(screen.getByLabelText("budget: $200.00")).toBeVisible();
+  expect(screen.getByLabelText("forecast: —")).toBeVisible();
+  expect(screen.getByText("Partial data")).toBeVisible();
+  await userEvent.click(screen.getByRole("button",{name:"Refresh costs"}));
+  expect(refresh).toHaveBeenCalledWith({client_request_key:expect.any(String),tenancy_id:"child"});
+  c.client.clear();
 });

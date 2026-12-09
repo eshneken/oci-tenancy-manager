@@ -2,6 +2,7 @@
 
 from sqlalchemy import select, update
 
+from otm.providers.oci_write_transport import write_retry_authority
 from otm.providers.read_backoff_oci import DispatchReadGate, read_failure_details, retry_read
 from otm.storage.tables import operation_step, tenancy
 from otm.tenancies.onboarding import load_intent
@@ -164,15 +165,27 @@ class RejectedBootstrapCleanup:
                 nonlocal proof
                 proof = self.advance(identifier, proof, "acknowledged", receipt=True)
 
+            # Reauthorize the exact post-fence proof without advancing another cleanup phase.
+            def retry_guard():
+                with self.authority.engine.begin() as connection:
+                    fresh = self.load(connection, identifier, writing=True)
+                    return (
+                        fresh is not None
+                        and fresh[2] == proof
+                        and proof.retirement.phase == "dispatched"
+                        and self.authority.clock() < proof.retirement.deadline
+                    )
+
             try:
-                self.vault.retire_bootstrap(
-                    proof.retirement.reference,
-                    proof.retirement.deletion_at,
-                    self.authority.clock,
-                    confirmed=True,
-                    before_send=DispatchReadGate(send, check_read),
-                    capture_receipt=acknowledge,
-                )
+                with write_retry_authority(retry_guard):
+                    self.vault.retire_bootstrap(
+                        proof.retirement.reference,
+                        proof.retirement.deletion_at,
+                        self.authority.clock,
+                        confirmed=True,
+                        before_send=DispatchReadGate(send, check_read),
+                        capture_receipt=acknowledge,
+                    )
             except Exception:
                 # Failure after dispatch can be unknown. Preserve its send fence and do not retry.
                 self.advance(identifier, proof, "needs_review", receipt=True)

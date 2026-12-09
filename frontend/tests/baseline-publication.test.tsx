@@ -66,6 +66,7 @@ it("reads exact published snapshots without an edit or apply action", async()=>{
 // History paging does not reassign or mutate a version and never substitutes the current page's first row.
 it("pages publication history and changes page size through the shared select", async()=>{
   const c=mount({configured:true,items:[version],latest:version,total:22,page:1,pages:3,page_size:10});
+  expect(await screen.findByText(/Published versions are immutable snapshots/)).toBeVisible();
   await userEvent.click(await screen.findByRole("button",{name:"Next"}));
   await waitFor(()=>expect(c.read.mock.calls.at(-1)?.[1]?.page).toBe(2));
   await userEvent.selectOptions(screen.getByLabelText("Versions per page"),"50");
@@ -138,10 +139,31 @@ it("publishes an OCI recipe with accurate validation limits",async()=>{
   await userEvent.click(screen.getByRole("button",{name:"Publish baseline"}));
   expect(await screen.findByText("Baseline v1 published as an OCI recipe with structural validation.")).toBeVisible();
   expect(screen.getByText("Published · OCI recipe")).toBeVisible();
+  expect(screen.getByText(/Latest published baseline \(default for new tenancies\)/)).toBeVisible();
+  expect(screen.queryByText(/Published versions are immutable/)).not.toBeInTheDocument();
 });
 
-// Opening an OCI publication must retain a visible distinction from actual provider readback.
-it("labels an immutable OCI recipe without a simulation claim",()=>{
-  render(<PublishedBaseline version={{...version,publication_mode:"oci"}} navigate={vi.fn()}/>);
-  expect(screen.getByText(/Structural validation only. OCI policy grammar/)).toBeVisible();
+// OCI history shows the recipe, while simulated history keeps its provider disclosure.
+it.each(["oci","simulated"] as const)("shows the published %s recipe without onboarding guidance",publication_mode=>{
+  render(<PublishedBaseline version={{...version,publication_mode}} navigate={vi.fn()}/>);
+  expect(screen.getByRole("heading",{name:"Published baseline v1"})).toBeVisible();
+  expect(screen.getByLabelText("Policy statements")).toHaveAttribute("readonly");
+  expect(screen.queryByText(/Structural validation only. OCI policy grammar/)).not.toBeInTheDocument();
+  expect(Boolean(screen.queryByText(/Simulated validation/))).toBe(publication_mode==="simulated");
+});
+
+// The OCI shortcut opens the existing picker and routes to the selected child's override editor.
+it("opens the OCI tenancy override editor from Configuration",async()=>{
+  const tenancies=vi.spyOn(api,"tenancies").mockResolvedValue({
+    items:[{id,name:"OCI child",status:"active",kind:"shared",provider_mode:"oci",baseline_version_id:id}],
+    page:1,pages:1,
+  } as Awaited<ReturnType<typeof api.tenancies>>);
+  const c=mount({configured:true,draft,publication_available:true,publication_mode:"oci"});
+  await userEvent.click(await screen.findByRole("button",{name:"Create tenancy override"}));
+  await screen.findByText("OCI child");
+  await userEvent.click(screen.getByRole("button",{name:"Choose"}));
+  expect(tenancies).toHaveBeenCalled();
+  expect(c.navigate).toHaveBeenCalledWith("/tenancies/"+id+"?override=1");
+  await userEvent.click(screen.getByRole("button",{name:"Edit draft"}));
+  expect(screen.queryByText(/Automation and recovery access are managed separately/)).not.toBeInTheDocument();
 });

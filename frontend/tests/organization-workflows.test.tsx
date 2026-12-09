@@ -18,6 +18,7 @@ import type {
   PersonWorkflow,
   ReviewDirectory,
   ReviewView,
+  RequiredUsersDirectory,
   TenancyDetail,
   TenancyDirectory,
   TenancyView,
@@ -529,6 +530,41 @@ describe("Organization action dialogs", () => {
     );
   });
 
+  // A preselected OCI tenancy waits for the authenticated preview before loading its live picker.
+  it("loads live OCI compartments after a delayed preselected shared member preview", async () => {
+    let finishPreview!: (view: PersonWorkflow) => void;
+    vi.spyOn(api, "personWorkflow").mockReturnValue(new Promise(resolve => { finishPreview = resolve; }));
+    const workload = {ocid:"ocid1.compartment.oc1..syntheticworkloads",name:"Workloads"};
+    const ociTenant = {...tenant,provider_mode:"oci" as const};
+    const selected = vi.spyOn(api, "tenancy").mockResolvedValue({
+      ...detail,tenancy:ociTenant,compartment_parents:[...detail.compartment_parents,workload],
+    });
+    const submit = vi.spyOn(api, "organizationAction").mockResolvedValue({
+      operation_id:op,state:"queued",provider_mode:"oci",accepted_at:time,
+    });
+    mount(<PersonActions personId={id} tenancyId={id} initialAction="join_shared"
+      expired={vi.fn()} navigate={vi.fn()} onClose={vi.fn()}/>);
+    expect(selected).not.toHaveBeenCalled();
+    finishPreview({...preview,provider_mode:"oci",shared_tenancies:[ociTenant]});
+    expect(await screen.findByRole("option", {
+      name:`Workloads · ocid.compartment...${workload.ocid.slice(-10)}`,
+    })).toHaveValue(workload.ocid);
+    expect(screen.getByRole("option", {
+      name:`Projects · ocid.tenancy...${tenant.tenancy_ocid.slice(-10)}`,
+    })).toHaveValue(tenant.tenancy_ocid);
+    expect(selected).toHaveBeenCalledWith(id,expect.any(AbortSignal),true);
+    await userEvent.selectOptions(screen.getByLabelText("Compartment assignment"),"existing");
+    const picker=screen.getByLabelText("Existing compartment");
+    expect(picker.querySelector(`option[value="${tenant.tenancy_ocid}"]`)).toBeNull();
+    await userEvent.selectOptions(picker,workload.ocid);
+    expect(screen.getByText("Selected compartment: " + workload.ocid)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button",{name:"Add to shared tenancy"}));
+    await screen.findByText("Operation accepted");
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      tenancy_id:id,existing_compartment_ocid:workload.ocid,
+    }),expect.any(AbortSignal));
+  });
+
   // Offboarding requires a complete association plan and explicit manager/shared impact acknowledgment.
   it("plans mixed associations and transfer recipients without a reason field", async () => {
     const personal = {
@@ -855,6 +891,26 @@ describe("Tenancy inventory and organization inbox", () => {
       screen.getByRole("link", { name: /Back to tenancies/ }),
     );
     expect(navigate).toHaveBeenLastCalledWith("/tenancies");
+  });
+
+  // Bind the native removal confirmation to the selected OCI member and require explicit consent.
+  it.each([false, true])("offers the correct OCI removal for retained former owner %s", async (retained) => {
+    const member: AssociationView = {...association, person_id: other, id: other, role: "member", actions: ["remove"],
+      compartment_ocid: retained ? null : association.compartment_ocid};
+    vi.spyOn(api, "tenancy").mockResolvedValue({
+      ...detail, tenancy: {...tenant, provider_mode: "oci"}, people: [recipient], memberships: [member],
+    });
+    vi.spyOn(api, "personWorkflow").mockResolvedValue({
+      ...preview, person: recipient, provider_mode: "oci", actions: ["remove_member"], associations: [member],
+    });
+    mount(<Tenancies identifier={id} expired={vi.fn()} navigate={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", {name: "Remove member"}));
+    expect(await screen.findByText(retained
+      ? /including their OCI user account and administrator grants/
+      : /their OCI user account and shared-policy statement/)).toHaveTextContent(
+      "Resources and compartments remain for manual cleanup.",
+    );
+    expect(within(screen.getByRole("dialog")).getByRole("button", {name: "Remove shared member"})).toBeDisabled();
   });
 
   // Unavailable records do not disclose provider data and refresh is possible after authorization expiration.
@@ -1524,6 +1580,32 @@ it("shows pending OCI facts without unsupported management controls", async()=>{
   expect(users).not.toHaveBeenCalled();
 });
 
+// Active OCI details reuse the existing identity cards without requesting unfinished actions.
+it("shows recorded required users for an active OCI tenancy", async()=>{
+  vi.spyOn(api,"tenancy").mockResolvedValue({tenancy:{...tenant,provider_mode:"oci"},
+    memberships:[],people:[],compartment_parents:[],onboarding_operation_id:null});
+  const directory: RequiredUsersDirectory = {
+    tenancy_id:id,tenancy_status:"active",provider_mode:"oci",check_available:false,
+    users:(["automation","recovery"] as const).map(purpose => ({
+      purpose,identity_state:"recorded",identity:{
+        user_name:`otm-${purpose}`,user_ocid:`ocid1.user.oc1..synthetic${purpose}`,
+        domain_ocid:"ocid1.domain.oc1..synthetic",scim_resource_id:`synthetic-${purpose}`,
+        recorded_at:time,retired_at:null,source_operation_id:op,
+      },
+    })) as RequiredUsersDirectory["users"],
+  };
+  const users=vi.spyOn(api,"requiredUsers").mockResolvedValue(directory);
+  const password=vi.spyOn(api,"administratorAccess");
+  mount(<Tenancies identifier={id} expired={vi.fn()} navigate={vi.fn()}/>);
+  expect(await screen.findByText("otm-automation")).toBeVisible();
+  expect(screen.getByText("otm-recovery")).toBeVisible();
+  expect(screen.queryByText(/simulated data/i)).toBeNull();
+  expect(screen.queryByRole("button",{name:"Refresh user data"})).toBeNull();
+  expect(screen.queryByRole("heading",{name:"Automation signing keys"})).toBeNull();
+  expect(password).not.toHaveBeenCalled();
+  expect(users).toHaveBeenCalledOnce();
+});
+
 // The directory's explicit provider mode keeps even an empty OCI inventory honest.
 it("identifies an OCI registry before its first child", async()=>{
   vi.spyOn(api,"tenancies").mockResolvedValue({...inventory,provider_mode:"oci",items:[],total:0,
@@ -1531,9 +1613,30 @@ it("identifies an OCI registry before its first child", async()=>{
   mount(<Tenancies identifier={null} expired={vi.fn()} navigate={vi.fn()}/>);
   expect(screen.queryByText(/OCI lifecycle execution is simulated locally/)).toBeNull();
   expect(screen.queryByRole("button",{name:"Refresh all data"})).toBeNull();
-  await screen.findByText(/This registry contains tenancies added through Atlas/);
+  await screen.findByText(/No tenancies/);
+  expect(screen.queryByText(/This registry contains tenancies added through Atlas/)).toBeNull();
   expect(screen.queryByText(/OCI lifecycle execution is simulated locally/)).toBeNull();
   expect(screen.queryByRole("button",{name:"Refresh all data"})).toBeNull();
+});
+
+// OCI rows show dated policy and configuration findings even when both accounts are present.
+it("shows live findings and costs in the OCI Tenancies dashboard",async()=>{
+  const observed={state:"present" as const,checked_at:time,operation_id:op};
+  vi.spyOn(api,"tenancies").mockResolvedValue({...inventory,provider_mode:"oci",items:[{
+    ...tenant,provider_mode:"oci",configuration_check_state:"drifted",configuration_confirmed_issue_count:1,
+    required_users:{state:"present",automation:observed,recovery:observed,
+      recovery_console:{state:"drift",mfa_exemption:"verified",network_boundary:"drift",checked_at:time,operation_id:op}},
+    costs:{state:"current",actual:"11.0000",budget:"150.0000",forecast:"20.0000",currency:"USD",minor_units:2},
+  }]});
+  const refresh=vi.spyOn(api,"refreshAllData");
+  mount(<Tenancies identifier={null} expired={vi.fn()} navigate={vi.fn()}/>);
+  const policy=await screen.findByRole("link",{name:`Recovery policy drift for ${tenant.name}`});
+  expect(policy).toHaveAttribute("href",`/tenancies/${tenant.id}#required-users`);
+  expect(screen.getByRole("link",{name:`Config: Drift · 1 category for ${tenant.name}`})).toBeVisible();
+  expect(screen.getByRole("link",{name:`Users: 2/2 present for ${tenant.name}`})).toHaveAccessibleDescription(/OCI user presence/);
+  expect(screen.getByText("$11.00")).toBeVisible();
+  expect(screen.getByRole("button",{name:"Refresh all data"})).toBeVisible();
+  expect(refresh).not.toHaveBeenCalled();
 });
 
 // An unavailable provider is a separate state and must never look like the simulator.

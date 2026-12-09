@@ -25,6 +25,8 @@ function authenticatorCode() {
 
 // Real admission and native-worker progress prove the persisted phases across page reloads.
 test("rotate a managed signing key through the independent native worker",async({page})=>{
+  // Allow the deliberate 300-second first-proof pause plus native worker and browser overhead.
+  test.setTimeout(360_000);
   const errors:string[]=[];page.on("pageerror",error=>errors.push(error.name));
   await page.goto("/login");
   await page.getByLabel("Password",{exact:true}).fill(process.env.OTM_E2E_PASSWORD!);
@@ -90,13 +92,13 @@ test("rotate a managed signing key through the independent native worker",async(
   await expect.poll(async()=>{
     const result=await page.request.get("/api/operations/"+receipt.operation_id);
     expect(result.ok()).toBe(true);return(await result.json()).operation.state;
-  },{timeout:30000}).toBe("succeeded");
+  },{timeout:330000}).toBe("succeeded");
   await expect(region.getByText(/Current key: generation 2/)).toBeVisible({timeout:10000});
   await page.reload();await expect(region.getByText(/Current key: generation 2/)).toBeVisible();
   await region.getByRole("link",{name:"View last completed key rotation"}).click();
   await expect(page.getByText(/Signing credential operation verified in local simulation/)).toBeVisible();
   await expect(page.getByText(/Inspection completed successfully/)).toHaveCount(0);
-  await expect(page.getByRole("heading",{name:"Replacement signer verified",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Replacement signer verified",exact:true}).first()).toBeVisible();
   await expect(page.getByRole("heading",{name:"Key rotation completed",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Signing-key maintenance",exact:true})).toHaveCount(0);
   for(const width of [1280,320]){
@@ -168,6 +170,37 @@ test("rotate a managed signing key through the independent native worker",async(
     await page.getByRole("dialog").getByRole("button",{name:"Retry same request",exact:true}).scrollIntoViewIfNeeded();
     await page.screenshot({path:resolve(".local-dev/browser",`signing-key-uncertain-${width}.png`)});
   }
+  await page.unroute(endpoint);
+  // A browser-only response fixture covers the accepted OCI resume contract while the PostgreSQL
+  // regression independently exercises the real queued-head projection and provider-read gate.
+  let resumeAccepted=false,resumeComplete=false,resumePosts=0;
+  await page.route(endpoint,async route=>{
+    if(route.request().method()==="POST"){
+      expect(route.request().postDataJSON().action).toBe("resume");
+      resumePosts+=1;resumeAccepted=true;
+      await route.fulfill({status:202,json:{operation_id:current.operation_id,state:"queued",provider_mode:"oci",accepted_at:"2026-12-03T12:00:00Z"}});
+      return;
+    }
+    const state=!resumeAccepted?"attention":resumeComplete?"scheduled":"rotating";
+    await route.fulfill({json:{...current,provider_mode:"oci",state,available:state!=="rotating",generation:current.generation+(resumeComplete?1:0)}});
+  });
+  await page.reload();
+  await expect(region.getByText("Rotation needs attention",{exact:true})).toBeVisible();
+  await region.getByRole("button",{name:"Resume rotation",exact:true}).click();
+  await page.getByRole("dialog").getByRole("checkbox").check();
+  await page.getByRole("dialog").getByRole("button",{name:"Resume rotation",exact:true}).click();
+  await expect(region.getByText("Rotation in progress",{exact:true})).toBeVisible();
+  await expect(region.getByRole("button",{name:"Resume rotation",exact:true})).toHaveCount(0);
+  for(const width of [1280,390,320]){
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:resolve(".local-dev/browser",`signing-resume-progress-${width}.png`),fullPage:true});
+  }
+  resumeComplete=true;
+  await expect(region.getByText(new RegExp(`Current key: generation ${current.generation+1}`))).toBeVisible({timeout:10000});
+  await expect(region.getByText("Next rotation scheduled",{exact:true})).toBeVisible();
+  await expect(region.getByText("Rotation needs attention",{exact:true})).toHaveCount(0);
+  expect(resumePosts).toBe(1);
   await page.unroute(endpoint);
   expect(errors).toEqual([]);
 });

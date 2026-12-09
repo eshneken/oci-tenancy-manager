@@ -39,13 +39,23 @@ export async function tenancyOverrides(page:Page,name:string){
  await page.keyboard.press("Escape");
  await expect(page.getByRole("dialog")).toHaveCount(0);
  await expect(page.getByRole("button",{name:"Manage overrides",exact:true})).toBeFocused();
- // The dashboard chooser is separate from baseline authoring and leads to the same scoped editor.
+ // Substitute OCI mode only for the Configuration display, then open the real scoped editor.
+ const baselinesPath=(url:URL)=>url.pathname==="/api/configuration/baselines";
+ await page.route(baselinesPath,async route=>{
+  const response=await route.fetch();
+  await route.fulfill({response,json:{...await response.json(),publication_mode:"oci"}});
+ });
+ const baselinesRead=page.waitForResponse(response=>baselinesPath(new URL(response.url())));
  await page.getByRole("link",{name:"Configuration",exact:true}).click();
+ expect((await (await baselinesRead).json()).publication_mode).toBe("oci");
+ await expect(page.getByText(/Published versions are immutable snapshots/)).toHaveCount(0);
  await page.getByRole("button",{name:"Create tenancy override",exact:true}).click();
  const chooser=page.getByRole("dialog",{name:"Choose a tenancy",exact:true});
  await chooser.getByRole("searchbox",{name:"Search tenancies",exact:true}).fill(name);
  await expect(chooser.getByRole("button",{name:"Choose",exact:true})).toHaveCount(1);
+ await capture(page,"configuration-oci-override-chooser");
  await chooser.getByRole("button",{name:"Choose",exact:true}).click();
+ await page.unroute(baselinesPath);
  await expect(page.getByRole("dialog",{name:"Tenancy overrides",exact:true})).toBeVisible();
  await page.getByRole("dialog").getByRole("button",{name:"Cancel",exact:true}).click();
  await page.getByRole("link",{name:"Configuration",exact:true}).click();

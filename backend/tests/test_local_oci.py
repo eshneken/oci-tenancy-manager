@@ -4,16 +4,17 @@ from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
+from uuid import UUID
 
 import pytest
 
 from otm import local_oci
-from otm.settings import load_settings
+from otm.settings import ConfigurationError, load_settings
 
 CONFIG = Path(__file__).resolve().parents[1] / "config/development-oci.application.toml"
 
 
-# Refuse demo origins, organization reset, SMTP, routable overrides and simulator configuration.
+# Refuse demo origins, organization reset, external SMTP, routable overrides and simulator data.
 @pytest.mark.parametrize(
     ("section", "update"),
     [
@@ -21,7 +22,14 @@ CONFIG = Path(__file__).resolve().parents[1] / "config/development-oci.applicati
         ("local_server", {"public_origin": "https://127.0.0.1:8443"}),
         ("local_server", {"public_origin": "https://127.0.0.1:8444"}),
         ("local_server", {"organization_reset_enabled": True}),
-        ("notifications", {"enabled": True}),
+        (
+            "notifications",
+            {"enabled": True, "smtp_host": "relay.example.test", "tls_mode": "starttls"},
+        ),
+        (
+            "notifications",
+            {"enabled": True, "username": "test", "password_secret_reference": "test"},
+        ),
         ("testing", {"email_override": "developer@example.com"}),
         ("testing", {"email_override": None}),
         (None, {"provider_mode": "simulated", "oci": None}),
@@ -33,6 +41,32 @@ def test_oci_development_requires_isolation(section, update):
         update = {section: getattr(settings, section).model_copy(update=update)}
     with pytest.raises(ValueError, match="ISOLATED_LOCAL_OCI_CONFIGURATION_REQUIRED"):
         local_oci.validate_local_oci(settings.model_copy(update=update))
+
+
+# Allow an explicitly enabled unauthenticated capture transport on the isolated OCI origin.
+def test_oci_development_allows_loopback_password_notices():
+    settings = load_settings(CONFIG)
+    notifications = settings.notifications.model_copy(update={"enabled": True, "smtp_port": 1027})
+    local_oci.validate_local_oci(settings.model_copy(update={"notifications": notifications}))
+
+
+# The private TOML round trip accepts one canonical UUID and rejects alternate spellings.
+@pytest.mark.parametrize("canonical", [True, False])
+def test_laptop_signing_qualification_loads_exact_operation(tmp_path, canonical):
+    identifier = UUID("123e4567-e89b-12d3-a456-426614174000")
+    value = str(identifier) if canonical else str(identifier).upper()
+    file = tmp_path / "application.toml"
+    source = CONFIG.read_text()
+    file.write_text(
+        source.replace(
+            "[local_server]", f'[local_server]\noci_signing_qualification_operation = "{value}"', 1
+        )
+    )
+    if canonical:
+        assert load_settings(file).local_server.oci_signing_qualification_operation == identifier
+    else:
+        with pytest.raises(ConfigurationError):
+            load_settings(file)
 
 
 # Readiness uses the existing signer, checks the DB and verifies the exact returned OCI tenancy.

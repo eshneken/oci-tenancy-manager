@@ -3,8 +3,8 @@
 import hashlib
 import hmac
 import json
+from datetime import timedelta
 from typing import Annotated
-from uuid import uuid5
 
 from pydantic import Field, TypeAdapter
 
@@ -16,6 +16,8 @@ from otm.secrets.vault_writer_oci import SecretReference
 # Public Oracle SCIM extension URI; this constant contains no password or credential.
 PASSWORD_STATE = "urn:ietf:params:scim:schemas:oracle:idcs:extension:passwordState:User"  # nosec B105
 AUTH_SCHEMA = "urn:ietf:params:scim:schemas:oracle:idcs:PasswordAuthenticator"
+# Bound the OCI-to-worker clock difference without extending the rest of the proof window.
+INSTALLATION_CLOCK_SKEW = timedelta(milliseconds=250)
 
 
 # Proof retains an exact Vault reference and digest, never raw passwords or contacts.
@@ -47,7 +49,16 @@ class ChildRecoveryPasswordBlocked(RuntimeError):
 
 # Send one password POST after the durable claim and final guard; Console/MFA remain separate.
 def authenticate_recovery_password(
-    users, subject, frozen, vault, clock, *, before_send, capture_receipt
+    users,
+    subject,
+    frozen,
+    vault,
+    clock,
+    *,
+    before_send,
+    capture_receipt,
+    read_guard=None,
+    candidate=None,
 ):
     try:
         from otm.tenancies.setup_oci_inputs import ChildUserInput
@@ -58,13 +69,14 @@ def authenticate_recovery_password(
         if (
             request.purpose != "recovery"
             or reference is None
-            or reference.binding.credential_id != uuid5(request.operation_id, "recovery-credential")
+            or reference.binding.credential_id != frozen.recovery_credential_id
         ):
             raise ValueError("OCI_RECOVERY_CUSTODY_REQUIRED")
         if subject.scope != users.scope or subject.purpose != "recovery":
             raise ValueError("OCI_RECOVERY_SUBJECT_CHANGED")
-        users.inspect(subject, request)
-        material = vault.material(reference)
+        options = {"read_guard": read_guard} if read_guard is not None else {}
+        users.inspect(subject, request, **options)
+        material = candidate if candidate is not None else vault.material(reference, **options)
         raw = material.get_secret_value()
         if (
             not 32 <= len(raw) <= 256
@@ -74,10 +86,18 @@ def authenticate_recovery_password(
             )
         ):
             raise ValueError("OCI_RECOVERY_MATERIAL_CHANGED")
-        password_set_at = _read_password_state(users, subject)
+        if read_guard is None:
+            password_set_at = _read_password_state(users, subject)
+        else:
+            from otm.providers.read_backoff_oci import retry_refresh_read
+
+            password_set_at = retry_refresh_read(
+                lambda: _read_password_state(users, subject), read_guard
+            )
         if password_set_at > clock():
             raise ValueError("OCI_RECOVERY_PASSWORD_STATE_UNVERIFIED")
-        users.verify_scope()
+        if read_guard is None:
+            users.verify_scope()
         users.transport_guard(users.client)
         before_send()
         response = users.client.base_client.call_api(
@@ -121,14 +141,23 @@ def authenticate_recovery_password(
 
 
 # An accepted authentication receipt can finish read-only validation after restart, without login.
-def read_recovery_password_state(users, proof, request):
+def read_recovery_password_state(users, proof, request, *, read_guard=None):
     try:
         proof = ChildRecoveryPasswordProof.model_validate(proof)
         subject = proof.subject
         if subject.scope != users.scope or subject.purpose != "recovery":
             raise ValueError("OCI_RECOVERY_SUBJECT_CHANGED")
-        users.inspect(subject, request)
-        if _read_password_state(users, subject) != proof.password_set_at:
+        if read_guard is None:
+            users.inspect(subject, request)
+            password_set_at = _read_password_state(users, subject)
+        else:
+            from otm.providers.read_backoff_oci import retry_refresh_read
+
+            users.inspect(subject, request, read_guard=read_guard)
+            password_set_at = retry_refresh_read(
+                lambda: _read_password_state(users, subject), read_guard
+            )
+        if password_set_at != proof.password_set_at:
             raise ValueError("OCI_RECOVERY_PASSWORD_CHANGED")
         return proof
     except Exception:
@@ -157,7 +186,16 @@ def _usable_password_stamp(state):
 # Install the operation-owned permanent password after user creation, clearing Oracle's initial
 # must-change state through the dedicated endpoint. Readback must prove its effect; one PUT only.
 def install_recovery_password(
-    users, subject, frozen, vault, clock, *, before_send, capture_receipt
+    users,
+    subject,
+    frozen,
+    vault,
+    clock,
+    *,
+    before_send,
+    capture_receipt,
+    read_guard=None,
+    candidate=None,
 ):
     try:
         from otm.tenancies.setup_oci_inputs import ChildUserInput
@@ -171,10 +209,11 @@ def install_recovery_password(
         ):
             raise ValueError("OCI_RECOVERY_SUBJECT_CHANGED")
 
-        # Only exact user/Vault/password-state reads retry, preserving the final PUT and If-Match.
-        def inspect_password_inputs():
-            users.inspect(subject, frozen.request)
-            raw = vault.material(frozen.credential).get_secret_value()
+        # Reuse the already read exact candidate and validate its commitment before egress.
+        def password_bytes():
+            raw = (
+                candidate if candidate is not None else vault.material(frozen.credential)
+            ).get_secret_value()
             if (
                 not 32 <= len(raw) <= 256
                 or any(c in raw for c in "\0\r\n")
@@ -183,6 +222,10 @@ def install_recovery_password(
                 )
             ):
                 raise ValueError("OCI_RECOVERY_MATERIAL_CHANGED")
+            return raw
+
+        # Pin the current SCIM compare token and prior password stamp for independent readback.
+        def password_state():
             state = _read_password_object(users, subject)
             token = state.get("meta", {}).get("version")
             if (
@@ -198,10 +241,24 @@ def install_recovery_password(
             previous = TypeAdapter(UtcInstant).validate_python(stamp)
             if previous > clock():
                 raise ValueError("OCI_RECOVERY_PASSWORD_STATE_UNVERIFIED")
-            users.verify_scope()
-            return raw, token, previous
+            return token, previous
 
-        raw, token, previous = preflight_read(inspect_password_inputs, before_send)
+        if read_guard is None:
+            # Preserve the onboarding preflight and its existing dispatch ownership.
+            def inspect_password_inputs():
+                users.inspect(subject, frozen.request)
+                raw = password_bytes()
+                token, previous = password_state()
+                users.verify_scope()
+                return raw, token, previous
+
+            raw, token, previous = preflight_read(inspect_password_inputs, before_send)
+        else:
+            from otm.providers.read_backoff_oci import retry_refresh_read
+
+            users.inspect(subject, frozen.request, read_guard=read_guard)
+            raw = password_bytes()
+            token, previous = retry_refresh_read(password_state, read_guard)
         users.transport_guard(users.client)
         before_send()
         response = users.client.base_client.call_api(
@@ -236,20 +293,31 @@ def install_recovery_password(
 
 
 # A successful PUT must independently clear must-change and advance exact user/password metadata.
-def read_installed_recovery_password(users, receipt, request):
+def read_installed_recovery_password(users, receipt, request, *, read_guard=None):
     try:
         receipt = ChildRecoveryPasswordInstalled.model_validate(receipt)
-        users.inspect(receipt.subject, request)
-        state = _read_password_object(users, receipt.subject)
+
         # Only the exact pre-PUT version/timestamp pair can represent delayed visibility.
-        raw_stamp = state.get(PASSWORD_STATE, {}).get("lastSuccessfulSetDate")
-        if (
-            state.get("meta", {}).get("version") == receipt.previous_version
-            and isinstance(raw_stamp, str)
-            and TypeAdapter(UtcInstant).validate_python(raw_stamp)
-            == receipt.previous_password_set_at
-        ):
-            raise ValueError("OCI_RECOVERY_INSTALL_PENDING")
+        def read_state():
+            state = _read_password_object(users, receipt.subject)
+            raw_stamp = state.get(PASSWORD_STATE, {}).get("lastSuccessfulSetDate")
+            if (
+                state.get("meta", {}).get("version") == receipt.previous_version
+                and isinstance(raw_stamp, str)
+                and TypeAdapter(UtcInstant).validate_python(raw_stamp)
+                == receipt.previous_password_set_at
+            ):
+                raise ValueError("OCI_RECOVERY_INSTALL_PENDING")
+            return state
+
+        if read_guard is None:
+            users.inspect(receipt.subject, request)
+            state = read_state()
+        else:
+            from otm.providers.read_backoff_oci import retry_refresh_read
+
+            users.inspect(receipt.subject, request, read_guard=read_guard)
+            state = retry_refresh_read(read_state, read_guard)
         stamp = _usable_password_stamp(state)
         current = state.get("meta", {}).get("version")
         if (
@@ -257,7 +325,7 @@ def read_installed_recovery_password(users, receipt, request):
             or not current
             or current == receipt.previous_version
             or stamp <= receipt.previous_password_set_at
-            or stamp > receipt.checked_at
+            or stamp > receipt.checked_at + INSTALLATION_CLOCK_SKEW
             or receipt.revision is not None
             and current != receipt.revision
             or receipt.password_set_at is not None
@@ -290,7 +358,9 @@ def read_accepted_recovery_installation(users, receipt, frozen, vault):
         users.inspect(receipt.subject, frozen.request)
         stamp = _usable_password_stamp(_read_password_object(users, receipt.subject))
         if (
-            not receipt.previous_password_set_at < stamp <= receipt.checked_at
+            not receipt.previous_password_set_at
+            < stamp
+            <= receipt.checked_at + INSTALLATION_CLOCK_SKEW
             or receipt.password_set_at is not None
             and stamp != receipt.password_set_at
         ):

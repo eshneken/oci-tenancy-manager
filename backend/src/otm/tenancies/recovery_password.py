@@ -134,6 +134,7 @@ class RecoveryPasswordAccess:
     # No default custody/transport/provider is invented when dependencies are not composed.
     def __init__(self, presence, vault, enqueuer, *, notifier=None):
         self.presence, self.store = presence, presence.store
+        self.provider_mode = presence.provider_mode
         self.vault, self.enqueuer, self.notifier = vault, enqueuer, notifier
 
     # Missing/retired/legacy custody stays visibly unavailable without resolving secret content.
@@ -149,6 +150,7 @@ class RecoveryPasswordAccess:
                 select(tenancy).where(
                     tenancy.c.workspace_id == workspace,
                     tenancy.c.id == identifier,
+                    tenancy.c.provider_mode == self.provider_mode,
                 )
             )
             .mappings()
@@ -157,7 +159,12 @@ class RecoveryPasswordAccess:
         if child is None:
             raise OrganizationConflict("TENANCY_NOT_FOUND")
         head = current_head(connection, workspace, identifier)
-        base = dict(tenancy_id=identifier, tenancy_name=child["name"], available=False)
+        base = dict(
+            tenancy_id=identifier,
+            tenancy_name=child["name"],
+            available=False,
+            provider_mode=self.provider_mode,
+        )
         if child["status"] == "pending":
             return RecoveryPasswordView(
                 **base,
@@ -206,18 +213,21 @@ class RecoveryPasswordAccess:
 
     # Audit and queue precede custody reads; a lost response retains its original deadline.
     def disclose(self, principal, identifier, command):
+        if self.notifier is None:
+            raise OrganizationConflict("RECOVERY_PASSWORD_UNAVAILABLE")
         if not command.acknowledged:
             raise OrganizationConflict("RECOVERY_PASSWORD_CONFIRMATION_REQUIRED")
         digest = canonical_hash({"tenancy_id": str(identifier), **command.model_dump(mode="json")})
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            require_published_baseline(connection, workspace, mode=self.provider_mode)
             child = (
                 connection.execute(
                     select(tenancy)
                     .where(
                         tenancy.c.workspace_id == workspace,
                         tenancy.c.id == identifier,
+                        tenancy.c.provider_mode == self.provider_mode,
                     )
                     .with_for_update()
                 )
@@ -279,7 +289,15 @@ class RecoveryPasswordAccess:
             request_id = request["id"]
         # CURRENT is deliberately resolved after durable admission, outside every DB transaction.
         try:
-            material = require_password_material(self.vault.current(location))
+            if self.provider_mode == "oci":
+                # Revalidate the original window and entitlement before every retry or Vault read.
+                def guard():
+                    with self.store._write(principal) as (connection, scope, at):
+                        self.release_authority(connection, scope, identifier, request, head, at)
+
+                material = require_password_material(self.vault.current(location, read_guard=guard))
+            else:
+                material = require_password_material(self.vault.current(location))
         except Exception:
             # A failed read does not prove a changed password; retain the committed
             # window for retry.
@@ -289,31 +307,36 @@ class RecoveryPasswordAccess:
             raise OrganizationConflict("RECOVERY_PASSWORD_UNAVAILABLE")
         # Recheck live authority and exact window after the external read and before release.
         with self.store._write(principal) as (connection, workspace, at):
-            self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
-            latest = current_head(connection, workspace, identifier, lock=True)
-            view = self.project(connection, workspace, identifier, at)
-            if (
-                not view.available
-                or latest is None
-                or latest["id"] != head["id"]
-                or latest["generation"] != head["generation"]
-                or latest["current_version_id"] != request["disclosed_version_id"]
-                or latest["exposure_generation"] != request["exposure_generation"]
-                or not latest["first_disclosure_at"] <= at < latest["rotation_due_at"]
-            ):
-                raise OrganizationConflict("RECOVERY_PASSWORD_UNAVAILABLE")
+            latest = self.release_authority(connection, workspace, identifier, request, head, at)
             result = {
                 "request_id": str(request_id),
                 "user_name": location.target.user_name,
                 "rotation_due_at": latest["rotation_due_at"].isoformat(),
                 "first_disclosure_at": latest["first_disclosure_at"].isoformat(),
                 "operation_id": str(latest["rotation_operation_id"]),
-                "provider_mode": "simulated",
+                "provider_mode": self.provider_mode,
             }
         # This explicit last-mile response is the sole non-redacted conversion in the application.
         result["password"] = material.password.get_secret_value()
         return result
+
+    # Guard both custody reads and final delivery without admitting a second access window.
+    def release_authority(self, connection, workspace, identifier, request, head, at):
+        self.store._workspace(connection, workspace, lock=True)
+        require_published_baseline(connection, workspace, mode=self.provider_mode)
+        latest = current_head(connection, workspace, identifier, lock=True)
+        view = self.project(connection, workspace, identifier, at)
+        if (
+            not view.available
+            or latest is None
+            or latest["id"] != head["id"]
+            or latest["generation"] != head["generation"]
+            or latest["current_version_id"] != request["disclosed_version_id"]
+            or latest["exposure_generation"] != request["exposure_generation"]
+            or not latest["first_disclosure_at"] <= at < latest["rotation_due_at"]
+        ):
+            raise OrganizationConflict("RECOVERY_PASSWORD_UNAVAILABLE")
+        return latest
 
     # First requests open one window; later requests retain its root, version and original due job.
     def accept(self, connection, workspace, child, head, principal, command, digest, at):
@@ -429,6 +452,27 @@ class RecoveryPasswordAccess:
                 .one()
             )
             if head["generation"] != generation or head["state"] != "usable":
+                return
+            # A disclosure already reading Vault may see the verified replacement before its
+            # publication commits. The repair owns that cutover and disclosure still fails closed.
+            if (
+                self.provider_mode == "oci"
+                and connection.scalar(
+                    select(operation.c.id)
+                    .join(
+                        tenancy,
+                        (tenancy.c.workspace_id == operation.c.workspace_id)
+                        & (tenancy.c.operation_id == operation.c.id),
+                    )
+                    .where(
+                        tenancy.c.workspace_id == workspace,
+                        tenancy.c.id == head["tenancy_id"],
+                        operation.c.kind == "recovery_network_repair",
+                        operation.c.state.in_(("queued", "running", "needs_attention")),
+                    )
+                )
+                is not None
+            ):
                 return
             at = self.store.clock()
             row = (

@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "acknowledged": {
+      "const": true,
+      "title": "Acknowledged",
+      "type": "boolean"
+    },
+    "client_request_key": {
+      "format": "uuid",
+      "title": "Client Request Key",
+      "type": "string"
+    },
+    "preview_hash": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Preview Hash",
+      "type": "string"
+    },
+    "user_ocid": {
+      "maxLength": 256,
+      "minLength": 15,
+      "pattern": "^ocid1\\.user\\.[A-Za-z0-9.]+$",
+      "title": "User Ocid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "preview_hash",
+    "user_ocid",
+    "client_request_key",
+    "acknowledged"
+  ],
+  "title": "AutomationReplacementRequest",
+  "type": "object"
+}

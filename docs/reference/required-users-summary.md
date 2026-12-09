@@ -3,7 +3,7 @@
 Local qualification and the main-preview update pass; the parallel preview remains unchanged. [Final summary receipt](../history/required-users-summary-checkpoint-2026-11-06.md). The underlying [manual presence-check pipeline](user-presence-checks.md) remains unchanged; its earlier receipt retains its own scope.
 
 Active Tenancies rows now include a compact **Users: …** link inside the existing Status cell.
-There is no new column, navigation item, filter, attention count, SQL table or provider job. Opening
+The dashboard reuses the existing columns and stored check records. Opening
 the inventory or detail only reads retained facts; it cannot start a presence check or call OCI.
 Inventory configuration badges now use a separate Config: prefix (for example Config: Not checked,
 Config: Unable to verify and Config: Drift · 1 category), while this link uses Users:. Their accessible
@@ -11,6 +11,22 @@ names match their visible prefixes. Configuration labels inside detail retain th
 The badge describes existence in the selected local simulator, not permissions, usable credentials,
 MFA or recovery readiness. Its description explicitly scopes this badge to simulated existence. Separate assignment and
 recovery-policy indicators do not imply password readiness or all effective permissions.
+
+On the OCI dashboard the same Status cell links to retained live user-presence, administrator
+assignment and recovery policy results. A confirmed recovery drift appears independently of
+both users being present. Dated checks that could not be verified and stale results remain
+distinct from confirmed drift. Each badge links to Required users or the tenancy configuration
+check. Opening the dashboard reads the latest stored observations. Use
+[Refresh all data](fleet-refresh.md) to acquire new observations across the fleet.
+Signing-key warnings link to the inventory and carry only the warning state. A single scoped
+database query invalidates retained key inventory when its managed key record changes.
+The **Tenancies** navigation badge counts distinct active tenancies with current automation or
+recovery access issues across the workspace. Automation findings include a missing or unverified
+OCI account, an assignment failure, and a missing, overdue or unverified signing-key inventory.
+Existing recovery findings include Console drift or a missing account or administrator assignment.
+The endpoint validates stored observations with the same freshness and evidence rules as the
+dashboard, without calling OCI. `GET /api/tenancies/attention` returns `access_issue_count` as the
+combined count, with the existing recovery-access and policy-only counts available separately.
 
 ## Complete field map
 
@@ -28,13 +44,13 @@ Not checked default until enriched. It is not an independently writable registry
 | recovery_console | Independent derived RecoveryConsoleView from sealed recovery policy evidence; defaults not_checked. Same projection as detail, not inferred from account presence. |
 | administrator_access | Automation AdministratorAccessView: group, domain_role, stale, checked_at, operation_id; default not_checked without retained proof. |
 | recovery_administrator_access | Independent recovery AdministratorAccessView with the same five fields/defaults; never substitutes for automation assignments or credential readiness. |
+| automation_key_issue | Optional OCI inventory warning: stale, unavailable, no active key, or overdue. Individual key IDs and fingerprints remain on the detail page. |
 | UserPresenceView.state, on each subject | not_checked/present/missing/unknown from that subject's validated observation. The aggregate names unknown as unavailable; it does not change the per-user result. |
 | checked_at, on each subject | That observation's captured_at, nullable. Exposed in the title/accessible description in UTC; never copied from aggregate completion or the other account. |
 | stale, on each subject | The shared server UTC age rule: stale at 24 hours or for a future timestamp. No independent summary freshness threshold is introduced. |
 | operation_id, on each subject | Exact retained check UUID, nullable; provenance stays available in the expanded Required users cards. |
 
-RequiredUsersSummary now has seven fields: state, automation, recovery, checking, recovery_console,
-administrator_access and recovery_administrator_access. Each nested UserPresenceView still has
+RequiredUsersSummary has eight fields. Each nested UserPresenceView still has
 four fields; its existence model is reused rather than replaced. The
 [required-user directory](required-users-screen.md), [assignment field map](administrator-assignments.md)
 and [recovery-policy field map](recovery-console-verification.md) describe the independent extensions. All 75 generated
@@ -118,9 +134,8 @@ verify the actual 320-pixel viewport, not conceal extra width with page-level cl
 Inventory polling also observes visible rows' checking flags and runs every two seconds while any
 visible check or existing operation/cost work is pending. The Required users cards keep their
 existing one-second pending-result polling. Successful check admission and refreshed card data
-invalidate the appropriate inventory/detail caches; Operations/Audit refresh their retained facts.
-GET polling/invalidations remain read-only and cannot enqueue another check. No extra global
-scheduler or navigation badge is introduced.
+invalidate the inventory, attention count and detail caches. Operations and Audit History refresh
+their retained facts. GET polling and invalidation cannot enqueue another check.
 
 ## Review and remaining qualification
 

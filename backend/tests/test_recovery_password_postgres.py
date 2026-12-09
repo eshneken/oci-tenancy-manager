@@ -3,10 +3,12 @@
 import csv
 from datetime import timedelta
 from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 from test_operation_responsibility_postgres import colleague
@@ -21,7 +23,9 @@ from otm.notifications.service import LifecycleNotifier
 from otm.notifications.worker import NotificationEnqueuer
 from otm.providers.administrator_access_simulator import simulated_administrator_inspection
 from otm.providers.presence_simulator import simulated_presence_inspection
+from otm.providers.read_backoff_oci import SigningPropagationPending
 from otm.providers.recovery_console_simulator import simulated_console_inspection
+from otm.providers.recovery_password import PasswordChange, PasswordMaterial
 from otm.providers.recovery_password_simulator import SimulatedRecoveryPasswords
 from otm.storage.administrators import SqlAdministratorStore
 from otm.storage.audit_directory import SqlAuditDirectory
@@ -38,6 +42,7 @@ from otm.storage.tables import (
     administrator,
     audit_event,
     notification_outbox,
+    operation,
     operation_step,
     tenancy,
 )
@@ -55,6 +60,7 @@ from otm.tenancies.presence_worker import UserPresenceWorker
 from otm.tenancies.recovery_password import RecoveryPasswordAccess
 from otm.tenancies.recovery_password_contracts import RecoveryPasswordRequest
 from otm.tenancies.recovery_password_records import location_of
+from otm.tenancies.recovery_password_rotation_oci import OciRecoveryRotation
 from otm.tenancies.recovery_password_setup import RecoveryPasswordSetup
 from otm.tenancies.recovery_password_worker import RecoveryPasswordWorker
 from otm.tenancies.views import TenancyQuery
@@ -153,6 +159,113 @@ def request(c):
         client_request_key=uuid4(), preview_hash=view.preview_hash, acknowledged=True
     )
     return command, c.access.disclose(c.principal, c.child.id, command)
+
+
+# Advance the real PostgreSQL deadline and native continuations while modeling delayed OCI reads.
+def test_oci_rotation_continues_without_repeating_writes(password_pg):
+    c = password_pg
+    vault, provider = Mock(), Mock()
+    pointer, staged, mutations = 1, {}, []
+    provider.vault = vault
+
+    # Decode the fixture's genesis reference and the following numeric OCI stand-ins.
+    def reference(version):
+        return SimpleNamespace(
+            binding="bound",
+            secret_ocid=version.location.secret_reference,
+            version_number=int(version.version) if version.version.isdecimal() else 1,
+        )
+
+    # Acknowledge one stage but expose its token only from a later worker run.
+    def stage(previous, value, key, *, read_guard, before_send, defer_visibility):
+        assert defer_visibility and previous.version_number == pointer
+        read_guard()
+        before_send()
+        mutations.append("stage")
+        staged[key] = pointer + 1
+        raise SigningPropagationPending()
+
+    # Acknowledge one conditional pointer move and leave its verification to the next run.
+    def promote(current, previous, key, digest, *, read_guard, before_send, **options):
+        nonlocal pointer
+        assert options == {"defer_visibility": True, "confirmed_version": True}
+        read_guard()
+        before_send()
+        assert previous.version_number == pointer
+        pointer = current.version_number
+        mutations.append("promote")
+        raise SigningPropagationPending()
+
+    # Only the second successful promotion may make the genesis version deprecated.
+    def cleanup(retired, previous, current, *, read_guard, before_send):
+        assert (retired.version_number, previous.version_number, current.version_number) == (
+            1,
+            2,
+            3,
+        )
+        read_guard()
+        if before_send is not None:
+            before_send()
+            mutations.append("cleanup")
+            raise SigningPropagationPending()
+
+    # Preserve the exact candidate and dispatch history across queue redelivery.
+    def change(material, context, *, claim, read_guard, prepared):
+        read_guard()
+        claim()
+        assert material.reference.operation_id == context.operation_id
+        mutations.append("password")
+        return PasswordChange(effect="known")
+
+    # Disclosure continues using the exact durable reference for each newly opened window.
+    def current(location):
+        from otm.tenancies.recovery_password_records import version_of
+
+        (head,) = records(c, heads)
+        with c.engine.connect() as connection:
+            version = version_of(connection, head, head["current_version_id"])
+        assert version.location == location and reference(version).version_number == pointer
+        return PasswordMaterial(reference=version, password=SecretStr("Synthetic1!" * 4))
+
+    provider.reference.side_effect = reference
+    provider.candidate.side_effect = lambda version, **kwargs: SimpleNamespace(reference=version)
+    provider.change.side_effect = change
+    vault.stage_version.side_effect = stage
+    vault.find_version.side_effect = lambda binding, secret, key, **kwargs: SimpleNamespace(
+        binding=binding, secret_ocid=secret, version_number=staged[key]
+    )
+    vault.promote.side_effect = promote
+    vault.reference.side_effect = lambda binding, secret, **kwargs: SimpleNamespace(
+        binding=binding, secret_ocid=secret, version_number=pointer
+    )
+    vault.schedule_retired_version.side_effect = cleanup
+    c.access.vault = Mock(current=current)
+    c.rotation.oci_rotation = OciRecoveryRotation(c.rotation, provider)
+
+    for generation in (2, 3):
+        _, disclosure = request(c)
+        identifier = UUID(disclosure["operation_id"])
+        (head,) = records(c, heads)
+        assert head["rotation_due_at"] - head["first_disclosure_at"] == timedelta(hours=4)
+        before = list(mutations)
+        c.rotation.run(identifier)
+        assert mutations == before
+        c.clock.return_value = head["rotation_due_at"]
+        c.rotation.run(identifier)
+        assert mutations == before + ["stage"]
+        c.rotation.run(identifier)
+        assert mutations == before + ["stage"]
+        for _ in range(5):
+            c.clock.return_value += timedelta(seconds=65)
+            c.rotation.run(identifier)
+        after = records(c, heads)[0]
+        assert after["generation"] == generation and after["state"] == "usable"
+        assert next(row for row in records(c, operation) if row["id"] == identifier)["state"] == (
+            "succeeded"
+        )
+        expected = ["stage", "password", "promote"] + (["cleanup"] if generation == 3 else [])
+        assert mutations == before + expected
+        c.clock.return_value += timedelta(minutes=1)
 
 
 # Setup and request replay never allocate again; later deliberate requests keep the same deadline.

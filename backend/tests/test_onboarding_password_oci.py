@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
-from uuid import uuid5
+from uuid import uuid4, uuid5
 
 import pytest
 from pydantic import SecretStr
@@ -110,6 +110,37 @@ def test_recovery_password_authenticates_exact_guid_and_explicit_password_state(
     c.vault.material.assert_called_once_with(c.inputs.credential)
     c.client.create_user.assert_not_called()
     c.identity.upload_api_key.assert_not_called()
+
+
+# A replacement authenticates its new marker against a staged version of the registered secret.
+def test_recovery_password_replacement_reuses_exact_staged_material():
+    c = password_case()
+    request = c.request.model_copy(update={"operation_id": uuid4()})
+    c.user.external_id = request.marker
+    subject = c.subject.model_copy(update={"external_id": request.marker})
+    inputs = ChildUserInput(
+        request=request,
+        material_digest=c.inputs.material_digest,
+        credential=c.inputs.credential.model_copy(update={"version_number": 2}),
+        recovery_registration_id=c.request.operation_id,
+    )
+    guard = Mock()
+    proof = authenticate_recovery_password(
+        c.writer,
+        subject,
+        inputs,
+        c.vault,
+        c.clock,
+        before_send=Mock(),
+        capture_receipt=Mock(),
+        read_guard=guard,
+        candidate=c.password,
+    )
+    assert proof.subject == subject and proof.reference == inputs.credential
+    assert [method for _, method, _ in c.calls] == ["GET", "POST"]
+    assert guard.call_count == 2
+    c.vault.material.assert_not_called()
+    c.identity.get_domain.assert_not_called()
 
 
 # Wrong material, another account, missing status and incomplete password-state reads fail closed.

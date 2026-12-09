@@ -44,7 +44,18 @@ def current_key(head):
 
 
 # Reference-only native deferral is committed together with immutable scoped operation intent.
-def admit(connection, intent, actor, at, enqueuer, *, identifier=None, scheduled_rotation=False):
+def admit(
+    connection,
+    intent,
+    actor,
+    at,
+    enqueuer,
+    *,
+    identifier=None,
+    scheduled_rotation=False,
+    request_key=None,
+    request_digest=None,
+):
     identifier, event = identifier or uuid4(), uuid4()
     data = IntentEventData(intent=intent, actor=actor).model_dump(mode="json")
     # Original OCI enrollment may occur after the preparation date but before the hard deadline.
@@ -58,14 +69,16 @@ def admit(connection, intent, actor, at, enqueuer, *, identifier=None, scheduled
             initiating_actor_subject=actor.key,
             initiating_actor_snapshot=actor.model_dump(mode="json"),
             responsible_actor_subject=actor.key,
-            client_request_key=uuid4(),
-            request_digest=canonical_hash(data),
+            client_request_key=request_key or uuid4(),
+            request_digest=request_digest or canonical_hash(data),
             current_intent_revision=1,
             current_intent_event_id=event,
             state="waiting" if future else "queued",
             wait_reason="signing_rotation_due" if future else None,
             stage="Rotate automation signing key"
             if intent.phase == "rotation"
+            else "Verify replacement automation account"
+            if intent.phase == "replacement"
             else "Prepare automation signing credential",
             effect_knowledge="none",
             revision=1,

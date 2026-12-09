@@ -15,7 +15,7 @@ import type {
 import { followLink } from "./navigation";
 
 type Action = OrganizationAction["action"];
-const ownerPromotionNotice = "The new owner receives tenancy-root resource administration and identity-domain administrator access. Atlas reuses an existing bound identity when available and verifies replacement access before removing the former owner.";
+const ownerPromotionNotice = "The new owner receives tenancy-root resource administration and identity-domain administrator access. Atlas verifies that access before changing the former owner’s access.";
 
 const destructiveActions = new Set<Action>(["offboard_person", "delete_tenancy", "remove_member", "transfer_owner", "merge"]);
 const labels: Record<Action, string> = {
@@ -273,9 +273,9 @@ export function PersonActions({
     return () => window.clearTimeout(timer);
   }, [creating]);
   const selectedDetail = useQuery({
-    queryKey: ["tenancies", "parents", selectedTenancy],
-    queryFn: ({ signal }) => api.tenancy(selectedTenancy, signal),
-    enabled: action === "join_shared" && Boolean(selectedTenancy),
+    queryKey: ["tenancies", "parents", selectedTenancy, data?.provider_mode],
+    queryFn: ({ signal }) => api.tenancy(selectedTenancy, signal, data?.provider_mode === "oci"),
+    enabled: action === "join_shared" && Boolean(selectedTenancy && data),
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -310,6 +310,9 @@ export function PersonActions({
   const target = data?.associations.find(
     (a) => a.tenancy_id === selectedTenancy,
   );
+  const removesFormerAdministrator = data?.provider_mode === "oci"
+    && action === "remove_member" && target
+    && !target.compartment_ocid?.startsWith("ocid1.compartment.");
   const managerWarning = Boolean(
     data?.is_manager &&
     (action === "delete_tenancy" ||
@@ -814,10 +817,14 @@ export function PersonActions({
                             }}
                           >
                             <option value="">{compartmentMode==="create"?"Choose an existing parent":"Choose an existing compartment"}</option>
-                            {selectedDetail.data?.compartment_parents.map(
+                            {selectedDetail.data?.compartment_parents.filter(
+                              (p) => data.provider_mode !== "oci" || compartmentMode !== "existing" ||
+                                p.ocid !== selectedDetail.data?.tenancy.tenancy_ocid,
+                            ).map(
                               (p) => (
                                 <option key={p.ocid} value={p.ocid}>
-                                  {p.name} · {p.ocid.slice(-10)}
+                                  {p.name} · {p.ocid === selectedDetail.data?.tenancy.tenancy_ocid
+                                    ? "ocid.tenancy" : "ocid.compartment"}...{p.ocid.slice(-10)}
                                 </option>
                               ),
                             )}
@@ -1104,7 +1111,9 @@ export function PersonActions({
                     )}
                     {action === "remove_member" && (
                       <p className="notice">
-                        OTM removes group memberships and deletes this user's account.
+                        {removesFormerAdministrator
+                          ? "Atlas removes this former owner’s OCI account and administrator grants."
+                          : "OTM removes group memberships and deletes this user's account."}
                         Ask the tenancy owner to review and clean only this user's
                         resources in the assigned compartment. The compartment and
                         other members' resources remain.
@@ -1126,7 +1135,7 @@ export function PersonActions({
                         termination impact.
                       </label>
                     )}
-                    {cleanupRequired && <><p className="notice">User removal does not clean resources, compartments or additional accounts. Coordinate manual cleanup with the current tenancy owner.</p><CleanupResponsibilities/></>}
+                    {cleanupRequired && <><p className="notice">User removal does not clean resources, compartments or additional accounts. Coordinate manual cleanup with the current tenancy owner.</p><CleanupResponsibilities removesFormerAdministrator={Boolean(removesFormerAdministrator)}/></>}
                     {sharedWarning && (
                       <>
                       <label className="workflow-check">
@@ -1150,7 +1159,7 @@ export function PersonActions({
                         <p id="workflow-destructive-consequences">
                           {action === "offboard_person" && <>Offboard {data.person.name} ({data.person.email}) using every association choice shown above. Kept associations remain tracked outside the organization.</>}
                           {action === "delete_tenancy" && <>Initiate termination of {target?.tenancy_name ?? "the selected tenancy"} and its resources. Remove this tenancy association for {data.person.name} ({data.person.email}); employee directory status is unchanged.</>}
-                          {action === "remove_member" && <>Remove {data.person.name} ({data.person.email}) from {target?.tenancy_name ?? "the selected tenancy"}, including their user account and group access. Resources and compartments remain for manual cleanup. Employee directory status is unchanged.</>}
+                          {action === "remove_member" && <>Remove {data.person.name} ({data.person.email}) from {target?.tenancy_name ?? "the selected tenancy"}, including {removesFormerAdministrator ? "their OCI user account and administrator grants" : data.provider_mode === "oci" ? "their OCI user account and shared-policy statement" : "their user account and group access"}. Resources and compartments remain for manual cleanup. Employee directory status is unchanged.</>}
                           {action === "transfer_owner" && <>Transfer {target?.tenancy_name ?? "the selected tenancy"} from {data.person.name} ({data.person.email}) to {data.transfer_recipients.find(p=>p.id===recipient)?.name ?? "the selected new owner"} ({data.transfer_recipients.find(p=>p.id===recipient)?.email ?? "choose a recipient"}). Remove the former owner's recorded user and group memberships after establishing the replacement owner. Resources, compartments and additional accounts remain for manual cleanup.</>}
                           {action === "merge" && <>Merge {data.person.name} ({data.person.email}) with {data.merge_partners.find(p=>p.id===partner)?.name ?? "the selected identity"} ({data.merge_partners.find(p=>p.id===partner)?.email ?? "choose an identity"}). This is a one-way identity remap: the absent identity survives and keeps its tenancy associations.</>}
                         </p>

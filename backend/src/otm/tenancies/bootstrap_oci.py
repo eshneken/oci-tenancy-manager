@@ -14,6 +14,7 @@ from sqlalchemy import select, update
 
 from otm.operations.contracts import canonical_hash
 from otm.providers.bootstrap_keys_local import PublicBootstrapKey
+from otm.providers.oci_write_transport import write_retry_authority
 from otm.providers.read_backoff_oci import read_failure_details, retry_read
 from otm.secrets.vault_writer_oci import SecretBinding
 from otm.storage.tables import audit_event, operation, operation_step
@@ -21,7 +22,7 @@ from otm.tenancies.bootstrap_oci_contracts import BootstrapPreparation, Bootstra
 
 STEP = "oci:prepare_bootstrap"
 # Custody reconciliation may outlast a one-minute throttle window: at most eight read attempts
-# with equal-jitter waits capped at 127 seconds total. The secret write is never repeated.
+# with equal-jitter waits capped at 127 seconds total. Uncertain writes are never repeated.
 VAULT_READ_DELAYS = (1, 2, 4, 8, 16, 32, 64)
 
 
@@ -511,9 +512,12 @@ class OciBootstrapPreparation:
         except Exception:
             return self.publish(expected, None, not_sent=True)
         try:
-            reference = self.writer.create(
-                expected.preparation.binding, material.private_pem, expected.preparation.request_key
-            )
+            with write_retry_authority(lambda: self.before_send(expected)):
+                reference = self.writer.create(
+                    expected.preparation.binding,
+                    material.private_pem,
+                    expected.preparation.request_key,
+                )
         except Exception:
             # A lost response or delayed readback can only settle through the original
             # request-named version and retained digest. Never repeat the create request.

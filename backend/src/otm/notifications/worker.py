@@ -438,7 +438,7 @@ class NotificationDeliveryWorker:
         if current.execution_paused:
             return "blocked", "EMAIL_CONTEXT_CHANGED"
         policy = current.policy
-        source = current_failure_source(registered, policy, profile)
+        source = current_failure_source(registered, policy, profile, connection=connection)
         if source != intent.failure_scope_hash:
             return "superseded", "EMAIL_CONTEXT_CHANGED"
         try:

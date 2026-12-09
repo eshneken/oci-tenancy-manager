@@ -38,7 +38,7 @@ it("requires consent for click, Enter and programmatic submit then starts one ex
   const confirm=within(dialog).getByRole("button",{name:"Rotate now"});
   expect(confirm).toBeDisabled();
   fireEvent.submit(form);await userEvent.keyboard("{Enter}");expect(c.request).not.toHaveBeenCalled();
-  expect(within(dialog).getByText("Rotation steps").closest("details")).not.toHaveAttribute("open");
+  expect(within(dialog).queryByText("Rotation steps")).not.toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("checkbox"));
   c.read.mockResolvedValue({...scheduled,state:"rotating",available:false});
   await userEvent.click(confirm);
@@ -125,5 +125,44 @@ it("distinguishes waiting with reads available from the short provider pause",as
   await act(()=>c.client.invalidateQueries({queryKey:["tenancies","signing-key-rotation",id]}));
   expect(await screen.findByText(/New provider requests are briefly paused/)).toBeVisible();
   expect(screen.queryByText(/Ordinary provider reads remain available/)).not.toBeInTheDocument();
+  c.client.clear();
+});
+
+// OCI rotation schedules can be read before an operator has approved manual rotation.
+it("shows the OCI rotation schedule without offering an unavailable write",async()=>{
+  const c=mount({...scheduled,provider_mode:"oci",available:false});
+  expect(await screen.findByRole("link",{name:"View scheduled rotation"})).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Rotate key"})).not.toBeInTheDocument();
+  expect(c.request).not.toHaveBeenCalled();
+  c.client.clear();
+});
+
+// A resumed OCI operation keeps polling through its queued head transition and completes in place.
+it("updates a resumed OCI rotation to its successor without a page refresh",async()=>{
+  const held:SigningKeyView={...scheduled,provider_mode:"oci",state:"attention",available:true};
+  const c=mount(held);
+  let resumed=false,progressReads=0;
+  c.read.mockImplementation(async()=>{
+    if(!resumed)return held;
+    progressReads+=1;
+    return progressReads===1
+      ?{...held,state:"rotating",available:false}
+      :{...scheduled,provider_mode:"oci",generation:2,last_rotation_operation_id:operation};
+  });
+  c.request.mockImplementation(async()=>{
+    resumed=true;
+    return {operation_id:operation,state:"queued",provider_mode:"oci",accepted_at:"2026-11-10T12:00:00Z"};
+  });
+  await screen.findByText("Rotation needs attention");
+  await userEvent.click(screen.getByRole("button",{name:"Resume rotation"}));
+  await userEvent.click(screen.getByRole("checkbox"));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:"Resume rotation"}));
+  expect(await screen.findByText("Rotation in progress")).toBeVisible();
+  expect(screen.queryByText("Rotation needs attention")).not.toBeInTheDocument();
+  expect(await screen.findByText(/Current key: generation 2/,{}, {timeout:3500})).toBeVisible();
+  expect(screen.getByText("Next rotation scheduled")).toBeVisible();
+  expect(c.request).toHaveBeenCalledTimes(1);
+  expect(c.request.mock.calls[0][1].action).toBe("resume");
+  expect(progressReads).toBeGreaterThanOrEqual(2);
   c.client.clear();
 });

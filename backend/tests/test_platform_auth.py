@@ -402,7 +402,7 @@ def test_child_identity_factory_binds_explicit_signer(development):
     with (
         patch(
             "otm.providers.onboarding_identity_oci.configure_write_transport",
-            side_effect=lambda client: client,
+            side_effect=lambda client, *, retry_guard: client,
         ),
         patch.object(oci.identity, "IdentityClient", return_value=c.identity) as identity,
     ):
@@ -485,3 +485,47 @@ def test_child_identity_real_client_constructors_offline(development):
     assert isinstance(writer.identity, oci.identity.IdentityClient)
     assert isinstance(writer.client, oci.identity_domains.IdentityDomainsClient)
     assert writer.client.base_client.endpoint == c.client.base_client.endpoint
+
+
+# Only the opted-in new signer's first native domain 401 escapes as pending, never 403.
+@pytest.mark.parametrize("status,pending", [(401, True), (403, True), (401, False)])
+def test_candidate_first_domain_pending_is_narrow(development, monkeypatch, status, pending):
+    from unittest.mock import Mock
+
+    from test_onboarding_identity_oci import identity_case
+
+    from otm.providers.onboarding_identity_oci import (
+        ChildIdentityBlocked,
+        configured_child_identity_writer,
+    )
+    from otm.providers.read_backoff_oci import SigningPropagationPending
+
+    _, _, _, settings = development
+    selected = auth.platform_identity(settings)
+    c = identity_case()
+    scope = c.scope.model_copy(update={"tenancy_ocid": TENANCY})
+    c.identity.get_domain.side_effect = oci.exceptions.ServiceError(
+        status, "Denied", {}, "synthetic"
+    )
+    monkeypatch.setattr("otm.providers.read_backoff_oci.read_sleep", lambda _: None)
+    with (
+        patch(
+            "otm.providers.onboarding_identity_oci.configure_write_transport",
+            side_effect=lambda client, *, retry_guard: client,
+        ),
+        patch.object(oci.identity, "IdentityClient", return_value=c.identity),
+        patch.object(oci.identity_domains, "IdentityDomainsClient") as domains,
+    ):
+        expected = SigningPropagationPending if pending and status == 401 else ChildIdentityBlocked
+        with pytest.raises(expected):
+            configured_child_identity_writer(
+                scope,
+                selected.signer,
+                REGION,
+                Mock(),
+                client_config=selected.client_config,
+                read_guard=Mock(),
+                candidate_auth_pending=pending,
+            )
+    assert c.identity.get_domain.call_count == (1 if pending else 4)
+    domains.assert_not_called()

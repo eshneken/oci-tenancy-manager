@@ -1,3 +1,4 @@
+import {configurationDriftQuery as initial} from "./NavigationCount";
 import {operationHref,operationDestination} from "./operationNavigation";
 import { ConfigurationRepair } from "./ConfigurationRepair";
 import { configurationMessages, configurationMessageClass } from "./configurationStatus";
@@ -11,7 +12,6 @@ import type { ConfigurationDriftQuery, ConfigurationIssue, ConfigurationCheckSum
 
 const categories = { policy: "Policy statements", quota: "Quota statements", budget: "Monthly budget", tags: "Tag defaults" };
 const states: Record<string,string> = { matching:"Matching", drifted:"Confirmed drift", unavailable:"Unable to verify", conflict:"Binding conflict", missing:"Missing", different:"Different", not_checked:"Not checked", checking:"Checking", superseded:"Not checked", stale:"Check out of date" };
-const initial: ConfigurationDriftQuery = { tab:"confirmed",query:"",state:"all",sort:"name",direction:"asc",page:1,page_size:10 };
 
 // Report evidence time in a single explicit timezone without implying provider recalculation time.
 function stamp(value:string|null|undefined) { return value ? new Date(value).toLocaleString("en-US",{timeZone:"UTC",timeZoneName:"short"}) : "Not checked"; }
@@ -135,10 +135,11 @@ export function ConfigurationDrift({identifier,expired,navigate}:{identifier:str
   const pending=Boolean(tenancy?.pending_operation_id||busy);
   const receiptComplete=Boolean(receipt&&((tenancy?.last_operation_id===receipt.operation_id&&!tenancy?.pending_operation_id)||(acceptedOperation.data?.operation.id===receipt.operation_id&&["succeeded","failed","cancelled","needs_attention"].includes(acceptedOperation.data.operation.state))));
   const back=returnPath();
+  const mode=identifier?(tenancy&&(tenancy.provider_mode??"simulated")):data?.provider_mode;
   return <>
     {identifier&&<a className="baseline-backlink" href={back} onClick={event=>followLink(event,back,navigate)}>← {back.startsWith("/operations/")?"Back to operation":back.startsWith("/tenancies/")?"Back to tenancy":back==="/tenancies"?"Back to tenancies":"Back to configuration drift"}</a>}
-    <div className="page-heading"><div><p className="eyebrow">CONFIGURATION</p><h1 tabIndex={-1}>{identifier?tenancy?.tenancy_name??"Configuration check":"Configuration drift"}</h1><p>Compare managed objects with the assigned baseline and accepted overrides.</p></div><div className="drift-heading-actions"><button className="button secondary" disabled={result.isFetching||busy} onClick={()=>void result.refetch()}>Refresh</button><button className="button secondary" disabled={identifier?pending||!tenancy?.can_check:busy||Boolean(data?.checking_count)} onClick={()=>void check()}>{busy?"Queueing check…":identifier?"Check now":"Check all tenancies"}</button></div></div>
-    <p className="notice">Read-only local simulation. These checks do not read or change live OCI resources. A newer published baseline is not configuration drift.</p>
+    <div className="page-heading"><div><p className="eyebrow">CONFIGURATION</p><h1 tabIndex={-1}>{identifier?tenancy?.tenancy_name??"Configuration check":"Configuration drift"}</h1><p>Compare managed objects with the assigned baseline and accepted overrides.</p></div><div className="drift-heading-actions"><button className="button secondary" disabled={result.isFetching||busy} onClick={()=>void result.refetch()}>Refresh</button>{(identifier||data)&&<button className="button secondary" disabled={identifier?pending||!tenancy?.can_check:busy||Boolean(data?.checking_count)} onClick={()=>void check()}>{busy?"Queueing check…":identifier?"Check now":"Check all tenancies"}</button>}</div></div>
+    {mode==="simulated"&&<p className="notice">Read-only local simulation. These checks do not read or change live OCI resources. A newer published baseline is not configuration drift.</p>}
     {error&&<p role="alert" className="alert">{error}</p>}
     {receipt&&!receiptComplete&&<p ref={message} tabIndex={-1} role="status" className="notice">Check request accepted. Results below reflect the latest available evidence; review Operations for execution progress. <a href={operationHref(receipt.operation_id)} onClick={event=>followLink(event,operationHref(receipt.operation_id),navigate)}>View operation</a></p>}
     {result.isError&&<p role="alert" className="alert">{result.error instanceof ApiError&&result.error.status===404?"This tenancy check could not be found.":"Configuration checks could not be loaded. Earlier loaded evidence, if any, remains below."} <button className="button secondary" disabled={result.isFetching} onClick={()=>void result.refetch()}>Retry</button></p>}

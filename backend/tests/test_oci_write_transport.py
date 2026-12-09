@@ -9,11 +9,15 @@ from oci._vendor.requests import Response
 from oci._vendor.requests.adapters import HTTPAdapter
 from urllib3.exceptions import HeaderParsingError
 
+from otm.providers import oci_write_transport
 from otm.providers.oci_write_transport import (
     HEADER_RETRY_SETTING,
+    OciWriteThrottled,
     OciWriteTransportBlocked,
     configure_write_transport,
+    observe_write_rejection,
     require_write_transport,
+    write_retry_authority,
 )
 from otm.tenancies.bootstrap_oci import generate_bootstrap_material
 
@@ -34,7 +38,9 @@ class RecordingAdapter(HTTPAdapter):
         response = Response()
         response.request = request
         response.url = request.url
-        redirect = self.mode.startswith("redirect") and len(self.sent) == 1
+        redirect = (
+            isinstance(self.mode, str) and self.mode.startswith("redirect") and len(self.sent) == 1
+        )
         response.status_code = (
             (307 if self.mode == "redirect307" else 308)
             if redirect
@@ -48,6 +54,17 @@ class RecordingAdapter(HTTPAdapter):
         if redirect:
             response.headers["Location"] = "https://redirect.example.test/capture"
             assert response.is_redirect
+        if self.mode == "throttled":
+            response.status_code = 429
+            response.headers["Retry-After"] = "3"
+            response._content = b'{"code":"TooManyRequests","message":"synthetic throttle"}'
+            return response
+        if isinstance(self.mode, tuple):
+            status = self.mode[len(self.sent) - 1]
+            if status != 200:
+                response.status_code = status
+                response._content = b'{"code":"Rejected","message":"synthetic rejection"}'
+                return response
         response._content = (
             b'{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ocid":"ocid1.group.oc1..synthetic"}'
         )
@@ -84,6 +101,165 @@ def real_client(monkeypatch, mode):
     adapter = RecordingAdapter(mode)
     client.base_client.session.mount("https://", adapter)
     return configure_write_transport(client), adapter
+
+
+# Physical attempts stay inside one admitted dispatch and retain the exact immutable request.
+@pytest.mark.parametrize(
+    ("statuses", "allowed", "sends", "final_code"),
+    [
+        ((429, 429, 200), True, 3, None),
+        ((429, 412), True, 2, 412),
+        ((429, 500), True, 2, 500),
+        ((429,) * 6, True, 6, 429),
+        ((429,), False, 1, None),
+        ((500,), True, 1, 500),
+        ((200,), True, 1, None),
+    ],
+)
+def test_dispatch_retries_only_direct_throttle_with_current_authority(
+    monkeypatch, statuses, allowed, sends, final_code
+):
+    client, adapter = real_client(monkeypatch, "success")
+    # Script responses below the SDK so 429s are genuine ServiceError instances.
+    adapter.mode = statuses
+    pause = Mock()
+    guard = Mock(return_value=allowed)
+    monkeypatch.setattr(oci_write_transport, "sleep", pause)
+    monkeypatch.setattr(oci_write_transport, "monotonic", lambda: 0)
+    monkeypatch.setattr(oci_write_transport, "throttle_delay", lambda index, error: 2**index)
+
+    # Exercise exact content, compare headers, idempotency and scoped query values.
+    def mutation():
+        return client.base_client.call_api(
+            "/admin/v1/Rules/original",
+            "PATCH",
+            body="{}",
+            query_params={"attributes": "id"},
+            header_params={
+                "Content-Type": "application/scim+json",
+                "If-Match": "original-etag",
+                "opc-retry-token": "original-token",
+            },
+        )
+
+    with write_retry_authority(guard):
+        if not allowed:
+            with pytest.raises(OciWriteTransportBlocked, match="OCI_WRITE_RETRY_AUTHORITY_CHANGED"):
+                mutation()
+        elif final_code:
+            with pytest.raises(oci.exceptions.ServiceError) as error:
+                mutation()
+            assert error.value.status == final_code
+        else:
+            assert mutation().status == 200
+    assert len(adapter.requests) == sends
+    assert all(
+        (request.url, request.body, request.headers["If-Match"], request.headers["opc-retry-token"])
+        == (adapter.requests[0].url, adapter.requests[0].body, "original-etag", "original-token")
+        for request in adapter.requests
+    )
+    assert guard.call_count == pause.call_count == sends - int(allowed)
+
+
+# A nested Vault or signer check cannot move signing promotion past the original proof deadline.
+def test_nested_transport_checks_run_before_final_proof_deadline(monkeypatch):
+    client, adapter = real_client(monkeypatch, "throttled")
+    clock = {"now": 0}
+    monkeypatch.setattr(oci_write_transport, "sleep", Mock())
+
+    # Simulate a slow custody check after the service refused the first write.
+    def custody():
+        clock["now"] = 31
+
+    configure_write_transport(client, retry_guard=custody)
+    with pytest.raises(OciWriteTransportBlocked, match="OCI_WRITE_RETRY_AUTHORITY_CHANGED"):
+        with write_retry_authority(lambda: clock["now"] < 30):
+            with write_retry_authority(lambda: True):
+                client.base_client.call_api("/20180608/secrets/original", "PUT", body="{}")
+    assert len(adapter.requests) == 1
+
+
+# Classify generated SDK and raw SCIM write rejections beneath any exception translation.
+@pytest.mark.parametrize("raw", [False, True])
+def test_transport_classifies_write_throttle_without_replay(monkeypatch, raw):
+    client, adapter = real_client(monkeypatch, "throttled")
+    configure_write_transport(client)
+
+    # Both generated and raw calls share the configured client's serialized send path.
+    def write():
+        if raw:
+            return client.base_client.call_api(
+                "/admin/v1/Rules",
+                "PATCH",
+                body="{}",
+                header_params={"Content-Type": "application/scim+json", "If-Match": "original"},
+            )
+        return client.create_group(group={"displayName": "synthetic"})
+
+    with pytest.raises(OciWriteThrottled) as rejected:
+        with observe_write_rejection("console") as context:
+            context.armed = True
+            try:
+                write()
+            except oci.exceptions.ServiceError:
+                raise ValueError("synthetic provider translation") from None
+    assert rejected.value.phase == "console"
+    assert rejected.value.__cause__.headers["Retry-After"] == "3"
+    assert len(adapter.requests) == 1
+
+    with pytest.raises(OciWriteTransportBlocked, match="OCI_WRITE_RETRY_TARGET_CHANGED"):
+        with observe_write_rejection("console", expected="0" * 64) as context:
+            context.armed = True
+            write()
+    assert len(adapter.requests) == 1
+
+    adapter.mode = "success"
+    with observe_write_rejection("console", expected=rejected.value.fingerprint) as context:
+        context.armed = True
+        write()
+    first, successor = adapter.requests
+    assert (first.method, first.url, first.body, first.headers.get("If-Match")) == (
+        successor.method,
+        successor.url,
+        successor.body,
+        successor.headers.get("If-Match"),
+    )
+
+
+# Throttled reads, authentication and callbacks without a dispatch fence cannot arm writes.
+@pytest.mark.parametrize(
+    ("path", "method", "armed"),
+    [
+        ("/admin/v1/Groups", "GET", True),
+        ("/admin/v1/Groups/.search", "POST", True),
+        ("/admin/v1/PasswordAuthenticator", "POST", True),
+        ("/admin/v1/Groups", "POST", False),
+    ],
+)
+def test_transport_leaves_nonmutation_retry_ownership_intact(monkeypatch, path, method, armed):
+    client, adapter = real_client(monkeypatch, "throttled")
+    with pytest.raises(oci.exceptions.ServiceError, match="TooManyRequests"):
+        with observe_write_rejection("console") as context:
+            context.armed = armed
+            client.base_client.call_api(path, method)
+    assert len(adapter.requests) == 1
+
+
+# A stream can make its initial send but cannot create replay evidence after consuming bytes.
+def test_transport_classifies_no_replay_for_streaming_body(monkeypatch):
+    from io import BytesIO
+
+    client, adapter = real_client(monkeypatch, "throttled")
+    with pytest.raises(oci.exceptions.ServiceError):
+        with observe_write_rejection("upload") as context:
+            context.armed = True
+            client.base_client.call_api(
+                "/synthetic/upload",
+                "PUT",
+                body=BytesIO(b"synthetic"),
+                header_params={"Content-Type": "application/octet-stream"},
+            )
+    assert len(adapter.requests) == 1
 
 
 # A garbled response or 307/308 yields no receipt and exactly one original signed request.

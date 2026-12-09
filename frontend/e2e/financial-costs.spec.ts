@@ -79,10 +79,19 @@ test("check a qualified child through HTTPS and the separate native worker", asy
   }
   await page.setViewportSize({width:1280,height:900});await row.getByRole("link",{name,exact:true}).click();
   await expect(page.getByRole("heading",{name:"Current month costs",exact:true})).toBeVisible();
+  // Substitute OCI mode only for display while the disposable worker runs the real scoped route.
+  const detailPath=(url:URL)=>url.pathname==="/api"+new URL(page.url()).pathname;
+  await page.route(detailPath,async route=>{
+    const response=await route.fetch();
+    const body=await response.json();
+    await route.fulfill({response,json:{...body,tenancy:{...body.tenancy,provider_mode:"oci"}}});
+  });
   await page.reload();await expect(page.getByRole("heading",{name:"Current month costs",exact:true})).toBeVisible();
+  await expect(page.getByText("OCI Budget · USD",{exact:true})).toBeVisible();
   const refreshed=page.waitForResponse(response=>response.url().endsWith("/api/costs/refresh")&&response.request().method()==="POST");
   await page.getByRole("button",{name:"Refresh costs",exact:true}).click();
   const detailResponse=await refreshed;expect(detailResponse.status()).toBe(202);const detailReceipt=await detailResponse.json();
+  expect(detailResponse.request().postDataJSON().tenancy_id).toBe(new URL(page.url()).pathname.split("/").at(-1));
   await expect.poll(async()=>{const response=await page.request.get(`/api/operations/${detailReceipt.operation_ids[0]}`);expect(response.ok()).toBe(true);return (await response.json()).operation.state;},{timeout:20000}).toBe("succeeded");
   await expect(page.getByText("Refreshing…",{exact:true})).toHaveCount(0,{timeout:20000});
   await expect(page.getByText(/Refresh queued/)).toHaveCount(0,{timeout:20000});
@@ -90,6 +99,7 @@ test("check a qualified child through HTTPS and the separate native worker", asy
   await page.getByText("Source details",{exact:true}).click();await expect(page.getByText("OCI calculation time",{exact:true})).toBeVisible();
   await page.screenshot({path:resolve(".local-dev/browser","cost-detail-1280.png"),fullPage:true});
   for(const width of [390,320]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:resolve(".local-dev/browser",`cost-detail-${width}.png`),fullPage:true});}
+  await page.unroute(detailPath);
   // The actual worker's audit records must load and remain searchable after a real cost refresh.
   await page.getByRole("link",{name:"Audit history",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Audit history",exact:true})).toBeVisible();

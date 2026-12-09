@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from otm.configuration.drift_context import registered_child
 from otm.configuration.override_contracts import (
     OverrideEditor,
     OverridePreviewRequest,
@@ -50,7 +51,7 @@ from otm.tenancies.contracts import ActionReceipt
 
 
 # Determine the complete baseline-only candidate set without hiding busy or invalid child targets.
-def plan_rows(rows, baseline, policy, scope):
+def plan_rows(rows, baseline, policy, scope, *, provider_mode="simulated"):
     candidates, blockers = [], []
     pending = sum(r["status"] == "pending" for r in rows)
     for row in sorted(rows, key=lambda r: str(r["id"])):
@@ -77,11 +78,7 @@ def plan_rows(rows, baseline, policy, scope):
             if policy is None
             else (
                 "REGISTERED_CHILD_REQUIRED"
-                if row["provider_mode"] != "simulated"
-                or row["parent_tenancy_ocid"] != policy.parent_tenancy_ocid
-                or row["organization_id"] != policy.organization_id
-                or row["tenancy_ocid"] == policy.parent_tenancy_ocid
-                or not row["tenancy_ocid"].startswith("ocid1.tenancy.oc1..otmsim")
+                if not registered_child(row, policy, provider_mode=provider_mode)
                 else "TENANCY_BUSY"
                 if row["operation_id"]
                 else None
@@ -144,7 +141,9 @@ def operation_row(connection, workspace, identifier):
 
 
 # Persist one safe event and one reusable target step, keeping earlier attempts in immutable audit.
-def save_target_result(connection, row, target, baseline, at, *, code, category=None):
+def save_target_result(
+    connection, row, target, baseline, at, *, code, category=None, effect="known"
+):
     outcome = ConfigurationOutcome(
         tenancy_id=target.tenancy_id,
         baseline_id=baseline.id,
@@ -183,7 +182,7 @@ def save_target_result(connection, row, target, baseline, at, *, code, category=
         execution_generation=1,
         attempt_number=1,
         current_attempt_id=uuid4(),
-        effect_knowledge="known",
+        effect_knowledge=effect,
         last_outcome=payload,
         verified_at=outcome.verified_at,
         evidence_event_id=event,
@@ -198,6 +197,7 @@ def save_target_result(connection, row, target, baseline, at, *, code, category=
             ],
             set_={
                 "state": statement.excluded.state,
+                "effect_knowledge": effect,
                 "last_outcome": payload,
                 "verified_at": outcome.verified_at,
                 "evidence_event_id": event,
@@ -216,9 +216,19 @@ class ConfigurationRollouts:
 
     # An absent provider/queue is explicitly unavailable; no hidden simulation fallback exists.
     def __init__(
-        self, store, *, policy=None, policy_loader=None, enqueuer=None, repair_facade=None
+        self,
+        store,
+        *,
+        policy=None,
+        policy_loader=None,
+        enqueuer=None,
+        repair_facade=None,
+        provider_mode="simulated",
+        baseline_rollout_enabled=False,
     ):
+        self.provider_mode = provider_mode
         self.repair_facade = repair_facade
+        self.baseline_rollout_enabled = baseline_rollout_enabled
         self.store, self.policy, self.policy_loader, self.enqueuer = (
             store,
             policy,
@@ -241,9 +251,22 @@ class ConfigurationRollouts:
     def _preview(
         self, connection, workspace, identifier, override_request=None, repair_categories=()
     ):
+        if (
+            self.provider_mode == "oci"
+            and not self.baseline_rollout_enabled
+            and override_request is None
+            and not repair_categories
+        ):
+            raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
         if repair_categories:
             from otm.configuration.repairs import preview_repair
 
+            if self.provider_mode == "oci":
+                from otm.configuration.repairs import preview_oci_repair
+
+                return preview_oci_repair(
+                    self, connection, workspace, identifier, repair_categories
+                )
             return preview_repair(self, connection, workspace, identifier, repair_categories)
         header = (
             connection.execute(select(org_workspace).where(org_workspace.c.id == workspace))
@@ -258,7 +281,7 @@ class ConfigurationRollouts:
         rows = [dict(row) for row in connection.execute(query).mappings().all()]
         if identifier and not rows:
             raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
-        baseline = current_baseline(connection, workspace)
+        baseline = None if override_request else current_baseline(connection, workspace)
         if override_request:
             if (
                 len(rows) != 1
@@ -274,6 +297,13 @@ class ConfigurationRollouts:
             ) != (context.tenancy_revision, context.baseline_version_id, context.configuration_id):
                 raise OrganizationConflict("CONFIGURATION_PREVIEW_CHANGED")
             baseline = published_baseline(connection, workspace, rows[0]["baseline_version_id"])
+            if baseline.publication_mode != self.provider_mode:
+                raise OrganizationConflict("CONFIGURATION_CONTEXT_UNAVAILABLE")
+            if self.provider_mode == "oci":
+                from otm.configuration.override_contracts import effective_content
+                from otm.providers.baseline_oci import qualify_oci_override
+
+                qualify_oci_override(effective_content(baseline, override_request.values))
         conflicts = []
         for row in rows:
             current = load_configuration(
@@ -298,7 +328,38 @@ class ConfigurationRollouts:
         policy = self.available_policy()
         if policy and policy.workspace_id != workspace:
             policy = None
-        targets, blockers, pending = plan_rows(rows, baseline, policy, identifier)
+        targets, blockers, pending = plan_rows(
+            rows, baseline, policy, identifier, provider_mode=self.provider_mode
+        )
+        if self.provider_mode == "oci" and not override_request and baseline:
+            already_blocked = {
+                entry.tenancy_id for entry in blockers if entry.code != "OVERRIDE_REVIEW_REQUIRED"
+            }
+            extra = []
+            for target in targets:
+                if target.tenancy_id in already_blocked:
+                    continue
+                old = (
+                    published_baseline(connection, workspace, target.source_baseline_id)
+                    if target.source_baseline_id
+                    else None
+                )
+                if (
+                    old is None
+                    or old.publication_mode != "oci"
+                    or not target.rollout_source_available
+                ):
+                    extra.append(
+                        ConfigurationBlocker(
+                            tenancy_id=target.tenancy_id,
+                            name=target.name,
+                            code="PROVIDER_UNAVAILABLE",
+                        )
+                    )
+            unavailable = {entry.tenancy_id for entry in extra}
+            blockers = tuple(
+                entry for entry in blockers if entry.tenancy_id not in unavailable
+            ) + tuple(extra)
         payload = {
             "workspace": workspace,
             "scope": str(identifier) if identifier else "all",
@@ -351,9 +412,13 @@ class ConfigurationRollouts:
             )
             if row is None:
                 raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
+            if row["provider_mode"] != self.provider_mode:
+                raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
             if not row["baseline_version_id"]:
                 raise OrganizationConflict("CONFIGURATION_CONTEXT_UNAVAILABLE")
             baseline = published_baseline(connection, workspace, row["baseline_version_id"])
+            if baseline.publication_mode != self.provider_mode:
+                raise OrganizationConflict("CONFIGURATION_CONTEXT_UNAVAILABLE")
             current = load_configuration(
                 connection, workspace, identifier, row.get("desired_configuration_id")
             )
@@ -367,7 +432,13 @@ class ConfigurationRollouts:
             policy = self.available_policy()
             if policy and policy.workspace_id != workspace:
                 policy = None
-            blocked = plan_rows([{**row, "override_edit": True}], baseline, policy, identifier)[1]
+            blocked = plan_rows(
+                [{**row, "override_edit": True}],
+                baseline,
+                policy,
+                identifier,
+                provider_mode=self.provider_mode,
+            )[1]
             if current and current.baseline_version_id != baseline.id:
                 raise OrganizationConflict("CONFIGURATION_CONTEXT_UNAVAILABLE")
             return OverrideEditor(
@@ -390,6 +461,12 @@ class ConfigurationRollouts:
     # jobs commit together.
     def start(self, principal, command):
         command = ConfigurationUpdate.model_validate(command)
+        if (
+            self.provider_mode == "oci"
+            and not self.baseline_rollout_enabled
+            and not (command.override_mode or command.repair_categories)
+        ):
+            raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
         payload = command.model_dump(mode="json")
         digest = canonical_hash(
             {
@@ -406,7 +483,7 @@ class ConfigurationRollouts:
         )
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            require_published_baseline(connection, workspace, mode=self.provider_mode)
             old = (
                 connection.execute(
                     select(operation).where(
@@ -424,7 +501,7 @@ class ConfigurationRollouts:
                 return ActionReceipt(
                     operation_id=old["id"],
                     state=old["state"],
-                    provider_mode="simulated",
+                    provider_mode=self.provider_mode,
                     accepted_at=old["accepted_at"],
                 )
             if command.plan_id:
@@ -534,6 +611,8 @@ class ConfigurationRollouts:
                     state="queued",
                     stage="Repair assigned configuration"
                     if command.repair_categories
+                    else "Apply tenancy overrides"
+                    if command.override_mode and self.provider_mode == "oci"
                     else f"Update baseline v{preview.baseline.version_number}",
                     effect_knowledge="none",
                     revision=1,
@@ -593,7 +672,7 @@ class ConfigurationRollouts:
                 finish_plan(connection, workspace, command.plan_id, key, targets, at)
             self.enqueuer.enqueue(connection, key)
             return ActionReceipt(
-                operation_id=key, state="queued", provider_mode="simulated", accepted_at=at
+                operation_id=key, state="queued", provider_mode=self.provider_mode, accepted_at=at
             )
 
     # Public progress projects bounded closed target outcomes rather than raw intent/provider JSON.
@@ -604,6 +683,8 @@ class ConfigurationRollouts:
             if row is None:
                 raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
             intent = update_intent(row).intent
+            if intent.baseline.publication_mode != self.provider_mode:
+                raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
             steps = {
                 s["step_key"]: s
                 for s in connection.execute(
@@ -621,7 +702,7 @@ class ConfigurationRollouts:
                 step = steps.get("configuration:" + str(target.tenancy_id))
                 outcome = (
                     ConfigurationOutcome.model_validate_json(json.dumps(step["last_outcome"]))
-                    if step
+                    if step and step["last_outcome"]
                     else None
                 )
                 targets.append(
@@ -670,18 +751,20 @@ class ConfigurationRollouts:
     def retry(self, principal, identifier):
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            require_published_baseline(connection, workspace, mode=self.provider_mode)
             row = operation_row(connection, workspace, identifier)
             if row is None:
                 raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
             intent = update_intent(row).intent
+            if intent.baseline.publication_mode != self.provider_mode:
+                raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
             if row["responsible_actor_subject"] != principal.actor.key:
                 raise OrganizationConflict("CONFIGURATION_UPDATE_BLOCKED")
             if row["state"] in {"queued", "running", "succeeded"}:
                 return ActionReceipt(
                     operation_id=identifier,
                     state=row["state"],
-                    provider_mode="simulated",
+                    provider_mode=self.provider_mode,
                     accepted_at=row["accepted_at"],
                 )
             if row["state"] != "needs_attention" or not self._retryable(
@@ -719,7 +802,10 @@ class ConfigurationRollouts:
             )
             self.enqueuer.enqueue(connection, identifier)
             return ActionReceipt(
-                operation_id=identifier, state="queued", provider_mode="simulated", accepted_at=at
+                operation_id=identifier,
+                state="queued",
+                provider_mode=self.provider_mode,
+                accepted_at=at,
             )
 
     # Retryability reflects current authority and supported repair, not a raw needs-attention state.
@@ -765,6 +851,12 @@ class ConfigurationRollouts:
         return not any(
             s["last_outcome"]
             and ConfigurationOutcome.model_validate_json(json.dumps(s["last_outcome"])).safe_code
-            in {"AUTHORIZATION_CHANGED", "TARGET_CHANGED", "LIFECYCLE_UNAVAILABLE"}
+            in {
+                "AUTHORIZATION_CHANGED",
+                "TARGET_CHANGED",
+                "LIFECYCLE_UNAVAILABLE",
+                "CONFIGURATION_REJECTED",
+                "CONFIGURATION_REPAIR_STALE",
+            }
             for s in steps.values()
         )

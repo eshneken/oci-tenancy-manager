@@ -33,7 +33,17 @@ class PresenceChecks:
     signing_guard = None
 
     # No default adapter or authority is invented when the service is not composed.
-    def __init__(self, store, *, policy, policy_loader, enqueuer, recovery_console_loader=None):
+    def __init__(
+        self,
+        store,
+        *,
+        policy,
+        policy_loader,
+        enqueuer,
+        recovery_console_loader=None,
+        provider_mode="simulated",
+    ):
+        self.provider_mode = provider_mode
         self.recovery_console_loader = recovery_console_loader
         self.store, self.policy, self.policy_loader, self.enqueuer = (
             store,
@@ -58,14 +68,26 @@ class PresenceChecks:
     # Freeze only a server-resolved registered child; callers cannot supply authority references.
     def snapshot(self, connection, workspace, child):
         return capture_snapshot(
-            connection, workspace, child, self.available_policy(), self.console_policy()
+            connection,
+            workspace,
+            child,
+            self.available_policy(),
+            self.console_policy(),
+            provider_mode=self.provider_mode,
         )
 
     # Page refresh performs bounded local reads, never provider acquisition or historical backfill.
     def project(self, connection, workspace, child, directory):
         current = self.policy_loader() if self.policy is not None else None
         selected = self.policy if current is not None and current.policy == self.policy else None
-        snapshot = capture_snapshot(connection, workspace, child, selected, self.console_policy())
+        snapshot = capture_snapshot(
+            connection,
+            workspace,
+            child,
+            selected,
+            self.console_policy(),
+            provider_mode=self.provider_mode,
+        )
         reason = (
             "tenancy_inactive"
             if child["status"] != "active"
@@ -191,7 +213,7 @@ class PresenceChecks:
         )
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            require_published_baseline(connection, workspace, mode=self.provider_mode)
             prior = (
                 connection.execute(
                     select(operation).where(
@@ -206,7 +228,7 @@ class PresenceChecks:
             if prior:
                 if prior["kind"] != "required_user_check" or prior["request_digest"] != digest:
                     raise RequestConflict("REQUEST_KEY_REUSED_FOR_DIFFERENT_INTENT")
-                return receipt(prior)
+                return receipt(prior, self.provider_mode)
             child = (
                 connection.execute(
                     select(tenancy)
@@ -226,12 +248,12 @@ class PresenceChecks:
             context = snapshot.model_dump(mode="json")
             context_hash = canonical_hash(context)
             # Fleet refresh joins only the exact still-pending snapshot under the workspace lock.
-            if join_pending:
+            if join_pending or self.provider_mode == "oci":
                 for pending in operation_rows(
                     connection, workspace, tenancy_id=identifier, pending=True
                 ):
                     if decode_intent(pending).intent.context_hash == context_hash:
-                        return receipt(pending)
+                        return receipt(pending, self.provider_mode)
             grant = (
                 connection.execute(
                     select(administrator).where(
@@ -306,15 +328,15 @@ class PresenceChecks:
                 )
             )
             self.enqueuer.enqueue(connection, key)
-            return receipt(row)
+            return receipt(row, self.provider_mode)
 
 
 # Joining existing work is progress, not permission or a new claim of verified access.
-def receipt(row):
+def receipt(row, provider_mode="simulated"):
     return ActionReceipt(
         operation_id=row["id"],
         state=row["state"],
-        provider_mode="simulated",
+        provider_mode=provider_mode,
         accepted_at=row["accepted_at"],
     )
 

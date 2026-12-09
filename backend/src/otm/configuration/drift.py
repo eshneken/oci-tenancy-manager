@@ -124,7 +124,10 @@ class ConfigurationChecks:
     signing_guard = None
 
     # Provider/queue availability is explicit; the service cannot invent a fallback cloud context.
-    def __init__(self, store, *, policy=None, policy_loader=None, enqueuer=None):
+    def __init__(
+        self, store, *, policy=None, policy_loader=None, enqueuer=None, provider_mode="simulated"
+    ):
+        self.provider_mode = provider_mode
         self.store, self.policy, self.policy_loader, self.enqueuer = (
             store,
             policy,
@@ -150,14 +153,18 @@ class ConfigurationChecks:
             frozen = check_intent(operation_row)
             for target in frozen.intent.targets:
                 if target.tenancy_id in lookup and same_assignment(
-                    target, lookup[target.tenancy_id], policy
+                    target, lookup[target.tenancy_id], policy, provider_mode=self.provider_mode
                 ):
                     pending[target.tenancy_id] = operation_row["id"]
         return pending
 
     # Build both tabs from bounded immutable history, keeping independent last-complete evidence.
     def summaries(self, connection, workspace, identifier=None, *, include_payload=False):
-        rows = check_rows(connection, workspace, identifier)
+        rows = [
+            row
+            for row in check_rows(connection, workspace, identifier)
+            if row["provider_mode"] == self.provider_mode
+        ]
         if identifier and not rows:
             raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
         # An execution pause disables new work, but does not invalidate earlier evidence
@@ -180,6 +187,7 @@ class ConfigurationChecks:
                 self.store.clock(),
                 include_payload=include_payload,
                 read_available=available,
+                provider_mode=self.provider_mode,
             )
             for row in rows
         )
@@ -188,7 +196,9 @@ class ConfigurationChecks:
     def directory(self, principal, query):
         workspace = self.store._principal(principal)
         with read_snapshot(self.store.engine) as connection:
-            return drift_directory(self.summaries(connection, workspace), query)
+            return drift_directory(
+                self.summaries(connection, workspace), query, provider_mode=self.provider_mode
+            )
 
     # Detail returns only the exact authorized child, with payloads verified against sealed
     # evidence.
@@ -203,7 +213,7 @@ class ConfigurationChecks:
         digest = canonical_hash({"kind": "configuration_check", **command.model_dump(mode="json")})
         with self.store._write(principal) as (connection, workspace, at):
             self.store._workspace(connection, workspace, lock=True)
-            require_published_baseline(connection, workspace)
+            require_published_baseline(connection, workspace, mode=self.provider_mode)
             previous = (
                 connection.execute(
                     select(operation).where(
@@ -224,7 +234,7 @@ class ConfigurationChecks:
                 return ActionReceipt(
                     operation_id=previous["id"],
                     state=previous["state"],
-                    provider_mode="simulated",
+                    provider_mode=self.provider_mode,
                     accepted_at=previous["accepted_at"],
                 )
             policy = self.available_policy()
@@ -234,7 +244,10 @@ class ConfigurationChecks:
             if command.tenancy_id and not rows:
                 raise OrganizationConflict("CONFIGURATION_TARGET_NOT_FOUND")
             selected = [
-                row for row in rows if registered_child(row, policy) and not row["operation_id"]
+                row
+                for row in rows
+                if registered_child(row, policy, provider_mode=self.provider_mode)
+                and not row["operation_id"]
             ]
             pending = self.pending(connection, workspace, selected, policy)
             # Batch reads may join the exact assigned-context job instead of duplicating it.
@@ -252,7 +265,7 @@ class ConfigurationChecks:
                 return ActionReceipt(
                     operation_id=joined["id"],
                     state=joined["state"],
-                    provider_mode="simulated",
+                    provider_mode=self.provider_mode,
                     accepted_at=joined["accepted_at"],
                 )
             if command.tenancy_id and (not selected or command.tenancy_id in pending):
@@ -340,5 +353,5 @@ class ConfigurationChecks:
             )
             self.enqueuer.enqueue(connection, key)
             return ActionReceipt(
-                operation_id=key, state="queued", provider_mode="simulated", accepted_at=at
+                operation_id=key, state="queued", provider_mode=self.provider_mode, accepted_at=at
             )

@@ -1,5 +1,6 @@
 """Exact machine provenance, one-time allocation and durable completion boundaries."""
 
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from test_recovery_password_units import NOW, password_case
 from otm.operations.contracts import canonical_hash
 from otm.storage.organization import OrganizationConflict
 from otm.tenancies.recovery_password_lifecycle import (
+    cancel_queued_oci_recovery,
     require_termination_ready,
     retire_terminated_credentials,
 )
@@ -114,6 +116,73 @@ def test_dispatch_context_exact_binding(password_case, fault):
     else:
         with pytest.raises(ValueError, match="CONTEXT_INVALID"):
             RecoveryPasswordWorker.context(c.worker, c.connection, c.intent, c.identifier, uuid4())
+
+
+# A replacement must carry authenticated proof scoped to the original child registration.
+@pytest.mark.parametrize("fault", ["none", "invalid_proof", "registration", "domain", "tenancy"])
+def test_dispatch_context_automation_replacement(password_case, fault):
+    c = password_case
+    c.worker.provider_mode = "oci"
+    target = c.location.target
+    evidence = uuid4()
+    domain = dict(
+        id=target.identity_domain_binding_id,
+        logical_key="identity/domain",
+        provider_ocid=target.domain_ocid,
+        created_operation_id=c.intent.onboarding_operation_id,
+        source_evidence_event_id=evidence,
+    )
+    automation = dict(
+        id=uuid4(),
+        logical_key="identity/user/automation",
+        identity_domain_binding_id=domain["id"],
+        generation=2,
+        created_operation_id=uuid4(),
+        source_evidence_event_id=uuid4(),
+    )
+    recovery = dict(
+        id=target.subject_binding_id,
+        logical_key="identity/user/recovery",
+        generation=target.binding_generation,
+        scim_resource_id=target.scim_resource_id,
+        created_operation_id=c.intent.onboarding_operation_id,
+        source_evidence_event_id=evidence,
+    )
+    machine = dict(
+        id=uuid4(),
+        revision=2,
+        domain_binding_id=domain["id"],
+        automation_binding_id=automation["id"],
+        source_evidence_event_id=evidence,
+    )
+    result = SimpleNamespace(
+        registration_id=uuid4() if fault == "registration" else c.intent.onboarding_operation_id,
+        target=SimpleNamespace(
+            purpose="automation",
+            tenancy_ocid="other" if fault == "tenancy" else target.tenancy_ocid,
+            domain_ocid="other" if fault == "domain" else target.domain_ocid,
+        ),
+    )
+    c.connection.execute.side_effect = [
+        mapped(machine),
+        mapped([domain, automation, recovery], many=True),
+    ]
+    with patch(
+        "otm.tenancies.automation_replacement_records.replacement_for_binding", return_value=result
+    ) as authenticate:
+        if fault == "invalid_proof":
+            authenticate.side_effect = ValueError("AUTOMATION_RECOVERY_CONTEXT_CHANGED")
+        if fault == "none":
+            context = RecoveryPasswordWorker.context(
+                c.worker, c.connection, c.intent, c.identifier, uuid4()
+            )
+            assert context.connection_id == machine["id"] and context.connection_revision == 2
+        else:
+            with pytest.raises(ValueError, match="CONTEXT_(INVALID|CHANGED)"):
+                RecoveryPasswordWorker.context(
+                    c.worker, c.connection, c.intent, c.identifier, uuid4()
+                )
+        authenticate.assert_called_once_with(c.connection, automation)
 
 
 # Context drift invalidates the recorded attempt independently of frozen request metadata.
@@ -230,3 +299,57 @@ def test_termination_credential_guard(password_case, state, exposed):
     require_termination_ready(c.connection, c.intent.workspace_id, [])
     retire_terminated_credentials(c.connection, c.intent.workspace_id, [], NOW)
     retire_terminated_credentials(c.connection, c.intent.workspace_id, [c.child["id"]], NOW)
+
+
+# Confirm only an exposed credential with an eligible bound operation can enter termination.
+@pytest.mark.parametrize("eligible", [True, False])
+def test_termination_checks_bound_queued_operation(password_case, eligible):
+    c = password_case
+    rotation = uuid4()
+    c.connection.execute.return_value.mappings.return_value.all.return_value = [
+        dict(
+            state="usable",
+            first_disclosure_at=NOW,
+            rotation_due_at=NOW,
+            rotation_operation_id=rotation,
+        )
+    ]
+    c.connection.scalar.return_value = rotation if eligible else None
+    scope, child = c.intent.workspace_id, c.child["id"]
+    if eligible:
+        assert require_termination_ready(c.connection, scope, [child], cancel_queued_oci=True) == (
+            rotation,
+            NOW,
+        )
+        c.connection.execute.return_value.scalars.return_value.all.return_value = []
+        retire_terminated_credentials(
+            c.connection, scope, [child], NOW, cancelled_oci_rotation=rotation
+        )
+    else:
+        with pytest.raises(OrganizationConflict, match="ROTATION_REQUIRED"):
+            require_termination_ready(c.connection, scope, [child], cancel_queued_oci=True)
+
+
+# A missing, duplicated or claimed delivery cannot be cancelled before a termination send.
+@pytest.mark.parametrize(
+    ("statuses", "returned", "cancelled"),
+    [
+        ([], None, False),
+        (["todo", "todo"], 1, False),
+        (["doing"], None, False),
+        (["todo"], None, False),
+        (["todo"], 1, True),
+    ],
+)
+def test_termination_cancels_only_a_single_unclaimed_delivery(statuses, returned, cancelled):
+    connection = Mock()
+    connection.execute.return_value.mappings.return_value.all.return_value = [
+        {"id": number, "status": status} for number, status in enumerate(statuses, start=1)
+    ]
+    connection.scalar.return_value = returned
+    if cancelled:
+        cancel_queued_oci_recovery(connection, uuid4(), "test-operations")
+    else:
+        with pytest.raises(OrganizationConflict, match="ROTATION_REQUIRED"):
+            cancel_queued_oci_recovery(connection, uuid4(), "test-operations")
+    assert connection.scalar.call_count == (statuses == ["todo"])

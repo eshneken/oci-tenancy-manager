@@ -35,8 +35,9 @@ def test_oci_installed_rotation_uses_durable_receipt_without_authentication(dama
     elif damage == "digest":
         receipts[-1] = receipts[-1].model_copy(update={"material_digest": "0" * 64})
     assert c.provider.verify(c.material, c.context) is (damage is None)
-    assert all("Authenticator" not in args.args[0]
-               for args in c.client.base_client.call_api.call_args_list)
+    assert all(
+        "Authenticator" not in args.args[0] for args in c.client.base_client.call_api.call_args_list
+    )
     assert len(c.puts) == 1
 
 
@@ -104,7 +105,8 @@ def rotation_case(*, install=False):
 
 # CURRENT resolution never falls back to the database's old locator or generates a new password.
 @pytest.mark.parametrize("newer", [False, True])
-def test_oci_current_selects_actual_vault_version(newer):
+@pytest.mark.parametrize("guarded", [False, True])
+def test_oci_current_selects_actual_vault_version(newer, guarded):
     c = rotation_case()
     if newer:
         token = uuid4()
@@ -120,13 +122,49 @@ def test_oci_current_selects_actual_vault_version(newer):
                 stages=["CURRENT"],
             )
         )
-    material = c.provider.current(c.location)
+    guard = Mock()
+    options = {"read_guard": guard} if guarded else {}
+    material = c.provider.current(c.location, **options)
     assert material.password is c.password
     assert material.reference.version == ("2" if newer else "1")
     assert material.reference.operation_id == (token if newer else c.request.operation_id)
-    c.vault.material.assert_called_once_with(c.vault.reference.return_value)
+    c.vault.material.assert_called_once_with(c.vault.reference.return_value, **options)
     c.vault.stage_version.assert_not_called()
     c.vault.create.assert_not_called()
+
+
+# The due worker reuses guarded clients and independently confirms its acknowledged exact PUT.
+@pytest.mark.parametrize("damage", [None, "changed_digest"])
+def test_due_password_acknowledgment_and_readback_are_separate(damage):
+    c = rotation_case(install=True)
+    guard, claim = Mock(), Mock()
+    c.provider.record_installation = Mock()
+    c.provider.read_installation = Mock()
+    prepared = c.provider.target(c.material, c.context, read_guard=guard)
+    assert (
+        c.provider.change(
+            c.material, c.context, claim=claim, read_guard=guard, prepared=prepared
+        ).effect
+        == "known"
+    )
+    c.provider.record_installation.assert_called_once()
+    receipt = c.provider.record_installation.call_args.args[2]
+    assert receipt.revision is None
+    if damage:
+        receipt = receipt.model_copy(update={"material_digest": "0" * 64})
+    c.provider.read_installation.return_value = receipt
+    if damage:
+        with pytest.raises(ValueError, match="OCI_RECOVERY_RECEIPT_CHANGED"):
+            c.provider.confirm_installation(c.material, c.context, guard, prepared=prepared)
+    else:
+        c.provider.confirm_installation(c.material, c.context, guard, prepared=prepared)
+        saved = c.provider.record_installation.call_args.args[2]
+        assert saved.revision is not None and saved.password_set_at is not None
+        c.provider.read_installation.return_value = saved
+        c.provider.confirm_installation(c.material, c.context, guard, prepared=prepared)
+    c.resolve.assert_called_once_with(c.location.target, c.context, read_guard=guard)
+    claim.assert_called_once()
+    assert len(c.puts) == 1
 
 
 # Unknown CURRENT metadata remains unavailable rather than silently choosing the old known value.

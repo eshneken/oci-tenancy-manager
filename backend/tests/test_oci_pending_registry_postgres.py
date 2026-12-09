@@ -30,7 +30,7 @@ __all__ = ["oci_admission", "organization_case", "login_case", "factors"]
 
 
 # Admit through the real service, then replace only provider calls with exact synthetic results.
-def observed_case(x):
+def observed_case(x, *, kind="individual"):
     c = x.c
     preview = x.service.preview(c.principal, x.person.id)
     accepted = x.service.act(
@@ -42,6 +42,7 @@ def observed_case(x):
             action="create_tenancy",
             name="syntheticpilot",
             home_region="us-ashburn-1",
+            tenancy_kind=kind,
         ),
     )
     worker = OciCreationDispatch(

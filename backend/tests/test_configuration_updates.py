@@ -550,3 +550,162 @@ def test_maximum_tag_escape_envelope(update_case):
         c.target, c.baseline.model_copy(update={"content": recipe}), c.facade, None
     )
     assert failure is None and len(objects["tags"]["payload"]) <= 700000
+
+
+# The OCI editor and preview read one assigned child, validate its reviewed context and budget.
+@pytest.mark.parametrize(
+    "case",
+    ["valid", "stale", "pending", "no_baseline", "foreign", "wrong_mode", "budget_range"],
+)
+def test_oci_override_editor_and_preview(update_case, monkeypatch, case):
+    from decimal import Decimal
+
+    from otm.configuration.override_contracts import (
+        OverrideContext,
+        OverridePreviewRequest,
+        OverrideValues,
+    )
+
+    c = update_case
+    c.service.provider_mode = "oci"
+    parent = "ocid1.tenancy.oc1..syntheticparent"
+    c.policy = c.policy.model_copy(update={"parent_tenancy_ocid": parent})
+    c.service.policy = c.policy
+    c.loader.return_value.policy = c.policy
+    baseline = c.baseline.model_copy(update={"publication_mode": "oci"})
+    tenant_id = c.row["id"]
+    c.row.update(
+        tenancy_ocid="ocid1.tenancy.oc1..syntheticchild",
+        parent_tenancy_ocid=parent,
+        baseline_version_id=baseline.id,
+        registry_revision=1,
+        provider_mode="simulated" if case == "wrong_mode" else "oci",
+    )
+    if case == "pending":
+        c.row["status"] = "pending"
+    if case == "no_baseline":
+        c.row["baseline_version_id"] = None
+    if case == "foreign":
+        c.row["parent_tenancy_ocid"] = "ocid1.tenancy.oc1..otherparent"
+
+    mappings = c.connection.execute.return_value.mappings.return_value
+    mappings.one_or_none.return_value = c.row
+    mappings.all.return_value = [c.row]
+    module = "otm.configuration.rollout."
+    monkeypatch.setattr(module + "read_snapshot", lambda _: nullcontext(c.connection))
+    published = Mock(return_value=baseline)
+    monkeypatch.setattr(module + "published_baseline", published)
+    monkeypatch.setattr(module + "load_configuration", Mock(return_value=None))
+    command = OverridePreviewRequest(
+        tenancy_id=tenant_id,
+        values=OverrideValues(
+            monthly_budget_override_amount=Decimal(
+                "1000000000000" if case == "budget_range" else "762"
+            )
+        ),
+        context=OverrideContext(
+            baseline_version_id=baseline.id,
+            configuration_id=None,
+            tenancy_revision=2 if case == "stale" else 1,
+        ),
+    )
+    if case in {"wrong_mode", "no_baseline"}:
+        code = (
+            "CONFIGURATION_TARGET_NOT_FOUND"
+            if case == "wrong_mode"
+            else "CONFIGURATION_CONTEXT_UNAVAILABLE"
+        )
+        with pytest.raises(OrganizationConflict, match=code):
+            c.service.override_editor(c.actor, tenant_id)
+    else:
+        editor = c.service.override_editor(c.actor, tenant_id)
+        assert editor.baseline == baseline and editor.tenancy_id == tenant_id
+        assert editor.can_edit == (case not in {"foreign", "pending"})
+
+    if case in {"stale", "pending", "no_baseline", "budget_range"}:
+        code = (
+            "CONFIGURATION_PREVIEW_CHANGED"
+            if case == "stale"
+            else "OCI_BUDGET_AMOUNT_OUT_OF_RANGE"
+            if case == "budget_range"
+            else "CONFIGURATION_UPDATE_BLOCKED"
+        )
+        with pytest.raises((ValueError, OrganizationConflict), match=code):
+            c.service.preview_override(c.actor, command)
+    else:
+        preview = c.service.preview_override(c.actor, command)
+        assert preview.baseline == baseline
+        assert preview.ready_count == int(case == "valid")
+        assert bool(preview.blockers) == (case != "valid")
+    with pytest.raises(OrganizationConflict, match="CONFIGURATION_TARGET_NOT_FOUND"):
+        c.service.preview(c.actor)
+    c.queue.enqueue.assert_not_called()
+
+
+# The live router exposes reviewed single-child operations and excludes broader simulator controls.
+def test_oci_configuration_router_exposes_only_scoped_actions():
+    from otm.configuration.rollout_http import rollout_router
+
+    router = rollout_router(Mock(), overrides_only=True)
+    assert len(router.routes) == 7
+    assert {route.path for route in router.routes} == {
+        "/api/configuration/overrides",
+        "/api/configuration/overrides/{identifier}",
+        "/api/configuration/overrides/preview",
+        "/api/configuration/repairs/preview",
+        "/api/configuration/updates",
+        "/api/configuration/updates/{identifier}",
+        "/api/configuration/updates/{identifier}/retry",
+    }
+
+
+# Eligible sources are verified assignments or older onboarding held for worker verification.
+@pytest.mark.parametrize(
+    "case", ["single", "fleet", "legacy", "unverified", "missing", "wrong_mode", "stale_override"]
+)
+def test_oci_baseline_preview_requires_verified_source(update_case, monkeypatch, case):
+    c = update_case
+    c.service.provider_mode = "oci"
+    c.service.baseline_rollout_enabled = True
+    previous = c.baseline.model_copy(
+        update={"id": uuid4(), "publication_mode": "simulated" if case == "wrong_mode" else "oci"}
+    )
+    baseline = c.baseline.model_copy(update={"publication_mode": "oci"})
+    c.row.update(
+        tenancy_ocid="ocid1.tenancy.oc1..syntheticchild",
+        provider_mode="oci",
+        baseline_version_id=None if case == "missing" else previous.id,
+        verified_baseline_version_id=(
+            None if case == "legacy" else uuid4() if case == "unverified" else previous.id
+        ),
+        last_verified_configuration_id=uuid4() if case == "stale_override" else None,
+        registry_revision=5,
+    )
+    return_rows = [c.row]
+    if case == "fleet":
+        return_rows.append(
+            {
+                **c.row,
+                "id": uuid4(),
+                "name": "Second child",
+                "tenancy_ocid": "ocid1.tenancy.oc1..syntheticsecond",
+            }
+        )
+    mappings = c.connection.execute.return_value.mappings.return_value
+    mappings.one_or_none.return_value = {"registry_revision": 5}
+    mappings.all.return_value = return_rows
+    module = "otm.configuration.rollout."
+    monkeypatch.setattr(module + "read_snapshot", lambda _: nullcontext(c.connection))
+    monkeypatch.setattr(module + "current_baseline", Mock(return_value=baseline))
+    monkeypatch.setattr(module + "published_baseline", Mock(return_value=previous))
+    monkeypatch.setattr(module + "load_configuration", Mock(return_value=None))
+    monkeypatch.setattr(
+        "otm.configuration.revisions.published_baseline", Mock(return_value=previous)
+    )
+    preview = c.service.preview(c.actor, None if case == "fleet" else c.row["id"])
+    if case in {"single", "fleet", "legacy"}:
+        assert preview.ready_count == len(return_rows) and not preview.blockers
+    else:
+        assert preview.ready_count == 0
+        assert preview.blockers[0].code == "PROVIDER_UNAVAILABLE"
+    c.queue.enqueue.assert_not_called()

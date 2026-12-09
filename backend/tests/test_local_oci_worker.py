@@ -20,6 +20,11 @@ CONFIG = Path(__file__).resolve().parents[1] / "config/development-oci.applicati
 @pytest.mark.parametrize("missing_management", [False, True])
 def test_oci_native_worker_composes_creation_and_credentials(monkeypatch, once, missing_management):
     settings = load_settings(CONFIG)
+    delivery = not once and not missing_management
+    if delivery:
+        settings = settings.model_copy(
+            update={"notifications": settings.notifications.model_copy(update={"enabled": True})}
+        )
     monkeypatch.setattr(module, "require_oci_worker_installation", Mock())
     monkeypatch.setenv("OTM_APPLICATION_CONFIG", str(CONFIG))
     monkeypatch.setenv("OTM_DATABASE_URL", "synthetic")
@@ -31,8 +36,17 @@ def test_oci_native_worker_composes_creation_and_credentials(monkeypatch, once, 
     monkeypatch.setattr(module, "require_runtime_role", require)
     worker, native = Mock(), Mock()
     management = NS(signing_worker=Mock(), password_worker=Mock())
+    presence_worker, configuration_check_worker, override_worker = Mock(), Mock(), Mock()
+    network_worker, network = Mock(), Mock()
     compose = Mock(
-        return_value=NS(worker=worker, management=None if missing_management else management)
+        return_value=NS(
+            worker=worker,
+            management=None if missing_management else management,
+            presence_worker=presence_worker,
+            configuration_check_worker=configuration_check_worker,
+            override_worker=override_worker,
+            recovery_network_worker=network_worker,
+        )
     )
     monkeypatch.setattr(module, "compose_laptop_creation", compose)
     monkeypatch.setattr(module.procrastinate, "App", Mock(return_value=native))
@@ -43,6 +57,17 @@ def test_oci_native_worker_composes_creation_and_credentials(monkeypatch, once, 
     signing, password = Mock(), Mock()
     monkeypatch.setattr(module, "register_signing_key_task", signing)
     monkeypatch.setattr(module, "register_recovery_password_task", password)
+    presence = Mock()
+    monkeypatch.setattr(module, "register_presence_task", presence)
+    monkeypatch.setattr(module, "register_recovery_network_task", network)
+    config_checks = Mock()
+    monkeypatch.setattr(module, "register_configuration_check_task", config_checks)
+    config_update = Mock()
+    monkeypatch.setattr(module, "register_configuration_task", config_update)
+    notification, delivery_worker = Mock(), Mock()
+    monkeypatch.setattr(module, "register_notification_task", notification)
+    monkeypatch.setattr(module, "NotificationDeliveryWorker", delivery_worker)
+    monkeypatch.setattr(module, "load_settings", Mock(return_value=settings))
     if missing_management:
         with pytest.raises(ValueError, match="MANAGEMENT_COMPOSITION_REQUIRED"):
             module.run_laptop_oci_worker(settings, once=once)
@@ -54,6 +79,10 @@ def test_oci_native_worker_composes_creation_and_credentials(monkeypatch, once, 
     register.assert_called_once_with(native, worker, queue)
     signing.assert_called_once_with(native, management.signing_worker, queue)
     password.assert_called_once_with(native, management.password_worker, queue)
+    presence.assert_called_once_with(native, presence_worker, queue)
+    network.assert_called_once_with(native, network_worker, queue)
+    config_checks.assert_called_once_with(native, configuration_check_worker, queue)
+    config_update.assert_called_once_with(native, override_worker, queue)
     require.assert_called_once_with(engine)
     assert compose.call_args.args[0].engine is engine
     assert compose.call_args.args[1]() == settings
@@ -62,6 +91,17 @@ def test_oci_native_worker_composes_creation_and_credentials(monkeypatch, once, 
     assert native.run_worker.call_args.kwargs["queues"] == [queue]
     assert native.run_worker.call_args.kwargs["wait"] is not once
     assert native.run_worker.call_args.kwargs["concurrency"] == 1
+    if delivery:
+        notification.assert_called_once_with(native, delivery_worker.return_value, queue)
+        current = delivery_worker.call_args.args[3]
+        assert current() == settings.mail_policy()
+        from otm.email_policy import EmailPolicyBlocked
+
+        monkeypatch.setattr(module, "load_settings", Mock(return_value=load_settings(CONFIG)))
+        with pytest.raises(EmailPolicyBlocked, match="EMAIL_TRANSPORT_CHANGED"):
+            current()
+    else:
+        notification.assert_not_called()
     engine.dispose.assert_called_once()
 
 

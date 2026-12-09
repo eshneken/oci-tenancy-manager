@@ -16,7 +16,7 @@ export function RecoveryPasswordOperation({operation,progress,navigate}:{operati
   const setup=progress.phase==="setup";
   const attention=["needs_attention","failed","cancelled"].includes(operation.state);
   const overdue=!setup&&operation.state!=="succeeded"&&Boolean(progress.rotation_due_at&&Date.parse(progress.rotation_due_at)<=observedNow);
-  const label=operation.state==="succeeded"?(setup?"Prepared in simulation":"Rotated in simulation"):
+  const label=operation.state==="succeeded"?((setup?"Prepared":"Rotated")+(operation.provider_mode==="oci"?"":" in simulation")):
     attention?"Reconciliation required":operation.state==="running"?(setup?"Preparing":"Rotating"):
     overdue?"Rotation overdue":setup?"Preparation pending":"Scheduled";
   const href="/tenancies/"+progress.tenancy_id;

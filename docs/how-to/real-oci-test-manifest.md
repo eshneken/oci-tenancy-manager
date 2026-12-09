@@ -30,7 +30,8 @@ independent recovery access. This manifest does not itself authorize live resour
 | Managed PostgreSQL foundation | [Database qualification](#managed-postgresql-foundation): private bindings/TLS, Vault provisioning, HA/load, backup/PITR and real provider upgrade/replacement behavior. | Pending |
 | Platform version and image promotion | [Version/image matrix](#platform-version-and-image-promotion): real regional lookup, saved-plan pinning, full staging selection/provenance and safe future PostgreSQL-major changes. | Pending |
 | Initial multi-worker production sizing | [Two-worker qualification](#initial-multi-worker-production-qualification): identical staging/production two one-slot workers; locks, child isolation, deadlines, crash recovery and connection budget. | Pending |
-| Configuration drift and selected repair | [Live scenario matrix](configuration-drift-runbook.md#pending-real-oci-manual-validation): exact objects, override preservation, permissions, partial outcomes, concurrency and unrelated-resource protection. | Pending |
+| Configuration drift and selected repair | [Live scenario matrix](configuration-drift-runbook.md#pending-real-oci-manual-validation): exact objects, override preservation, permissions, partial outcomes, concurrency and unrelated-resource protection. The [assigned-configuration read adapter](../reference/configuration-drift.md#oci-assigned-baseline-check) matched ten managed objects in a read-only live probe. Application-driven checks against live overrides and repair still require qualification. For fleet checks, verify eligible children in their home regions, preserve overrides and exact current assignments, and confirm a failed child read leaves other results intact. | Fleet check live qualification Pending |
+| Tenancy overrides | [Single-tenancy OCI application](../reference/tenancy-overrides.md#single-tenancy-oci-application): independently qualify policy, quota, and budget update, clearing to the assigned baseline, scoped readback, and a Configuration check that reports exact overrides as matching. Use an approved disposable child and preserve its required access. | Pending |
 | Required-user presence | [Live presence matrix](configuration-drift-runbook.md#pending-required-user-presence-qualification): exact domain/SCIM/OCI identities, qualified absence, independent subjects and stale authority. | Pending |
 | Shared-import existing-user adoption | [Exact owner/member adoption and ongoing access evidence](#shared-import-existing-user-adoption): complete domain inventory, root/multiple scopes, ordinary lifecycle removal/transfer and preservation of shared resources. | Pending |
 | Permanent-user capture during onboarding | Create and import a disposable child; retain provider-returned automation and recovery domain/SCIM/OCI identities independently. Verify durable values against OCI. Retry interrupted setup without adopting same-name/different-ID accounts or inventing bindings for older records. Preserve post-policy access checks before retiring temporary credentials. Version 3 implements simulated capture; qualification still requires a real adapter and approved disposable child. Saved previews must be deliberately upgraded before local UI review. | Pending |
@@ -92,14 +93,38 @@ linked local runbooks are preparation and comparison material, not live qualific
 | Area | Live administrator steps and expected outcome | Preparation | Status |
 | --- | --- | --- | --- |
 | Create and activate child | Under the approved parent, verify actual child OCID, name, home region and parent through handoff. Verify baseline and replacement access before exact temporary-account retirement. A confirmed no-child duplicate preserves the failed operation and allows a different name on the same form. Reconcile ambiguous outcomes first. | [Onboarding](../reference/tenancy-onboarding.md) | [Clean laptop run passed](#clean-laptop-creation-qualification--2-december-2026-et). Live create-time duplicate handling, automatic cleanup after rejection and hosted qualification remain Pending. |
+| Refresh required-user presence | Use one registered child automation connection and confirm both immutable identities. A throttled account read retries independently without rerunning the other account. | [Required-user refresh](../reference/oci-read-retry-audit.md#required-user-refresh) | Read-only adapter checked both identities in one active laptop child with five OCI reads and zero writes. Disposable PostgreSQL covered native admission, successful publication, and 429 recovery and exhaustion. Operator browser test on 8445 and hosted qualification remain Pending. |
+| Refresh administrator assignments, Console policy, and signing keys | Reuse one scoped child connection and retain independent dated results. | [Required-user refresh](../reference/oci-read-retry-audit.md#required-user-refresh) | Read-only laptop OCI probe confirmed four direct assignments, the configured recovery policy, and one key on one inventory page. Full refresh used 26 reads and zero writes. Interactive operator and hosted qualification remain Pending. |
 | Import child | Manually transfer a disposable child into the approved parent, then submit its exact OCID/bootstrap handoff. Reject a different parent or mismatched account; verify replacement setup and preserve unrelated administrators/resources. | [Tenancy refinements](tenancy-refinements-runbook.md) | Pending |
 | Shared access and ownership | Add a member with a new compartment, then another with an existing compartment. Verify exact users/groups/compartment assignments. Remove one user and verify identity/group cleanup while resources remain for owner cleanup. Transfer ownership and check associations/accountability without deleting another member. Verify removal/transfer never offboards the employee or settles an independent absence review, including their last association; require fresh destructive consent for each new reviewed plan. | [Tenancy refinements](tenancy-refinements-runbook.md) | Pending |
 | Initiate tenancy termination | On an approved disposable registered child, confirm the impact and initiate termination; verify OCI accepted it before releasing associations. Reject parent/unregistered targets. Exercise denied and ambiguous responses without falsely reporting success or blindly repeating an uncertain write. Every affected employee must retain their directory status and absence work, even when absent or losing their last association. Fresh full/partial employee returns must not recreate terminated infrastructure, identities or access. Final termination after the OCI hold is outside OTM scope. | [Deletion reference](../reference/tenancy-deletion.md) | Pending |
-| Publish/apply baselines and overrides | Validate real policy/quota statements, root budget and tag definitions/defaults; apply to a disposable child and compare retained OCI object IDs/readback. Update individually and in bulk; resolve affected overrides first. Verify scope, partial failure/retry and unrelated objects remain safe. | [Baseline updates](baseline-update-runbook.md), [repair matrix](configuration-drift-runbook.md#pending-real-oci-manual-validation) | Pending |
-| Current-month costs | Read the child managed budget and compare budget/actual/forecast/currency/cycle with OCI. Exercise daily and manual reads, stale/unavailable data, retries and month rollover; refreshing must not imply OCI recalculation. Historical budget reporting remains V2. | [Cost visibility](test-cost-visibility.md) | Pending |
+| Publish/apply baselines and overrides | Validate real policy/quota statements, root budget and tag definitions/defaults; apply to a disposable child and compare retained OCI object IDs/readback. Update individually and in bulk; resolve affected overrides first. Verify scope, partial failure/retry and unrelated objects remain safe. | [Baseline updates](baseline-update-runbook.md), [OCI execution and call inventory](../reference/configuration-updates.md#oci-execution), [repair matrix](configuration-drift-runbook.md#pending-real-oci-manual-validation) | Disposable PostgreSQL exercised both rollout scopes with a synthetic OCI client and required override review. Live individual and multi-child fleet qualification remain Pending. |
+| Current-month costs | Read the child managed budget and compare budget/actual/forecast/currency/cycle with OCI. Exercise daily and manual reads, stale/unavailable data, retries and month rollover; refreshing must not imply OCI recalculation. Historical budget reporting remains V2. | [Cost visibility](test-cost-visibility.md), [individual operator tracker](#individual-tenancy-details-operator-tracker) | 8445 manual operator test pending. Scheduled acquisition remains a hosted qualification. |
 | Recovery credentials | With independent recovery access, qualify per-child Vault secret custody, audited disclosure, required notices and four-hour password rotation. Verify the actual user and Vault CURRENT agree after rotation and that failures block unsafe disclosure. Exercise the approved manual restore/recovery procedure without publishing credential material. | [Access design](../engineering-design/12-access-health-and-repair.md) | Pending |
 | Email and staging isolation | Route actual OCI activation/identity and application emails to the authorized testing administrator in staging. Verify every external email path is covered, correct responsible-admin delivery and bounded retry/failure handling for create/import, deletion, shared-membership, ownership-transfer and person-offboarding action/failure notices. Verify routine successes and provider-only waits send no mail, changed/revoked responsible contacts block without fallback, and uncertain acceptance is never blindly resent. Production must reject staging override configuration. | [Email runbook](lifecycle-email-runbook.md) | Pending |
 | OKE schedules and recovery | Deploy reviewed infrastructure/configuration, verify daily drift/cost jobs and cleanup schedules run through the normal worker, and test least-privilege service access. Complete an in-region backup/restore drill against the 15-minute RPO/four-hour RTO targets. Verify corporate SSO and independent local recovery authentication in the hosted environment. | [Build/deployment design](../engineering-design/18-database-ci-and-build-order.md) | Pending |
+
+## Individual Tenancy Details operator tracker
+
+Work through these existing controls one at a time on 8445. Record a sanitized result and scope for
+each operator run before marking it Passed. Use the individual flow and keep saved review data
+isolated from live testing.
+
+| Control | 8445 state | Operator verification |
+| --- | --- | --- |
+| Current month costs / Refresh costs | OCI implementation and operator display check. | Complete a source comparison against the child's managed OCI Budget for actual, forecast, budget, and calculation time. Use a child with computed spend and check that unavailable fields remain distinct from zero. |
+| Required users / Refresh user data | Passed on 8445, 7 December 2026, for a healthy child. | The panel confirmed both users, their Administrators group and domain administrator role assignments, and the recovery Console MFA exemption and approved-network restriction. Signing-key inventory loaded, and the completed check and evidence were retained in PostgreSQL. The page-header Refresh rereads stored data. |
+| Administrator access / Request password | Qualified disclosure and original-deadline scheduling on 8445, 7 December 2026. An earlier interrupted operation recovered to CURRENT 2 after fixing preflight retry and a 136 ms acknowledgment-clock difference. A fresh request then started automatically one second after its four-hour deadline. The worker completed without intervention 24 minutes and 38 seconds after the deadline, verified one accepted child password write, promoted Vault CURRENT from 2 to 3 and closed the disclosure window. Independent OCI metadata confirmed version 2 remained PREVIOUS and version 1 was DEPRECATED with deletion scheduled for 6 January 2027. | Verify physical removal of version 1 after OCI's retention period. |
+| Add member | Passed on 8445, 4 December 2026 | Operator completed the slice. One new-compartment and one existing-compartment operation both succeeded under the consolidated profile. Worker readback verified one shared root policy with one `manage all-resources` statement per member. |
+| Remove member | Standalone OCI removals completed on 8445, including 7 December 2026. | The worker verified the exact removal. For a dedicated last-member qualification, check the expired statement and add a member to verify that the same policy is reused. A disposable development policy confirmed OCI rejects an empty update and was deleted after the check. |
+| Transfer owner | Both dispositions completed on 8445, 7 December 2026. | The fresh Remove from tenancy run completed on its first attempt. Independent OCI readback confirmed the replacement's Administrators group and Default domain admin role and the absence of the former owner's administrator assignments and account. The Keep as a member operation completed with the former owner retained in Atlas. |
+| Delete tenancy | Qualified on 8445, 7 December 2026. After an audited HTTP 400 cascade rejection on the first live purge, the same operation recovered with a fresh exact user revision check, three other users verified absent and both managed users retained. A fresh live child completed automatically in 11 seconds, with four users verified absent, both managed users retained and one cleanup job due 6 January 2027. A separate synthetic test used the deployed whole-secret scheduling code with the existing development signer and verified `PENDING_DELETION` with the scheduled time after one HTTP 200. | Qualify both [actual tenancy-secret schedules and final removal](../reference/tenancy-deletion.md#parent-vault-cleanup) after the suspension window. [Verify preservation of the existing live grant in the post-merge plan](laptop-oci-development.md#post-merge-vault-cleanup-policy-qualification). |
+| Repair approved networks | OCI workflow pending | Detect approved-network drift independently, then verify the exact recovery Console network repair and preserved recovery access. |
+| Employee-name action entry | Existing OCI actions are wired from the name shortcut. | Qualify the shortcut itself on a live row for both transfer and remove, including the inactive state. |
+
+The Tenancies inventory still gates Refresh all data and its required-user and configuration
+shortcuts to simulation. The individual OCI controls and the live configuration-drift fleet
+check have separate entry points.
 
 ## Platform version and image promotion
 
@@ -385,11 +410,44 @@ Use only an approved disposable child. This flow does not qualify assignment rep
 password custody, rotation or fleet rollout. See the [current source field map](../reference/recovery-network-repair.md).
 
 
+## Shared OCI write backoff qualification
+
+The [write authority inventory](../reference/oci-read-retry-audit.md#explicit-oci-write-throttling)
+identifies each live 8445 write workflow. For a direct 429, confirm the same admitted operation
+resumes with identical payload and request conditions, followed by its normal receipt and OCI
+readback. Compare write attempts and preserve all verified effects. Confirm that an expired proof,
+lost authority, 412, or uncertain response causes no further send. The pinned SDK tests cover
+retry, exhaustion, expired authority and unchanged request content. Disposable PostgreSQL
+covers the operation dispatch and persisted receipt paths. A naturally throttled live write in
+each newly connected workflow remains Pending.
+
+## Full OCI recovery replacement qualification
+
+Use the designated development child and keep an independently verified owner session available.
+For each break, run **Refresh user data**, review **Repair recovery access**, and verify the original
+operation. Check the new account ID, both administrator grants, Console sign-in behavior, Vault
+CURRENT, and the subsequent Atlas user checks. The saved 8443 simulator is outside this test.
+
+| Live case | Required evidence | Status |
+| --- | --- | --- |
+| Changed or deleted managed Console rule, MFA exemption or selector | Rebuild the recovery-only graph and preserve both seeded MFA rules. Verify approved-network sign-in and denial outside the approved ranges. | Pending |
+| Missing or changed recovery administrator assignment | Recreate the account and verify both native Administrators membership and the direct Identity Domain Administrator grant. | Pending |
+| Missing recovery account | Verify exact absence, then create the canonical account and bind its new SCIM ID and OCID. Verify Vault CURRENT on the existing secret. | Pending |
+| Recovery repair during an open password window | Verify retrieval is blocked during repair, Vault CURRENT and its password stay unchanged, and the original rotation updates the replacement account at the same deadline. | Pending |
+| Unrelated user occupies the recovery name | Block replacement without changing the unrelated account or publishing a new binding. | Pending |
+| Direct recovery write throttling | Observe a direct 429 during user creation, Console creation, conditional update, and retirement. Verify the same operation resumes with the unchanged request, accepted steps are retained, and Vault CURRENT stays unchanged. | Verified on 8445 for two conditional PATCHes in one repair. OCI throttled a detached condition-group update and the canonical deny-rule rename. Each step retried once, and the operation completed in about 59 seconds without intervention. Direct 429s on new creates and DELETEs remain Pending. |
+| Interrupted cutover | Confirm each accepted provider mutation is reconciled using the same attempt. Compare before/after Vault versions and operation steps. | Pending |
+| Stable recovery perimeter and detached predecessors | Verify the environment-standard name and exact ID are retained through repeated repairs. On a legacy suffixed binding, verify the canonical perimeter is reassigned and the detached predecessor is removed only after Console readback. Record mutation, inventory, and propagation counts. | Pending |
+| Old selector group and Console rules | After two successful repairs, confirm that each preceding selector group, both rules, both condition groups, and both conditions are absent. Verify the active group and Oracle MFA rules remain assigned. Confirm added members in the exact old Atlas group are cleared while their accounts and unrelated group memberships are preserved. | Pending |
+| OCI cascade leaves dangling condition references | Verify one temporary condition per affected detached group, a conditional link replacement, and exact absence of both after cleanup. Confirm no active rule ever refers to a temporary condition. | Pending |
+| Canonical Console resource names | Verify the active selector group, both rules, both condition groups, and both conditions have their standard environment-scoped names after repair. Verify the renamed resources retain the replacement graph IDs and that occupied names block a conflicting rename. | Pending |
+
 ## Recovery password custody and original-window qualification
 
-All cases remain **Pending**. Source/local simulator work does not qualify OCI/Vault or sign-in.
-Use an approved disposable real child when available; main 8443 remains the sole saved local review
-environment. Interactive recovery-network break/repair remains deferred; no legacy custody backfill.
+End-to-end operator cases remain **Pending**. The 8445 request uses isolated loopback mail capture
+and the existing development override. Verify delivery in the capture inbox. Use the designated
+development child and keep 8443 isolated. The disposable provider canary does not establish
+Atlas disclosure or Console sign-in.
 
 | Live case | Required evidence | Status |
 | --- | --- | --- |
@@ -398,12 +456,12 @@ environment. Interactive recovery-network break/repair remains deferred; no lega
 | Original window | Persist request/audit/notices/due work before release; lost response and transient read failure preserve first-attempt+4h, joining requests never extend, unexpected version blocks. | Pending |
 | Independent authority | Qualify automation context, exact recovery identity/assignments and MFA/CIDR controls. Stale/denied/incomplete facts are not readiness; no recovery signer fallback. | Pending |
 | Coupled rotation | Stage recoverably, change only bound child user, independently verify candidate, conditionally promote CURRENT and read back; unknown effects never permit blind reset. | Pending |
+| Vault version cleanup | Keep CURRENT and PREVIOUS. After a subsequent promotion, schedule deletion only for the exact older version when Vault confirms DEPRECATED, and verify its deletion timestamp with a read-only continuation. | Pending |
 | Lifecycle and restore | Exercise concurrency, requester departure, target/connection replacement, busy child and paused worker; preserve original deadlines and D54 paused manual reconciliation. | Pending |
 | Notices and disclosure | Other-admin/owner/direct-manager attempt notices, admin failure notices, frozen roles/routing and environment checks; no secret in email/audit/log/cache/export; exceptional response is authenticated/no-store. | Pending |
 | Sign-in limits | Verify actual allowed-source sign-in/outside denial separately; rotation does not promise existing-session termination; preserve independent same-account manual recovery. | Pending |
 
-[WIP UI steps](../reference/recovery-password-access.md#current-dialog-and-future-main-only-manual-review)
-require future local qualification/publication and do not establish that milestone today.
+[Recovery password access reference](../reference/recovery-password-access.md)
 
 
 ## Automation signing-key inventory qualification
@@ -1742,3 +1800,333 @@ repairs. Verification was read-only.
 
 This qualifies an uninterrupted user-initiated laptop creation. Exact live Organizations duplicate
 responses, rejection-triggered automatic cleanup and hosted qualification remain Pending.
+
+### Isolated child credential and perimeter qualification — 3 December 2026 ET
+
+Two approved canaries ran in a registered development child using its existing automation
+signer. The egress guard permitted writes only to the canary resources and did not change the
+existing recovery user or policy. Neither local app instance was restarted.
+
+| Capability | Actual OCI evidence | Remaining qualification |
+| --- | --- | --- |
+| Password rotation | There were no direct domain grants or native group memberships on the temporary user. Installed a generated password, staged a different version in the dedicated secret, verified that the original remained `CURRENT`, and conditionally updated the temporary user. Verified the user version and password-state advancement before conditionally promoting the staged version. Independently verified the exact `CURRENT` bytes against the in-memory commitment. Deleted the temporary user and confirmed it was absent. The dedicated secret is pending scheduled deletion. | Atlas disclosure, captured notices, original four-hour deadline and native worker orchestration were outside this canary. The test did not attempt a Console login. |
+| Recovery network repair | On a new unassigned perimeter, the pinned SDK accepted an upper-case SCIM `REPLACE` of `ipAddresses`. Verified exact changed ranges and unchanged description, external ID and tags. Replayed the old ETag with a different requested range and received HTTP 412. Verified the previous successful ranges and current version again, then deleted the perimeter and confirmed it was absent. The successful canary used six GETs plus one create, one accepted PATCH, one rejected PATCH and one delete. The first disposable perimeter was also deleted after the SDK rejected the lower-case enum locally. | Atlas now has a live adapter. An 8445 read-only probe verified the registered child's unchanged graph and compare token. The [operator test with confirmed network drift](../reference/recovery-network-repair.md#live-oci-behavior) and live enforcement after repair remain pending. |
+| Signing-key rotation | At this historical canary checkpoint, laptop qualification was limited to one configured scheduled operation UUID. Accepted upload, retirement and Vault-staging visibility have bounded read-only settlement on a complete first page. | Authenticated live admission, phase-by-phase call counts and independent post-retirement verification remain pending. |
+
+
+## Automatic signing rotation propagation — 3 December 2026
+
+Status: **Passed for the fresh user-started 8445 rotation recorded below.** It completed without
+a hold or manual resume. Earlier manual recovery remains separate evidence. See the
+[retry audit](../reference/oci-read-retry-audit.md#queued-propagation-recovery--3-december-2026).
+
+With a separately approved eligible disposable child on 8445, request its original scheduled
+rotation and retain sanitized normal/retry request counts. Verify completion through delayed Vault
+version visibility and first candidate-domain authentication without manual resume, exactly one
+version stage, public-key upload and exact old-key retirement, and no unrelated writes. Check
+exhaustion and authority revocation hold for review, restart and early duplicate deliveries preserve
+receipts/ETA, and later denied reads do not become propagation waits. Do not induce drift or rotate
+keys solely to test in the saved 8443 instance. Vault CURRENT promotion was outside the initial propagation update and is now covered by the follow-up below.
+
+
+## Confirmed signing-key CURRENT publication — 3 December 2026
+
+Status: **Passed for recovery and the fresh uninterrupted rotation recorded below.**
+Independent read-only verification confirmed CURRENT and the selected signer both use version 3,
+the signer has native/domain administrator and root configuration access, and the old public key
+is absent. The original operation required two explicit resumes; this is recovery evidence.
+Test the propagation and CURRENT fixes together on an
+eligible disposable child through its existing Rotate key action. Follow the
+[ordering and call inventory](../reference/oci-read-retry-audit.md#confirmed-signing-key-current-publication--3-december-2026).
+Verify CURRENT becomes the exact confirmed candidate version, its Console label leaves Pending,
+Atlas's selected version agrees, and the old public key is absent only after pointer confirmation.
+Retain sanitized source/operation receipts and normal/retry call counts. Expect one stage, upload,
+CURRENT update and retirement. Confirm native replay/restart never resends a pointer update, wrong
+CURRENT bindings hold, and expiry/revocation/TLS failures stop. Existing completed operations must
+remain completed; this change does not retrospectively repair their labels. Preserve 8443.
+
+
+## Staging exception recovery and original-operation resume — 3 December 2026
+
+Status: **Passed for same-operation recovery.** The original staged version 3 was reused; the
+completed secret inventory contains three versions with no duplicate stage. Independent verification
+confirmed the replacement signer, CURRENT 3, old-key absence and a successor schedule. There was one
+rotation request and two explicit resumes. The triggering OCI response remains unproven. The [corrected recovery boundary](../reference/oci-read-retry-audit.md#staging-exception-recovery-and-held-resume--3-december-2026)
+adds narrow delayed reconciliation for accepted-write/read failures and restores the same held
+rotation's read eligibility. Qualification installed the matched runtime and resumed the retained
+operation through its existing action. The retained stage was reused and independent completion
+checks passed, as recorded above. 8443 was preserved.
+
+
+## Candidate proof endpoint propagation — 3 December 2026
+
+Status: **Passed for the final resumed segment and the fresh uninterrupted rotation below.** The same operation completed automatically after
+the second explicit resume. Independent read-only verification confirmed fresh candidate capability,
+CURRENT 3 and exact old-key absence. That recovery evidence alone did not establish a fresh
+uninterrupted rotation; the later run below now does.
+Its first authorized resume recovered
+and uploaded the original stage, then held during candidate verification. Read-only exact-candidate
+inspection authenticated earlier endpoints but observed a later group-read 401. The
+[candidate-proof follow-up](../reference/oci-read-retry-audit.md#candidate-proof-across-independently-accepting-endpoints--3-december-2026)
+limits recovery to guarded uploaded-candidate proof GETs. Qualification resumed the same operation
+without resetting its budget. Its final segment completed without further manual intervention,
+with successful fresh capability proof, exact CURRENT promotion and old-key retirement. Inventory
+and mutation denials remain fatal. 8443 was preserved.
+
+
+## Initial identity propagation pause — 3 December 2026
+
+Status: **Passed** for the fresh 8445 run recorded below. OCI and simulated application signing rotations defer
+the first candidate authentication until at least one second after independent upload readback.
+The sealed queue timestamp survives restart and early delivery, consumes no propagation retry
+allowance, and preserves bounded exponential backoff for a longer delay. The recovered original
+rotation had already passed this boundary before this change; it cannot qualify the new pause.
+A fresh user-initiated 8445 rotation must complete from submission through CURRENT promotion and
+old-key retirement without a hold or resume. Preserve 8443. See the
+[implementation and scope](../reference/oci-read-retry-audit.md#initial-identity-propagation-pause--3-december-2026).
+
+
+## Fresh uninterrupted signing rotation — 3 December 2026
+
+Status: **Passed** on 8445, 12:24:54–12:31:19 p.m. ET (approximately 6 minutes 24 seconds).
+The user submitted one rotation request. Immutable audit outcomes contain no attention or cancelled
+state, and request evidence contains zero resumes. The original queued operation completed with
+`SIGNING_KEY_ROTATED`, generation 4 usable and its successor scheduled.
+
+Independent GET-only verification confirmed that the original secret has exactly versions 1–4,
+version 4 is the operation-named confirmed candidate with LATEST/CURRENT and no PENDING stage, and
+Atlas selects that same version. The candidate independently authenticated native/domain
+administrator and root configuration access. Exact public-key inventory contained only its active
+key; the previous key was absent. No diagnostic mutation was sent. The saved 8443 listener retained
+its original PID throughout. No runtime update or manual intervention occurred during the run.
+
+Six automatic propagation continuations were recorded: two in staging, three in candidate
+verification, and one after CURRENT dispatch. The verification-phase signal is emitted only for
+HTTP 401 from the guarded candidate proof reads. The first failed proof was about two seconds after
+upload readback; the first complete successful proof was about four minutes six seconds after that
+readback. This establishes later acceptance, but neither identifies the exact rejecting endpoint
+nor proves negative-authentication caching. Current diagnostics intentionally retain neither that
+endpoint nor its OCI request ID, so the precise remote cause remains unverified. The second staging
+wait's exact remote condition likewise is not retained. The initial minimum complements backoff;
+one second alone did not establish readiness in this run.
+
+This qualifies one fresh laptop rotation and its CURRENT/retirement flow. Synthetic exhaustion,
+cancellation and redelivery tests remain distinct from this live case. Broader identity flows and
+hosted environments remain outside this qualification.
+
+
+## Ten-second initial rotation pause — 3 December 2026
+
+Status: **Failed** for the zero-candidate-retry and uninterrupted-completion goals; **Passed**
+for eventual CURRENT promotion and retirement after one user resume. The user requested ten seconds between independent public-key
+upload readback and first candidate authentication, replacing the original one-second minimum.
+The existing exponential backoff and retry budget remain unchanged. Start a new rotation only when
+the user requests it; monitor holds/resumes, candidate-verification 401 continuations, CURRENT
+promotion, old-key absence and elapsed time. The preceding successful run used one second and
+remains separate evidence. Keep 8443 untouched.
+
+For this experiment, success on the timing question means zero candidate-verification 401
+continuations, alongside normal end-to-end completion. Compare against the preceding one-second
+run's three candidate continuations and approximately 6 minutes 24 seconds. Report Vault staging
+and CURRENT waits separately. The user plans a thirty-second initial-delay test if candidate
+continuations remain; keep ten seconds installed until that subsequent request.
+
+
+## Thirty-second initial rotation pause — 3 December 2026
+
+Status: **Failed** for zero candidate retries and uninterrupted completion; **Passed** for
+eventual CURRENT/retirement after one resume. The user requested a thirty-second
+first-authentication minimum after the ten-second rotation. That operation has now completed after
+one user resume, with CURRENT/retirement verified. Preserve its receipts. Continue to report
+candidate-verification 401 continuations separately from staging/CURRENT waits and compare total
+elapsed time. Retain the same child-specific verified home region, retry limit, authority and
+exact-target checks. Do not start the next rotation automatically. Keep 8443 untouched.
+
+
+## Ten-second live result and manual recovery — 3 December 2026
+
+The run began at 12:40:01 p.m. ET, incurred four candidate-proof 401 continuations plus two staging
+continuations, and held during activation after approximately 6 minutes 34 seconds. The shared
+six-wait budget was exhausted before the CURRENT acknowledgement could schedule its mandatory
+readback wait. Do not interpret this hold as proof that the accepted CURRENT write failed.
+
+One user resume completed the same operation at 12:47:45 p.m. ET (7 minutes 44 seconds total,
+including manual recovery). Independent GET-only verification confirmed selected/CURRENT 5,
+candidate native/domain administrator and root configuration access, old-key absence, one active
+key and a successor schedule. Compared with the one-second baseline, candidate continuations
+increased from three to four; the ten-second pause did not avoid them in this sample.
+
+The browser showed a stale attention view without Resume after completion; a page reload showed
+generation 5 and the next schedule. The source-level status/polling race is documented in the
+[retry audit](../reference/oci-read-retry-audit.md#ten-second-live-result-and-resumed-page-diagnosis).
+No UI/status fix is included in the thirty-second preparation. Saved 8443 is unchanged.
+
+
+## Sixty-second initial rotation pause — 3 December 2026
+
+Status: **Failed** for zero candidate retries and uninterrupted completion; **Passed** for
+CURRENT/retirement after one resume. The user requested sixty seconds
+while the thirty-second run was active. That operation is now complete after one user resume;
+independent checks confirmed CURRENT/selected version 6 and old-key absence. Continue measuring candidate-verification 401 continuations
+and wall time separately from Vault waits; retain any manual recovery interval in the report.
+The initial minimum changes, while retry limits, region selection and authority guards remain
+unchanged. Start no next rotation automatically and preserve 8443.
+
+
+## Thirty-second live result and resume-status repair — 3 December 2026
+
+The thirty-second run used five candidate-verification 401 continuations and one staging wait, then
+held after the accepted CURRENT update exhausted the shared six-wait limit. It held after 6:55 and
+completed after one user resume in 8:39 overall, including recovery. Final GET-only checks confirmed
+CURRENT/selected 6, the new signer's required access and exact old-key absence. The one- and
+ten-second comparisons are recorded in the
+[retry audit](../reference/oci-read-retry-audit.md#thirty-second-live-result-and-approved-resume-status-fix).
+
+The user approved fixing the stale attention view after resume. Targeted unit, PostgreSQL and
+browser regression checks exercise queued OCI resume as in progress, no duplicate action or read
+grant, and automatic completion display without refresh. This UI/status correction still requires
+live qualification on a later naturally occurring held resume; do not manufacture drift in 8443.
+
+
+## 120-second initial rotation pause — 3 December 2026
+
+Status: **Passed** for uninterrupted completion, CURRENT promotion and retirement; **Failed** for
+zero candidate 401 retries. The user requested 120 seconds
+while the sixty-second run was active. It has now completed after one user resume; independent
+GET-only checks confirmed CURRENT/selected version 7 and exact old-key absence. Compare candidate-verification 401 continuations and elapsed
+time with prior settings; identify manual recovery intervals and Vault waits separately. Keep the
+existing budgets, proof lifetime and guards, start no next rotation automatically, and preserve
+8443. The exact rejecting endpoint in earlier runs remains unknown because per-request worker
+traces were not retained.
+
+
+## Sixty-second live result — 3 December 2026
+
+The run used four candidate-verification 401 continuations and two staging waits, held after 7:25
+when CURRENT acknowledgement could not schedule another wait, and completed after one user resume
+in 9:12 overall including manual recovery. Independent verification passed CURRENT/selected 7,
+new-signer access, one active key and old-key absence. The per-request failing endpoint is unknown.
+See the [four-setting comparison](../reference/oci-read-retry-audit.md#sixty-second-live-result).
+No runtime change occurred during the active operation, and 8443 remained unchanged.
+
+
+## 120-second live result — 3 December 2026
+
+Status: **Passed** without a hold or resume. One user request ran from 1:47:56 to 1:56:55 p.m. ET
+(8:59). Four candidate-proof 401 waits, one staging wait and one CURRENT wait consumed six slots.
+Independent verification confirmed selected/CURRENT 8, required candidate access, exact old-key
+absence, one active key and the successor schedule. No diagnostic mutation or manual resume was
+sent. The saved 8443 listener remained unchanged. The zero-401 timing goal was not met.
+
+A separate real-SDK offline regression confirms new signer/client/session/adapter construction
+for old, candidate and candidate-retry calls, with actual prepared signatures verified. It adds no
+live provider traffic and does not identify the live failing endpoint. See the
+[comparison and isolation evidence summary](../reference/oci-read-retry-audit.md#120-second-live-result-and-client-isolation).
+
+
+## 240-second initial rotation pause — 3 December 2026
+
+Status: **Passed for the historical full-proof implementation.** The user requested a four-minute initial
+pause after the prior 120-second run completed automatically with CURRENT/selected 8 and old-key
+retirement independently verified. Measure candidate-proof 401 continuations and elapsed time,
+keeping Vault waits and any manual recovery separate. Verify CURRENT matches the confirmed signer
+and the exact old key is absent. The fresh-client construction and existing retry budget are
+unchanged. Start no rotation automatically and preserve 8443.
+
+The intervening user-started operation was explicitly recorded as a 120-second repeat. It
+completed without a resume, with one verification 401 and one activation-proof 401, CURRENT 9
+and old-key absence independently verified. The 240-second update was installed only afterward,
+with no new operation started and 8443 preserved. Local value-only checks follow the user's
+focused-unit/database cadence; required CI/milestone suites remain unchanged.
+
+
+## Simplified signing rotation — 3 December 2026
+
+Status: **Pending** live qualification. The preceding 240-second historical-path run completed
+automatically in 562.383 seconds with two verification-phase 401 continuations, selected/CURRENT 10,
+independently verified signer access, one active key and exact old-key absence. It does not qualify
+the new simplified source. See the [current source model](../reference/oci-read-retry-audit.md#simplified-signing-rotation--3-december-2026).
+
+For a future user-authorized rotation, retain phase and request counts separately from independent
+diagnostics. Verify the four-GET candidate native/domain proof immediately precedes two promotion
+preflight GETs and one CAS within the original proof deadline, dispatched promotion reconciles with
+one CURRENT GET and no new child proof, and retirement uses the exact candidate, one old-key DELETE
+and complete positive native key inventory. No full grant/root-policy audit is claimed by the
+simplified candidate proof. Unknown extra keys remain untouched and hold completion, including when
+discovered after the exact old-key deletion. Verify no repeated mutation, no duplicate staged
+version, agreement between selected version and CURRENT, old-key absence and successor scheduling.
+
+The original streamlined release modeled 40 GETs and four writes for the normal one-page path; extra pages, retries and
+delayed phase attempts must be counted explicitly. The 240-second initial minimum is unchanged.
+Do not start a live test automatically or change other identity flows. Preserve 8443.
+
+
+On the first live run of the streamlined release, 8445 confirmed CURRENT 11 with zero proof 401
+continuations. The run held after 299.442 seconds with both key slots still present. Child-home OCI
+Audit recorded a retirement `ListApiKeys` 401 and did not surface a matching `DeleteApiKey` event.
+The DELETE outcome remains unknown. The corrected source checks native inventory before dispatch,
+defers only the exact retirement read on 401, and models 41 GETs and four writes on the complete
+one-page path. The existing retirement checkpoint still permits read-only reconciliation only.
+
+
+## Retired Vault version worker cleanup — 3 December 2026
+
+Status: **Pending** live IAM application, worker deployment and qualification. Source follows only
+an exact successful predecessor rotation receipt to its retired DEPRECATED version. The current
+PREVIOUS version, CURRENT/PENDING stages and unrelated versions remain protected. Development and
+hosted Terraform/IAM source checks passed; they do not authorize or establish a live apply.
+
+For a separately authorized future qualification, confirm the worker selects the exact proven
+predecessor, uses two metadata preflight GETs and one conditional version-deletion schedule with
+OCI default retention, then yields. Verify two independent metadata reads establish owned CURRENT,
+exact version and positive deletion time; no private bundle is read and interrupted/uncertain
+scheduling never resends. Preserve an existing schedule. Confirm cleanup exhaustion or unavailable
+permissions records unverified separately while retaining the successful signing/public-key
+retirement result. Do not equate scheduled deletion with physical deletion after retention.
+
+The normal eligible cleanup source model adds four GETs and one write to the core 41-GET/four-write
+rotation. Keep worker evidence distinct from any operator backfill, and preserve 8443. See the
+[exact cleanup contract](../reference/signing-key-rotation.md#retired-vault-version-cleanup) and
+[retry inventory](../reference/oci-read-retry-audit.md#exact-retired-vault-version-cleanup--3-december-2026).
+
+
+The authorized operator backfill independently verified deletion dates for deprecated versions 1–9
+of the qualification signing secret, using OCI default 30-day retention. CURRENT 11 and PREVIOUS 10
+were preserved. The first attempt for version 2 received a matched OCI Audit 409 IncorrectState.
+A new conditional request was sent only after that rejection was established and owned secret
+metadata again reported ACTIVE. No whole-secret scheduling or cross-region request was made. The
+live development local app policy already grants secret-family management in its exact Vault; no
+IAM change was required for this local rollout. Worker execution remains a separate qualification.
+
+
+The same held rotation completed after the operator's separately authorized one-time DELETE of
+the exact previous public key. OCI returned 204. Independent readback confirmed CURRENT 11 and
+exactly one active child API key, the replacement. The original worker checkpoint reconciled to
+success and found the eligible predecessor already scheduled for deletion. This validates
+reconciliation and schedule readback, with a new automatic schedule still Pending. 8443 was untouched.
+
+The fresh generation-12 live case on 8445 passed on 3 December 2026. The user requested one
+rotation, and the worker completed in 413.019 seconds with no manual intervention or attention
+outcome. Independent GET-only verification confirmed Vault CURRENT 12 and one active child API
+key, the generation-12 replacement. The generation-11 public key was absent. The worker scheduled
+the exact earlier retired Vault version 10 and read back the deletion date, 2 January 2027 at
+15:34:50 New York time. The saved 8443 listener remained unchanged.
+
+The 8445 generation-14 scheduled case passed on 3 December 2026. A one-time local maintenance
+transaction advanced the unstarted original operation and its existing native job. The native job
+started 0.455 seconds after the revised due time and completed in about 6 minutes 51 seconds.
+History contains neither a manual Rotate nor a Resume request. Independent GET-only verification
+confirmed CURRENT 14, one active child API key (generation 14), generation-13 public-key absence,
+and deletion of deprecated Vault version 12 scheduled for 2 January 2027 at 16:00:12 New York
+time. The next rotation's native job is queued for 1 January 2027 at 15:54:24 New York time.
+The reference manifest covers the earlier due-time boundary, active intent revision, and original
+expiry preservation. 8443 remained untouched.
+
+## Manual automation access qualification
+
+| Case | Expected result | Status |
+| --- | --- | --- |
+| Existing OCI automation user has a missing key or damaged assignments | The replacement dialog guides the operator through recreation of the whole user, both assignments and upload of the existing public key. Atlas verifies the new account, adopts the new identifiers and rechecks both users. | Pending |
+| Original OCI automation user already deleted | The same dialog and verification work after the recovery operator creates the new account. OCI signing and the scheduled rotation use the new OCID, with the previous key version and due date preserved. | Pending |
+| Automation account replaced during an open recovery window | The existing password job uses the original deadline and verifies the active automation replacement against its sealed onboarding-linked evidence. The waiting signing-key job proceeds after closure. | Passed for the resumed 8445 case, 9 December 2026. The original password delivery was retried after confirming it had stopped before OCI egress. The recovery window closed, and the original signing-key job then ran automatically. Independent Vault and OCI inventory reads confirmed CURRENT 4, an active generation-4 public key, and absence of generation 3 on the replacement account. |
+| Wrong OCID, missing grant, or uncertain verification | No new binding or schedule is published. Correct the OCI configuration and verify again. | Pending |

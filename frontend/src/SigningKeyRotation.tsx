@@ -65,8 +65,8 @@ export function SigningKeyRotation({tenancyId,expired,navigate}:{tenancyId:strin
       <div className="required-users-heading"><h3>Automatic rotation</h3>
       {(data.available||uncertain)&&<button type="button" ref={launch} className="button secondary" onClick={start}>{uncertain?"Recover request":data.state==="attention"?"Resume rotation":"Rotate key"}</button>}</div>
       <p className="signing-rotation-summary"><span className={"badge "+(["attention","overdue"].includes(data.state)?"presence-missing":"required-user-state")}>{names[data.state]}</span>{(data.generation??0)>0&&<span>Current key: generation {data.generation}</span>}</p>
-      {data.state==="not_prepared"&&<p className="muted">This tenancy has not completed versioned signing-credential setup. Refreshing inventory does not enroll it.</p>}
-      {data.state==="scheduled"&&<p className="muted">Rotate key requests rotation now. Waiting for the scheduled date does not pause provider work.</p>}
+      {data.state==="not_prepared"&&<p className="muted">This tenancy has not completed versioned signing-credential setup.</p>}
+      {data.state==="scheduled"&&data.available&&<p className="muted">Rotate key requests rotation now. Waiting for the scheduled date does not pause provider work.</p>}
       {data.state==="waiting"&&<p className="notice" role="status">Rotation is queued or waiting for existing recovery access to close. Ordinary provider reads remain available until key replacement starts.</p>}
       {data.state==="rotating"&&<p className="notice" role="status">Key replacement is in progress. New provider requests are briefly paused while accepted work finishes and the key is switched.</p>}
       {data.state==="overdue"&&<p className="notice" role="status">The original retirement deadline has passed. Provider work remains restricted while this obligation is resolved.</p>}
@@ -77,9 +77,8 @@ export function SigningKeyRotation({tenancyId,expired,navigate}:{tenancyId:strin
     <dialog ref={dialog} className="workflow-dialog" aria-labelledby="signing-rotation-title" onCancel={event=>{event.preventDefault();if(!busy)close();}}>
       {open&&<form onSubmit={event=>void submit(event)}>
         <h2 ref={heading} tabIndex={-1} id="signing-rotation-title">{uncertain?"Recover rotation request":data?.state==="attention"?"Resume key rotation":"Rotate automation signing key"}</h2><h3>{data?.tenancy_name}</h3>
-        <p className="notice">Local simulation. No OCI keys or credentials will be changed.</p>
+        {data?.provider_mode !== "oci" && <p className="notice">Local simulation. No OCI keys or credentials will be changed.</p>}
         <p>{uncertain?"This retries the original request without creating another rotation.":data?.state==="attention"?"This resumes the unresolved operation without generating another key pair.":"This starts the existing scheduled operation now. It does not create another rotation."} Ordinary reads remain available while waiting for existing recovery access. New provider requests pause briefly when key replacement begins, until the replacement is verified and the old key is retired. Other tenancies remain available.</p>
-        <details className="operator-instructions"><summary>Rotation steps</summary><ol><li>Wait for existing work and any recovery-password window to finish.</li><li>Stage one recoverable candidate, upload it and verify its exact signer.</li><li>Switch credentials, then delete the managed old key and verify its absence.</li></ol></details>
         <label className="workflow-check"><input type="checkbox" checked={consent} disabled={busy||query.isFetching} onChange={event=>setConsent(event.target.checked)}/><span>I understand new provider requests for {data?.tenancy_name} will pause briefly when key replacement begins.</span></label>
         {error&&<p className="alert" role="alert">{error}</p>}
         <div className="dialog-actions"><button type="button" className="button secondary" disabled={busy} onClick={close}>Cancel</button><button type="submit" className="button primary" disabled={!consent||busy||query.isFetching||(!data?.available&&!uncertain)}>{busy?"Submitting…":uncertain?"Retry same request":data?.state==="attention"?"Resume rotation":"Rotate now"}</button></div>

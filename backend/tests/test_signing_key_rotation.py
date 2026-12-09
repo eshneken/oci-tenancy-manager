@@ -55,8 +55,7 @@ def rotation_case():
         checked_at=c.clock(),
         complete=True,
         oci_identity=True,
-        identity_domain_administration=True,
-        root_configuration=True,
+        identity_domain_access=True,
     )
     return c
 
@@ -120,8 +119,7 @@ def test_replacement_scope(field, value):
         "context",
         "complete",
         "oci_identity",
-        "identity_domain_administration",
-        "root_configuration",
+        "identity_domain_access",
         "old_time",
         "future_time",
         "slow",
@@ -136,8 +134,7 @@ def test_independent_probe(damage):
     if damage in {
         "complete",
         "oci_identity",
-        "identity_domain_administration",
-        "root_configuration",
+        "identity_domain_access",
     }:
         probe = probe.model_copy(update={damage: False})
     if damage == "version":

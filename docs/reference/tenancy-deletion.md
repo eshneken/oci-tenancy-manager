@@ -1,6 +1,6 @@
 # Delete an individual or shared tenancy
 
-31 October 2026 · Local provider simulation; no real OCI termination
+Development tracker · Local simulation qualified; OCI termination under qualification
 
 [Registry guide](organization-workflows.md) · [Production journey](../engineering-design/01-domain-and-journeys.md) ·
 [Implemented ER](../architecture/diagrams/organization-workflows-implemented.mmd)
@@ -21,7 +21,7 @@ Acceptance creates one durable operation for one child. The tenancy becomes `ter
 current associations become `removing`, with every affected person reserved by the same operation.
 These remain tracked obligations. Successful **simulated termination initiation** retires all target
 links and marks the tenancy `terminated` (the UI says Termination initiated). This does not mean OCI
-has completed permanent deletion. V1 does not wait 30 days or monitor final resource destruction.
+has completed permanent deletion. OCI handles permanent deletion during its suspension lifecycle.
 
 Each person's associations remain independently tracked, but whole-tenancy termination preserves
 their existing directory status and removed_capture_at. It never settles an independent absence
@@ -54,7 +54,8 @@ tenancy revision, target/parent/organization and reservation. Added/changed memb
 unacknowledged manager role blocks execution. Source absence is not a prerequisite for an explicit
 tenancy-level decision. Other-tenancy rows are never termination targets.
 
-There is no new table, column or migration. The existing 14-table schema supports this flow:
+The simulator uses the existing tables and columns. Migration `0064_oci_tenancy_termination`
+extends the existing OCI operation and transition guards without adding a table or column:
 
 | Field / UI value | Persisted or derived source |
 |---|---|
@@ -66,8 +67,80 @@ There is no new table, column or migration. The existing 14-table schema support
 | Per-person final disposition | Existing directory_status and absence capture boundary are preserved; release the operation reservation. Existing setup flags may mark source-present last-link onboarding as needed, without offboarding or new infrastructure. |
 | Related cases/history | Existing lifecycle-history items remain. Standalone termination does not close independent absence decisions or role/mapping defects merely because no association remains. |
 
-Historical worker review-column privileges remain bounded; the current termination path does not use association cleanup to settle independent absence decisions. Existing API/worker roles remain separate; no auth-secret permission is
-added. Real OCI deletion and its credential/parentage qualification remain behind the facade design.
+Worker review-column privileges remain bounded. Termination preserves independent absence decisions.
+The API can reserve the exact accepted plan. Only the worker can record OCI initiation evidence and
+publish retirement. Neither path requires access to authentication secrets.
+
+## OCI initiation and verification
+
+The OCI path uses the same tenancy-level consent and complete frozen membership plan. The source
+must be an active registered child whose exact OCID, parent and organization match the sealed
+successful OCI creation and registration evidence. An invited/imported tenancy needs a separate
+provider workflow. Active or uncertain password changes and active or unresolved signing maintenance
+exclude termination. For a disclosed recovery password whose rotation is still queued and unsent,
+the worker cancels the exact native rotation job in the same transaction as the termination send
+fence. The first live test requires a designated disposable development child.
+
+The provider verifies the parent's organization through its scoped listing, then reads the exact
+child. It sends one termination request using the bound child administrator in the child's verified
+home region, with an ETag when available. After acknowledgment it reads the exact OCI work request
+in the child home region. Accepted, in-progress or succeeded work proves initiation when its ID,
+operation type, compartment and resource match the acknowledged child. If the work request is
+unavailable or lacks a visible resource, the parent can verify a positive lifecycle change.
+Failed, cancelled or mismatched work requests do not qualify. An acknowledged request remains
+Waiting while the parent still reports Active. After the short checks, the native job waits
+between 2½ and five minutes between verification attempts. Retryable reads check current authority
+and never resend DELETE. A missing target,
+timeout or unrelated state does not confirm initiation. Verified initiation permits atomic publication.
+For newly confirmed OCI commands, Atlas removes users after OCI accepts termination and before
+publishing the result. The worker first performs a read-only inventory so it can reject an
+unsupported setup before requesting termination. It uses the child's bound automation signer in
+the verified home region to check child identity domains, users, and enabled sign-in providers.
+OCI's built-in local username/password provider remains eligible.
+It preserves the two immutable users from setup evidence and holds if a verified inventory is
+incomplete or a federation configuration could reprovision an account. Immediately before each
+deletion, an exact SCIM GET must match the frozen user ID, domain, tenancy and revision. OCI
+rejects the compare header when the forced cascade reaches group membership, so the approved
+whole-tenancy DELETE omits it. Changes between that GET and DELETE remain possible. Each force
+delete has a separate durable send fence. Complete readback must find only the automation and
+recovery users. The worker preserves all send fences on automatic redelivery.
+
+Publication retires the exact membership and local credential bindings while preserving employee
+status, other tenancies, history and Vault custody. It records a cancelled recovery rotation if one
+was queued. A definite OCI refusal restores the rotation at its original deadline or queues it
+immediately if overdue. Unknown results keep reservations and suspend the cancelled job pending
+reconciliation. Neither result triggers a second termination request.
+
+The parent signer needs Organizations entity inspection and tenancy read. The child administrator
+and home-region write route follow Oracle's created-child instructions and still require live API
+qualification. Imported-child detachment, subscription changes, project resources, and Restore
+are outside this flow. [Oracle's created-child deletion instructions](https://docs.oracle.com/en-us/iaas/Content/General/Tasks/deleting_tenancy.htm)
+
+## Parent Vault cleanup
+
+New OCI-created-child terminations with verified user removal queue a follow-up in the original
+completion transaction. It becomes due 30 days after the acknowledged OCI work request started.
+When the start is unavailable, use Atlas's publication time. OCI owns permanent child deletion
+after the initial acceptance. The cleanup job makes no additional tenancy or work-request calls.
+The same native operation lock serializes cleanup and its independent worker audit records.
+Historical operations are outside automatic enrollment.
+
+The exact automation-key and recovery-password secret OCIDs are taken from the retired child
+credential bindings and their original immutable management evidence. The worker uses the
+configured parent Vault in its own region and verifies Vault, compartment, key, bound name and
+ownership marker through metadata. Each whole-secret request has an exact ETag and its own
+durable send fence. The deletion date is one day and one minute after the send preflight,
+allowing a minute for clock and transport overhead around OCI's one-day minimum. The worker
+matches the scheduled timestamp by readback, then confirms permanent removal. An exact 404
+after the recorded schedule and deletion time requires a complete, authorized Vault inventory
+for the recorded name. Cleanup never reads secret contents. [Oracle's Vault secret deletion instructions](https://docs.oracle.com/en-us/iaas/Content/secret-management/Tasks/delete-secret.htm)
+
+On the normal path, each secret takes three metadata reads and one scheduling call. Final GET
+404 responses add a
+name-filtered inventory of up to five pages of 20. Eligible reads have one bounded retry
+owner. A pending scheduling or removal check is revisited after two minutes for up to an
+hour. The stored next-check time fences early redelivery. Once a send is fenced, retries
+only read its result. Completed per-secret checkpoints are reused.
 
 ## Complete public contract dictionary
 

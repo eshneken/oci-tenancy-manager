@@ -68,6 +68,7 @@ def admit(c):
 def test_repair_readback_replay_and_safe_public_history(repair_case):
     c = repair_case
     assert view(c).recovery_console.state == "drift"
+    assert c.workflow.tenancy_attention(c.principal).recovery_access_issue_count == 1
     with c.engine.connect() as connection:
         source = (
             connection.execute(
@@ -90,6 +91,7 @@ def test_repair_readback_replay_and_safe_public_history(repair_case):
     refresh(c)
     result = view(c)
     assert result.recovery_console.state == "verified"
+    assert c.workflow.tenancy_attention(c.principal).recovery_access_issue_count == 0
     refresh(c)
     assert view(c).recovery_console.state == "verified"
     audit = SqlAuditDirectory(c.engine).directory(c.policy.workspace_id, AuditQuery())

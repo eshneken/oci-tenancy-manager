@@ -132,6 +132,15 @@ class FrozenAssociation(Contract):
     owner_administration_required: bool = Field(
         default=False, exclude_if=lambda value: value is False
     )
+    # An existing OCI recipient must retain the exact enrolled association until promotion.
+    recipient_association_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # A retained former owner carries verified existing admin grants instead of a scoped grant.
+    recipient_retained_owner: bool = Field(default=False, exclude_if=lambda value: not value)
+    recipient_display_name: Text | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     recipient_domain_ocid: str | None = Field(default=None, exclude_if=lambda value: value is None)
     recipient_scim_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     imported_access: AdoptedIdentity | None = Field(
@@ -193,6 +202,23 @@ class LifecycleTarget(Contract):
 
 # The committed immutable intent contains no passwords, PEM keys or raw source-feed content.
 class OrganizationIntent(Contract):
+    # A frozen scoped grant is dispatched only by the OCI shared-member worker.
+    oci_shared_member: (
+        Literal[
+            "workload-1", "compartment-admin-2", "consolidated-admin-3", "consolidated-remove-1"
+        ]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None)
+    # Native transfer emits independently verified group and role receipts.
+    oci_owner_transfer: Literal["owner-transfer-1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Removing a retained former owner uses prior ownership evidence and existing admin grants.
+    oci_retained_member_removal: bool = Field(default=False, exclude_if=lambda value: not value)
+    # Removal binds an existing membership to the immutable operation that created its OCI account.
+    oci_member_enrollment_operation: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # Display hint for new prechecked requests; omitted from historical intent hashes.
     name_availability_checked: Literal[True] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -232,6 +258,14 @@ class OrganizationIntent(Contract):
     action: Action
     # Only the tenancy-level service can freeze a complete multi-person deletion plan.
     whole_tenancy_deletion: bool = False
+    # A live delete binds its successful native creation lineage, with no historical backfill.
+    oci_termination_source: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Only an explicitly confirmed native termination may delete the child's user accounts.
+    oci_termination_user_purge: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     target: LifecycleTarget
     person_was_absent: bool
     person_was_manager: bool
@@ -274,9 +308,83 @@ class OrganizationIntent(Contract):
     )
     associations: tuple[FrozenAssociation, ...] = ()
 
-    # New setup graphs cannot silently omit configuration or reuse a legacy action boundary.
+    # Native setup and shared-member graphs must retain their exact action and provider boundary.
     @model_validator(mode="after")
     def baseline_setup_required(self):
+        if self.oci_termination_user_purge and self.oci_termination_source is None:
+            raise ValueError("OCI_TERMINATION_SOURCE_REQUIRED")
+        if self.oci_termination_source is not None and (
+            self.action != "delete_tenancy"
+            or not self.whole_tenancy_deletion
+            or self.pending_tenancy_id is None
+            or self.target.tenancy_ocid is None
+            or self.target.tenancy_ocid == self.parent_tenancy_ocid
+            or self.onboarding_version is not None
+            or not self.associations
+            or any(
+                item.action != "delete"
+                or item.tenancy_id != self.pending_tenancy_id
+                or item.tenancy_ocid != self.target.tenancy_ocid
+                or item.parent_tenancy_ocid != self.parent_tenancy_ocid
+                for item in self.associations
+            )
+        ):
+            raise ValueError("INVALID_OCI_TERMINATION_INTENT")
+        if self.oci_owner_transfer is not None:
+            self._validate_oci_owner_transfer()
+        removing = self.oci_shared_member == "consolidated-remove-1"
+        if self.oci_retained_member_removal and not removing:
+            raise ValueError("INVALID_OCI_SHARED_MEMBER_INTENT")
+        if removing:
+            if (
+                self.action != "remove_member"
+                or (self.oci_member_enrollment_operation is None)
+                != self.oci_retained_member_removal
+                or self.pending_tenancy_id is None
+                or self.pending_association_id is None
+                or self.target.tenancy_ocid is None
+                or self.tenancy_kind != "shared"
+                or self.onboarding_version is not None
+                or not self.home_region
+                or len(self.associations) != 1
+            ):
+                raise ValueError("INVALID_OCI_SHARED_MEMBER_INTENT")
+            (member,) = self.associations
+            if (
+                member.action != "remove"
+                or member.role != "member"
+                or member.id != self.pending_association_id
+                or member.tenancy_id != self.pending_tenancy_id
+                or member.person_id != self.target.person_id
+                or member.tenancy_ocid != self.target.tenancy_ocid
+                or not member.user_ocid
+                or (not self.oci_retained_member_removal and not member.compartment_ocid)
+                or (
+                    self.oci_retained_member_removal
+                    and member.compartment_ocid not in (None, self.target.tenancy_ocid)
+                )
+            ):
+                raise ValueError("INVALID_OCI_SHARED_MEMBER_INTENT")
+        elif self.oci_member_enrollment_operation is not None:
+            raise ValueError("INVALID_OCI_SHARED_MEMBER_INTENT")
+        if (
+            self.oci_shared_member is not None
+            and not removing
+            and (
+                self.action != "join_shared"
+                or self.pending_tenancy_id is None
+                or self.pending_association_id is None
+                or self.target.tenancy_ocid is None
+                or self.tenancy_kind != "shared"
+                or self.onboarding_version is not None
+                or not self.home_region
+                or self.email_contacts is None
+                or bool(self.existing_compartment_ocid) == bool(self.parent_compartment_ocid)
+                or bool(self.compartment_name) != bool(self.parent_compartment_ocid)
+                or self.existing_compartment_ocid == self.target.tenancy_ocid
+            )
+        ):
+            raise ValueError("INVALID_OCI_SHARED_MEMBER_INTENT")
         if self.onboarding_version == 5:
             request = self.oci_creation_request
             if (
@@ -351,6 +459,46 @@ class OrganizationIntent(Contract):
             raise ValueError("RECOVERY_PASSWORD_REQUIRES_FRESH_SECURITY_CAPTURE")
         return self
 
+    # The accepted transfer carries no browser-selected provider IDs or mixed workflow intent.
+    def _validate_oci_owner_transfer(self):
+        if (
+            self.action != "transfer_owner"
+            or self.pending_tenancy_id is None
+            or self.pending_association_id is None
+            or self.target.tenancy_ocid is None
+            or self.oci_shared_member is not None
+            or self.onboarding_version is not None
+            or not self.home_region
+            or len(self.associations) != 1
+        ):
+            raise ValueError("INVALID_OCI_OWNER_TRANSFER_INTENT")
+        (plan,) = self.associations
+        if (
+            plan.action != "transfer"
+            or plan.role != "owner"
+            or plan.id != self.pending_association_id
+            or plan.tenancy_id != self.pending_tenancy_id
+            or plan.person_id != self.target.person_id
+            or plan.tenancy_ocid != self.target.tenancy_ocid
+            or plan.parent_tenancy_ocid != self.parent_tenancy_ocid
+            or not plan.user_ocid
+            or plan.imported_access is not None
+            or plan.recipient_imported_access is not None
+            or plan.recipient_person_id in {None, plan.person_id}
+            or plan.recipient_user_ocid == plan.user_ocid
+            or (plan.recipient_retained_owner and not plan.recipient_association_id)
+            or bool(plan.recipient_association_id) != bool(plan.recipient_user_ocid)
+            or bool(plan.recipient_user_ocid) != bool(plan.recipient_scim_id)
+            or bool(self.email_contacts) == bool(plan.recipient_association_id)
+            or not plan.recipient_domain_ocid
+            or not plan.recipient_display_name
+            or not plan.owner_administration_required
+            or not plan.new_association_id
+            or plan.former_owner_disposition not in {"keep_member", "remove"}
+            or (plan.former_owner_disposition == "keep_member" and self.tenancy_kind != "shared")
+        ):
+            raise ValueError("INVALID_OCI_OWNER_TRANSFER_INTENT")
+
 
 # Public receipt distinguishes a real application decision from queued simulated provider work.
 class ActionReceipt(Contract):
@@ -381,7 +529,7 @@ class OrganizationActionOutcome(Contract):
         default=(), exclude_if=lambda value: not value
     )
     contract_version: Literal["organization-action-1"] = "organization-action-1"
-    provider_mode: Literal["simulated"] = "simulated"
+    provider_mode: Literal["simulated", "oci"] = "simulated"
     action: Action
     removals: tuple[MemberRemoval, ...] = ()
     safe_code: Literal[
@@ -393,5 +541,26 @@ class OrganizationActionOutcome(Contract):
         "EMAIL_ROUTING_CHANGED",
         "SIMULATION_CANCELLED",
         "RECOVERY_PASSWORD_ROTATION_REQUIRED",
+        "OCI_SHARED_MEMBER_VERIFIED",
+        "OCI_SHARED_MEMBER_FAILED",
+        "OCI_SHARED_MEMBER_UNVERIFIED",
+        "OCI_OWNER_TRANSFER_VERIFIED",
+        "OCI_OWNER_TRANSFER_FAILED",
+        "OCI_OWNER_TRANSFER_UNVERIFIED",
     ]
     verified_at: UtcInstant | None
+
+    # Keep native membership evidence distinct from historical simulator lifecycle outcomes.
+    @model_validator(mode="after")
+    def provider_outcome(self):
+        owner_transfer = self.safe_code.startswith("OCI_OWNER_TRANSFER_")
+        native = owner_transfer or self.safe_code.startswith("OCI_SHARED_MEMBER_")
+        expected_actions = (
+            {"transfer_owner"} if owner_transfer else {"join_shared", "remove_member"}
+        )
+        if native != (self.provider_mode == "oci") or (
+            native
+            and (self.action not in expected_actions or self.removals or self.owner_administrations)
+        ):
+            raise ValueError("LIFECYCLE_OUTCOME_PROVIDER_CHANGED")
+        return self

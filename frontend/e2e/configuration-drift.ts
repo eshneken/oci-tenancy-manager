@@ -39,4 +39,32 @@ export async function configurationDrift(page: Page, tenancyName: string) {
  await expect(finished.locator(".configuration-status-links").getByRole("link")).toHaveCount(0);
  await inventoryEvidence(page,finished.locator("td").last(),"configuration-inventory-matching");
  await page.getByRole("link",{name:"Configuration drift",exact:true}).click();await expect(page.getByRole("heading",{name:"No confirmed configuration drift"})).toBeVisible();
+
+ // Simulate an OCI directory response for rendering while the owned worker exercises fleet admission.
+ await page.route(url=>url.pathname==="/api/configuration/drift",async route=>{
+  const response=await route.fetch();
+  await route.fulfill({response,json:{...await response.json(),provider_mode:"oci"}});
+ });
+ await page.getByRole("button",{name:"Refresh",exact:true}).click();
+ await expect(page.getByText(/Read-only local simulation/)).toHaveCount(0);
+ const fleet=page.getByRole("button",{name:"Check all tenancies",exact:true});
+ for(const width of [1280,390,320]){
+  await page.setViewportSize({width,height:900});
+  await fleet.scrollIntoViewIfNeeded();
+  await expect(fleet).toBeInViewport();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:resolve(".local-dev/browser",`configuration-oci-fleet-${width}.png`)});
+ }
+ const queued=page.waitForResponse(response=>response.url().endsWith("/api/configuration/checks")&&response.request().method()==="POST");
+ await fleet.click();
+ const accepted=await queued;
+ expect(accepted.status()).toBe(202);
+ expect(accepted.request().postDataJSON().tenancy_id).toBeNull();
+ const {operation_id}=await accepted.json();
+ await expect.poll(async()=>{
+  const read=await page.request.get(`/api/configuration/drift/${identifier}`);
+  expect(read.ok()).toBe(true);
+  return (await read.json()).last_operation_id;
+ },{timeout:20000}).toBe(operation_id);
+ await expect(fleet).toBeEnabled({timeout:20000});
 }

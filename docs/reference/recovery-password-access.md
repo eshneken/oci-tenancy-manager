@@ -67,6 +67,25 @@ environment, frozen-recipient and delivery checks apply; transport acceptance is
 
 ## API and public fields
 
+On 8445, the same dialog uses the registered child's OCI Vault binding. The API and worker use
+the installation's local, unauthenticated SMTP capture and the existing test recipient override.
+Opening the dialog reads metadata; each authorized request stages notices and commits the original
+four-hour deadline before reading CURRENT. Capture contains notices without credential material.
+
+The due worker checkpoints individual OCI stage, installation and promotion claims before
+dispatch. Native deferrals reconcile the acknowledged candidate token and CURRENT pointer with the
+same attempt and a bounded readback budget. A retry does not resend a password write or Vault
+promotion. After confirmed promotion, the worker leaves CURRENT and PREVIOUS in custody. If the
+preceding rotation's replaced version is now DEPRECATED, the worker conditionally schedules
+deletion for that exact version and reads back its deletion timestamp. A cleanup problem is
+recorded independently of a verified replacement. Live operator disclosure, sign-in, and timed
+rotation are qualified separately.
+
+Failed recovery-password Vault `GetSecret` calls record the SDK exception class in the runtime
+log before retrying or translating the error. If the SDK wraps a requests exception, the log
+also records that transport class, such as `ReadTimeout` or `ConnectionError`. The entry contains
+no exception text, traceback, or request data. On 8445, worker entries are in `worker.log`.
+
 | Boundary | Fields and behavior |
 | --- | --- |
 | `GET /api/tenancies/{identifier}/administrator-access` | Metadata-only `RecoveryPasswordView`; no initialization, provider mutation or secret resolution |

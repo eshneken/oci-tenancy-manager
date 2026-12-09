@@ -358,9 +358,13 @@ def run_browser_runtime(c, script, extra=None, *, responsive_polling=False):
             env=browser_env,
             capture_output=True,
             text=True,
-            # The simulation journey retains its existing 210s Playwright deadline; allow
-            # startup/cleanup overhead here without extending any other browser journey.
-            timeout=240 if script == "e2e/simulation.spec.ts" else 180,
+            # Include the deliberate four-minute signer wait only in its own journey. Other
+            # journeys retain their existing bounds, and the aggregate suite budget is unchanged.
+            timeout=360
+            if script == "e2e/signing-key-rotation.spec.ts"
+            else 240
+            if script == "e2e/simulation.spec.ts"
+            else 180,
         )
         output = result.stdout + result.stderr + (c.root / "browser-worker.log").read_text()
         for private in (

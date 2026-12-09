@@ -75,6 +75,7 @@ export function DeleteTenancy({
           tenancy_id: tenancyId,
           context: data.context,
           confirm_deletion: confirmed,
+          ...(data.tenancy.provider_mode === "oci" && { confirm_oci_user_purge: true }),
           confirm_shared: data.shared_warning && confirmed,
           confirm_manager: data.manager_warning && confirmed,
         },
@@ -153,10 +154,12 @@ export function DeleteTenancy({
         </p>
       ) : (
         <>
-          <p className="notice">
-            <strong>Local simulation.</strong> No OCI resources or accounts will
-            be changed.
-          </p>
+          {data.tenancy.provider_mode === "simulated" && (
+            <p className="notice">
+              <strong>Local simulation.</strong> No OCI resources or accounts will
+              be changed.
+            </p>
+          )}
           <h3>{data.tenancy.name}</h3>
           <dl className="deletion-target">
             <div>
@@ -173,6 +176,13 @@ export function DeleteTenancy({
             in it. Once initiation is verified, all {data.people.length}{" "}
             owner/member associations below will be removed from this tenancy.
           </p>
+          {data.tenancy.provider_mode === "oci" && (
+            <p className="notice">
+              After OCI accepts termination, Atlas permanently deletes every
+              user in this tenancy, including users Atlas has never registered.
+              Atlas retains the automation and recovery accounts.
+            </p>
+          )}
           <p className="notice">
             <strong>Employee directory.</strong> Tenancy deletion never removes an employee from
             the managed directory, even when this is their last tenancy or they

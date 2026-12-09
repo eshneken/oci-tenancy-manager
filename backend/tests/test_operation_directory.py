@@ -1,5 +1,6 @@
 """Closed operation reads, coherent snapshots and HTTP scope/error guards without a database."""
 
+import json
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 from test_admission_service import NOW, admission
 from test_auth_http import ORIGIN, cookie
+from test_configuration_updates import update_case
 from test_sessions import session_case
 
 from otm.app import create_app
@@ -24,7 +26,7 @@ from otm.operations.views import (
 )
 from otm.storage.operation_directory import SqlOperationDirectory
 
-__all__ = ["session_case", "admission"]
+__all__ = ["session_case", "admission", "update_case"]
 
 
 # Reuse the actual closed admission models rather than inventing a competing read fixture format.
@@ -372,3 +374,148 @@ def test_qualified_finalization_status_and_count_use_same_operation(directory_ca
     result = c.store.directory(c.row["workspace_id"], OperationQuery())
     assert result.attention_count == (2 if qualified else 1)
     c.store.finalization_review.assert_called_once()
+
+
+# Project OCI override attempt history and retain needs-attention status for held work.
+@pytest.mark.parametrize(
+    "state,code,resumes,shown",
+    [
+        ("failed", "CONFIGURATION_REJECTED", 0, "failed"),
+        ("needs_attention", "CONFIGURATION_REJECTED", 0, "needs_attention"),
+        ("needs_attention", "CONFIGURATION_UNVERIFIED", 1, "needs_attention"),
+    ],
+)
+def test_oci_override_step_reports_attempts_and_terminal_rejection(
+    directory_case, update_case, state, code, resumes, shown
+):
+    from otm.configuration.override_contracts import TenancyConfiguration
+    from otm.configuration.rollout_contracts import ConfigurationOutcome
+
+    c, u = directory_case, update_case
+    baseline = u.baseline.model_copy(update={"publication_mode": "oci"})
+    accepted = TenancyConfiguration(
+        id=uuid4(),
+        tenancy_id=u.target.tenancy_id,
+        baseline_version_id=baseline.id,
+        revision_number=1,
+        previous_id=None,
+        operation_id=u.operation["id"],
+        created_by=u.actor.actor.key,
+        created_at=NOW,
+        effective_hash="a" * 64,
+    )
+    target = u.target.model_copy(
+        update={
+            "source_baseline_id": baseline.id,
+            "configuration": accepted,
+        }
+    )
+    intent = u.intent.model_copy(
+        update={
+            "change_kind": "override_change",
+            "baseline": baseline,
+            "targets": (target,),
+        }
+    )
+    data = IntentEventData(intent=intent, actor=u.actor.actor).model_dump(mode="json")
+    row = {
+        **u.operation,
+        "kind": "configuration_update",
+        "state": state,
+        "stage": "Override",
+        "current_intent_revision": 1,
+        "intent_data": data,
+        "intent_hash": canonical_hash(data),
+        "updated_at": NOW,
+        "completed_at": NOW if state == "failed" else None,
+    }
+    step = dict(
+        command_kind="configuration_update",
+        step_key=f"configuration:{target.tenancy_id}",
+        state="needs_attention",
+        attempt_number=2 + resumes,
+        verified_at=None,
+        last_outcome=ConfigurationOutcome(
+            tenancy_id=target.tenancy_id,
+            baseline_id=baseline.id,
+            configuration_id=accepted.id,
+            safe_code=code,
+            verified_at=None,
+        ).model_dump(mode="json"),
+    )
+    c.connection.execute.return_value.mappings.return_value.one_or_none.return_value = row
+    c.connection.execute.return_value.mappings.return_value.all.side_effect = [[step], []]
+    c.connection.scalar.return_value = resumes
+
+    detail = c.store.detail(row["workspace_id"], row["id"])
+    assert detail.steps[0].state == shown
+    assert detail.steps[0].attempt_number == 1 + resumes
+    query = c.connection.scalar.call_args.args[0].compile(dialect=postgresql.dialect())
+    assert set(query.params.values()) == {row["workspace_id"], row["id"], "configuration_retry"}
+
+
+# A committed OCI transfer displays its registered child name, not its outgoing person's name.
+@pytest.mark.parametrize("registered_name", ["Synthetic shared child", None])
+def test_oci_owner_transfer_shows_exact_target_tenancy(directory_case, registered_name):
+    from otm.tenancies.contracts import FrozenAssociation, LifecycleTarget, OrganizationIntent
+
+    case = directory_case
+    child_id, member_id, old_person, new_person = (uuid4() for _ in range(4))
+    child_ocid = "ocid1.tenancy.oc1..syntheticchild"
+    parent_ocid = "ocid1.tenancy.oc1..syntheticparent"
+    original = IntentEventData.model_validate_json(json.dumps(case.data))
+    intent = OrganizationIntent(
+        oci_owner_transfer="owner-transfer-1",
+        action="transfer_owner",
+        workspace_id=case.row["workspace_id"],
+        policy_revision=uuid4(),
+        administrator_id=uuid4(),
+        authorization_revision=uuid4(),
+        organization_id="synthetic-org",
+        parent_tenancy_ocid=parent_ocid,
+        target=LifecycleTarget(
+            tenancy_ocid=child_ocid, person_id=old_person, display_name="Outgoing synthetic owner"
+        ),
+        pending_tenancy_id=child_id,
+        pending_association_id=member_id,
+        tenancy_kind="shared",
+        home_region="us-ashburn-1",
+        person_was_absent=False,
+        person_was_manager=False,
+        associations=(
+            FrozenAssociation(
+                id=member_id,
+                tenancy_id=child_id,
+                tenancy_revision=1,
+                role="owner",
+                action="transfer",
+                former_owner_disposition="remove",
+                tenancy_ocid=child_ocid,
+                parent_tenancy_ocid=parent_ocid,
+                person_id=old_person,
+                recipient_person_id=new_person,
+                recipient_association_id=uuid4(),
+                recipient_retained_owner=True,
+                recipient_display_name="Replacement synthetic owner",
+                recipient_user_ocid="ocid1.user.oc1..syntheticrecipient",
+                recipient_domain_ocid="ocid1.domain.oc1..syntheticdefault",
+                recipient_scim_id="a" * 32,
+                user_ocid="ocid1.user.oc1..syntheticformer",
+                new_association_id=uuid4(),
+                owner_administration_required=True,
+            ),
+        ),
+    )
+    data = IntentEventData(intent=intent, actor=original.actor).model_dump(mode="json")
+    summary = case.store.summary(
+        {
+            **case.row,
+            "kind": "organization_action",
+            "intent_data": data,
+            "intent_hash": canonical_hash(data),
+            "registered_tenancy_name": registered_name,
+        }
+    )
+    assert summary.target_label == registered_name
+    assert summary.target_tenancy_ocid == child_ocid
+    assert summary.provider_mode == "oci" and summary.title == "Transfer tenancy ownership"

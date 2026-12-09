@@ -561,6 +561,48 @@ def test_worker_current_authority(mode):
         assert c.worker.current(c.connection, c.frozen, c.child) == (mode == "valid")
 
 
+# OCI retry egress is fenced by the exact attempt, grant, key guard and original read deadline.
+@pytest.mark.parametrize("mode", ["valid", "missing", "superseded", "revoked", "elapsed", "key"])
+def test_oci_worker_read_attempt_guard(mode):
+    c = case()
+    context = c.commands[0].context
+    row = dict(c.row, state="running")
+    check = dict(c.check, state="reading")
+    if mode == "superseded":
+        check["attempt_id"] = uuid4()
+    if mode == "elapsed":
+        c.clock.return_value = NOW + timedelta(seconds=30)
+    locked = None if mode == "missing" else (row, c.frozen, c.child, check)
+    c.worker.signing_dispatch = Mock(return_value=mode != "key")
+    with (
+        patch.object(c.worker, "locked", return_value=locked),
+        patch.object(c.worker, "current", return_value=mode != "revoked"),
+    ):
+        if mode == "valid":
+            c.worker.check_read_attempt(context)
+        else:
+            with pytest.raises(ValueError, match="OCI_PRESENCE_ATTEMPT_CHANGED"):
+                c.worker.check_read_attempt(context)
+
+
+# The OCI worker shares one factory and finishes without simulator-only assignment adapters.
+def test_oci_worker_runs_two_subjects_through_one_inspection():
+    c = case()
+    c.worker.provider_mode = "oci"
+    c.worker.inspection_factory = Mock(
+        return_value=Mock(
+            inspect=Mock(side_effect=c.results), details=Mock(return_value=(None, None, None, None))
+        )
+    )
+    with (
+        patch.object(c.worker, "begin", return_value=(c.frozen, c.check, c.commands, object())),
+        patch.object(c.worker, "finish") as finished,
+    ):
+        c.worker.run(c.row["id"])
+    c.worker.inspection_factory.assert_called_once()
+    assert finished.call_args.args[3] == c.results
+
+
 # Replaying or unavailable queued work never dispatches before a persisted attempt is selected.
 @pytest.mark.parametrize("mode", ["normal", "empty", "terminal", "unqualified", "source_error"])
 def test_worker_begin(mode):
@@ -633,6 +675,48 @@ def test_worker_finish_fences(mode):
             assert all(r.state == "unknown" for r in sealed.call_args.args[3])
 
 
+# An optional OCI graph response that returns late cannot erase earlier identity or key facts.
+def test_oci_late_console_preserves_timely_reads():
+    from otm.providers.automation_keys import AutomationKeyCheck
+    from otm.providers.recovery_console import RecoveryConsoleCheck, RecoveryConsoleResult
+
+    c = case()
+    c.worker.provider_mode = "oci"
+    late = NOW + timedelta(seconds=31)
+    c.clock.return_value = late
+    console = RecoveryConsoleCheck(
+        context=c.commands[1].context,
+        target=c.commands[1].target,
+        checked_at=late,
+        result=RecoveryConsoleResult(
+            state="verified",
+            mfa_exemption="verified",
+            network_boundary="verified",
+            desired_fingerprint="1" * 64,
+            observed_fingerprint="1" * 64,
+            safe_code="RECOVERY_CONSOLE_VERIFIED",
+        ),
+    )
+    keys = AutomationKeyCheck(
+        context=c.commands[0].context,
+        target=c.commands[0].target,
+        checked_at=NOW,
+        state="known",
+    )
+    check = {**c.check, "state": "reading"}
+    with (
+        patch.object(c.worker, "locked", return_value=(c.row, c.frozen, c.child, check)),
+        patch.object(c.worker, "current", return_value=True),
+        patch("otm.tenancies.presence_worker.seal") as sealed,
+    ):
+        c.worker.finish(
+            c.row["id"], check["attempt_id"], c.commands, c.results, console=console, keys=keys
+        )
+    assert sealed.call_args.args[3:5] == (c.results, "complete")
+    assert sealed.call_args.kwargs["recovery_console"].result.state == "unknown"
+    assert sealed.call_args.kwargs["automation_keys"] == keys
+
+
 # Adapter exceptions and malformed responses stay independently unknown, without leaking raw text.
 @pytest.mark.parametrize("mode", ["normal", "empty", "unconfigured", "factory", "read", "scope"])
 def test_worker_run_normalizes(mode):
@@ -688,6 +772,19 @@ def test_worker_source_and_simulator_scope():
         simulated_presence_inspection(
             c.snapshot, c.source.model_copy(update={"workspace_id": "foreign"}), c.clock
         )
+
+
+# An OCI worker must find an exact OCI connection before it can resolve genesis or custody.
+def test_oci_worker_source_rejects_missing_connection():
+    c = case()
+    c.worker.provider_mode = "oci"
+    c.connection.execute.return_value = result(None)
+    snapshot = c.snapshot.model_copy(update={"provider_mode": "oci"})
+    with pytest.raises(ValueError, match="OCI_PRESENCE_SOURCE_INVALID"):
+        c.worker.source(c.connection, snapshot)
+    parameters = c.connection.execute.call_args.args[0].compile().params
+    assert "oci" in parameters.values()
+    assert snapshot.connection_id in parameters.values()
 
 
 # Every lock query is scope-bound; missing anchors/operations never invent work or select provider
