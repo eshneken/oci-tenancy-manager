@@ -52,7 +52,8 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
-    origin = f"https://localhost:{port}"
+    # The test listener is IPv4-only, so the browser and readiness probe use that same address.
+    origin = f"https://127.0.0.1:{port}"
     workspace, issuer = "browser-" + uuid4().hex, "urn:otm:local:" + str(uuid4())
     config = root / "application.toml"
     config.write_text(

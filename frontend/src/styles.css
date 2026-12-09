@@ -1877,7 +1877,7 @@ dialog p {
 /* Compact paired headers give both actions the same second row before their titles compress. */
 @media(min-width:1001px) and (max-width:1150px) {
   .tenancy-summary-grid .cost-panel-heading { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(44px,auto) auto; }
-  .tenancy-summary-grid .cost-panel-heading > .cost-refresh { justify-self:end; }
+  .tenancy-summary-grid .cost-panel-heading > :is(.cost-refresh,.tenancy-override-actions) { justify-self:end; }
 }
 
 /* Recovery access follows the shared compact spacing and routine-action emphasis. */
