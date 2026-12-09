@@ -709,6 +709,8 @@ def test_installed_identity_binding_roles(runtime):
     for statement in (
         "INSERT INTO public.otm_user_presence_connection DEFAULT VALUES",
         "UPDATE public.otm_user_presence_connection SET state='retired' WHERE false",
+        "UPDATE public.otm_user_presence_connection SET automation_binding_id=NULL WHERE false",
+        "UPDATE public.otm_user_presence_connection SET revision=2 WHERE false",
         "DELETE FROM public.otm_user_presence_connection WHERE false",
         "TRUNCATE public.otm_user_presence_connection",
         "INSERT INTO public.otm_managed_object_binding DEFAULT VALUES",
@@ -751,10 +753,18 @@ def test_installed_identity_binding_roles(runtime):
                     "'public.otm_user_presence_connection','state','UPDATE')"
                 )
             )
+            for column in ("automation_binding_id", "revision"):
+                assert connection.scalar(
+                    text(
+                        "SELECT has_column_privilege(current_user,"
+                        "'public.otm_user_presence_connection',:column,'UPDATE')"
+                    ),
+                    {"column": column},
+                )
             assert not connection.scalar(
                 text(
                     "SELECT has_column_privilege(current_user,"
-                    "'public.otm_user_presence_connection','automation_binding_id','UPDATE')"
+                    "'public.otm_user_presence_connection','domain_binding_id','UPDATE')"
                 )
             )
             assert connection.scalar(
@@ -874,6 +884,9 @@ def test_installed_signing_role_boundaries(runtime):
         "UPDATE public.otm_signing_credential SET current_hash=NULL WHERE false",
         "UPDATE public.otm_signing_credential SET generation=2 WHERE false",
         "UPDATE public.otm_signing_credential SET rotation_operation_id=NULL WHERE false",
+        "UPDATE public.otm_signing_credential SET principal_binding_id=NULL WHERE false",
+        "UPDATE public.otm_signing_credential SET target='{}'::jsonb WHERE false",
+        "UPDATE public.otm_signing_credential SET target_hash=NULL WHERE false",
     ):
         with pytest.raises(DBAPIError) as caught, c.api.begin() as connection:
             connection.execute(text(statement))
@@ -896,6 +909,9 @@ def test_installed_signing_role_boundaries(runtime):
                 "state",
                 "retire_at",
                 "rotation_operation_id",
+                "principal_binding_id",
+                "target",
+                "target_hash",
                 "updated_at",
             ):
                 assert connection.scalar(
@@ -908,10 +924,7 @@ def test_installed_signing_role_boundaries(runtime):
         for statement in (
             "UPDATE public.otm_signing_credential SET source_operation_id=NULL WHERE false",
             "UPDATE public.otm_signing_credential SET source_evidence_event_id=NULL WHERE false",
-            "UPDATE public.otm_signing_credential SET principal_binding_id=NULL WHERE false",
             "UPDATE public.otm_signing_credential SET connection_id=NULL WHERE false",
-            "UPDATE public.otm_signing_credential SET target='{}'::jsonb WHERE false",
-            "UPDATE public.otm_signing_credential SET target_hash=NULL WHERE false",
             "UPDATE public.otm_signing_credential SET created_at=now() WHERE false",
             "DELETE FROM public.otm_signing_credential WHERE false",
             "TRUNCATE public.otm_signing_credential",

@@ -43,6 +43,9 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
         content:{policy_statements:["Allow group Example to read all-resources in tenancy"],quota_statements:["set example quota example-count to 1 in tenancy"],monthly_budget_amount:"200",budget_currency:"USD",budget_period:"MONTHLY",tag_namespace:"OTM",tag_defaults:[{key:"Owner",value:"${iam.principal.name}"},{key:"PrincipalType",value:"${iam.principal.type}"},{key:"Created",value:"${oci.datetime}"}]}},
       latest:null,selected:null,items:[],total:0,page:1,pages:1,page_size:10};
     else if(path==="/api/email-policy")json={environment:"local",redirected:true,effective_test_email:"capture@example.test"};
+    else if(path==="/api/tenancies/attention")json={access_issue_count:0};
+    else if(path==="/api/configuration/drift")json={confirmed_count:0};
+    else if(path==="/api/configuration/updates/preview")json={baseline:null,blockers:[],ready_count:0};
     else if(path==="/api/operations")json={items:[],total:0,page:1,pages:1,page_size:10,attention_count:view.issue_code==="OCI_CREATION_PREFLIGHT_BLOCKED"||view.available_actions.includes("finalize_setup")?1:0};
     else if(path==="/api/operations/"+presenceOperation)json={operation:{id:presenceOperation,kind:"required_user_check",state:"succeeded",stage:"Required-user presence check complete",
       provider_mode:"oci",title:"Check required users",accepted_at:time,updated_at:time,completed_at:time,initiated_by:"Synthetic operator",
@@ -235,6 +238,8 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   await expect(users.getByText("otm-automation",{exact:true})).toBeVisible();
   await expect(users.getByText("otm-recovery",{exact:true})).toBeVisible();
   await expect(users.getByText(/simulated data/i)).toHaveCount(0);
+  await expect(users.getByRole("button",{name:"Request password"})).toBeEnabled();
+  const readsBeforeRefresh=accessReads;
   await users.getByRole("button",{name:"Refresh user data"}).click();
   await expect(users.getByRole("button",{name:"Refreshing user data…"})).toBeDisabled();
   presenceCompleted=true;
@@ -245,7 +250,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   await expect(keyInventory.getByText("Next rotation scheduled")).toBeVisible();
   await expect(keyInventory.getByRole("button",{name:"Rotate key"})).toHaveCount(0);
   await expect(users.getByRole("button",{name:"Request password"})).toBeEnabled();
-  expect(accessReads).toBe(1);
+  await expect.poll(()=>accessReads).toBeGreaterThan(readsBeforeRefresh);
   await users.getByRole("button",{name:"Request password"}).click();
   const recoveryDialog=page.getByRole("dialog",{name:"Administrator access"});
   await expect(recoveryDialog.getByRole("button",{name:"Get password"})).toBeDisabled();
@@ -280,6 +285,8 @@ test("OCI duplicate Close dismisses the error and preserves the creation form",a
   else if(path==="/api/branding")json={display_name:"Synthetic Atlas fixture",logo_url:null,icon_url:null};
   else if(path==="/api/auth/sso/status")json={enabled:true};
   else if(path==="/api/email-policy")json={environment:"local",redirected:true,effective_test_email:"capture@example.test"};
+  else if(path==="/api/tenancies/attention")json={access_issue_count:0};
+  else if(path==="/api/configuration/drift")json={confirmed_count:0};
   else if(path==="/api/oci/discovery/status")json={enabled:true,provider_mode:"oci"};
   else if(path==="/api/oci/discovery")json={parent_tenancy_ocid:parent,organization_id:"synthetic-org",observed_at:time,regions:[],tenancies:[]};
   else if(path==="/api/organization/reviews")json={items:[],total:0,page:1,pages:1,page_size:10,actionable_count:0};

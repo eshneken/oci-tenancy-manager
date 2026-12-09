@@ -2382,7 +2382,17 @@ def test_oci_overrides_http_verify_and_reconcile(management_worker, monkeypatch,
                         db.execute(select(tenancy).where(tenancy.c.id == child)).mappings().one()
                     )
                     value = costs.summaries(db, c.policy.workspace_id, (registered,))[child]
-                    assert db.scalar(select(func.count()).select_from(financial_observation)) == 1
+                    assert (
+                        db.scalar(
+                            select(func.count())
+                            .select_from(financial_observation)
+                            .where(
+                                financial_observation.c.workspace_id == c.policy.workspace_id,
+                                financial_observation.c.tenancy_id == child,
+                            )
+                        )
+                        == 1
+                    )
                 assert (value.budget, value.actual, value.forecast) == (
                     "731.0000",
                     "13.8000",
@@ -4060,6 +4070,23 @@ def test_automation_replacement_cutover(management_worker, monkeypatch, verified
     assert detail.operation.state == "succeeded"
     assert any(event.summary == "Automation account replaced" for event in detail.events)
     assert initial_key.version.secret_reference not in detail.model_dump_json()
+
+    # Column grants enable only a proved cutover, not arbitrary updates of existing credentials.
+    params = {"workspace": fixture.policy.workspace_id, "child": child_id}
+    for statement, code in (
+        (
+            "UPDATE public.otm_user_presence_connection SET revision=revision+1 "
+            "WHERE workspace_id=:workspace AND tenancy_id=:child AND state='active'",
+            "PRESENCE_CONNECTION_IMMUTABLE",
+        ),
+        (
+            "UPDATE public.otm_signing_credential SET target='{}'::jsonb "
+            "WHERE workspace_id=:workspace AND tenancy_id=:child",
+            "SIGNING_CREDENTIAL_ANCHOR_IMMUTABLE",
+        ),
+    ):
+        with pytest.raises(DBAPIError, match=code), w.engine.begin() as connection:
+            connection.execute(text(statement), params)
 
     # Both browser follow-ups can independently admit child-scoped checks after release of the
     # replacement reservation. Replaying the configuration request must return its first receipt.
