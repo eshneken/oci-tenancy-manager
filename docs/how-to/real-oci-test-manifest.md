@@ -122,9 +122,9 @@ isolated from live testing.
 | Repair approved networks | OCI workflow pending | Detect approved-network drift independently, then verify the exact recovery Console network repair and preserved recovery access. |
 | Employee-name action entry | Existing OCI actions are wired from the name shortcut. | Qualify the shortcut itself on a live row for both transfer and remove, including the inactive state. |
 
-The Tenancies inventory still gates Refresh all data and its required-user and configuration
-shortcuts to simulation. The individual OCI controls and the live configuration-drift fleet
-check have separate entry points.
+On OCI, **Refresh all data** in the Tenancies inventory queues eligible cost, required-user,
+and assigned-configuration checks. Individual controls and the Configuration Drift fleet check
+also remain available when their targets are eligible.
 
 ## Platform version and image promotion
 
@@ -2126,7 +2126,7 @@ expiry preservation. 8443 remained untouched.
 
 | Case | Expected result | Status |
 | --- | --- | --- |
-| Existing OCI automation user has a missing key or damaged assignments | The replacement dialog guides the operator through recreation of the whole user, both assignments and upload of the existing public key. Atlas verifies the new account, adopts the new identifiers and rechecks both users. | Pending |
+| Existing OCI automation user has a missing key or damaged assignments | The replacement dialog guides the operator through recreation of the whole user, both assignments and upload of the existing public key. Atlas verifies the new account, adopts the new identifiers, and queues checks of both users and the child’s assigned configuration. | Pending |
 | Original OCI automation user already deleted | The same dialog and verification work after the recovery operator creates the new account. OCI signing and the scheduled rotation use the new OCID, with the previous key version and due date preserved. | Pending |
 | Automation account replaced during an open recovery window | The existing password job uses the original deadline and verifies the active automation replacement against its sealed onboarding-linked evidence. The waiting signing-key job proceeds after closure. | Passed for the resumed 8445 case, 9 December 2026. The original password delivery was retried after confirming it had stopped before OCI egress. The recovery window closed, and the original signing-key job then ran automatically. Independent Vault and OCI inventory reads confirmed CURRENT 4, an active generation-4 public key, and absence of generation 3 on the replacement account. |
 | Wrong OCID, missing grant, or uncertain verification | No new binding or schedule is published. Correct the OCI configuration and verify again. | Pending |
