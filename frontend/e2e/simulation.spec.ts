@@ -515,6 +515,8 @@ async function organizationFlows(page: Page) {
       // The consolidated inventory reuses these exact stored facts and deep-links with focus.
       const childName=await page.getByRole("heading",{level:1}).textContent();
       await page.getByRole("link",{name:"Tenancies",exact:true}).click();
+      // Find the child independently of its position in the paginated inventory.
+      await page.getByRole("searchbox",{name:"Search tenancies",exact:true}).fill(childName!);
       const inventoryRow=page.getByRole("row").filter({has:page.getByRole("link",{name:childName!,exact:true})});
       const summary=inventoryRow.getByRole("link",{name:`Users: 2/2 present for ${childName}`});
       await expect(summary).toHaveAttribute("href",new URL(childUrl).pathname+"#required-users");

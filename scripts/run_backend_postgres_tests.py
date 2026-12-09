@@ -105,6 +105,26 @@ def browser_failure_locations(cases):
     return locations
 
 
+# Classify known Playwright failures without publishing assertion text or browser state.
+def browser_failure_kinds(cases):
+    patterns = {
+        "playwright_test_timeout": r"\bTest timeout of [1-9][0-9]{0,7}ms exceeded\.",
+        "playwright_assertion_timeout": r"\bTimed out [1-9][0-9]{0,7}ms waiting for expect\(",
+        "chromium_connection_retry_limit": r"\bnet::ERR_TOO_MANY_RETRIES\b",
+    }
+    failures = [
+        item.text or ""
+        for case in cases
+        for item in case
+        if item.tag in {"failure", "error"}
+    ]
+    return [
+        kind
+        for kind, pattern in patterns.items()
+        if any(re.search(pattern, text) for text in failures)
+    ]
+
+
 # Start only an ownership-labeled, loopback-bound disposable database; return its private DSN.
 def start_database(container_name, label, owner, env, password):
     subprocess.run(
@@ -286,6 +306,7 @@ def main() -> int:
             "status": "pass" if passed else "fail",
             "failing_tests": failing_tests,
             "browser_failure_locations": browser_failure_locations(cases),
+            "browser_failure_kinds": browser_failure_kinds(cases),
             "tests": len(cases),
             **counts,
             "pytest_exit": {name: result.returncode for name, result in results.items()},
