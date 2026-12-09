@@ -109,6 +109,8 @@ export async function existingCompartmentMembership(page:Page,sharedName:string)
 
  await capture(page,"tenancy-override-section");
  await page.getByRole("link",{name:"Tenancies",exact:true}).click();
+ // Locate the saved tenancy regardless of the inventory's sort order and page size.
+ await page.getByRole("searchbox",{name:"Search tenancies",exact:true}).fill(sharedName);
  const retained=page.getByRole("row").filter({has:page.getByRole("link",{name:sharedName,exact:true})});
  await expect(retained.getByRole("link",{name:`Users: 2/2 present for ${sharedName}`})).toBeVisible();
  await expect(retained.getByLabel(/actual: \$/)).toBeVisible();

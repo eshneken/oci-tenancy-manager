@@ -40,11 +40,11 @@ export async function configurationDrift(page: Page, tenancyName: string) {
  await inventoryEvidence(page,finished.locator("td").last(),"configuration-inventory-matching");
  await page.getByRole("link",{name:"Configuration drift",exact:true}).click();await expect(page.getByRole("heading",{name:"No confirmed configuration drift"})).toBeVisible();
 
- // Simulate an OCI directory response for rendering while the owned worker exercises fleet admission.
- await page.route(url=>url.pathname==="/api/configuration/drift",async route=>{
-  const response=await route.fetch();
-  await route.fulfill({response,json:{...await response.json(),provider_mode:"oci"}});
- });
+ // Use saved directory data to exercise OCI rendering without racing the page's background reads.
+ const directory=await page.request.get("/api/configuration/drift");
+ expect(directory.status()).toBe(200);
+ const ociDirectory={...await directory.json(),provider_mode:"oci"};
+ await page.route(url=>url.pathname==="/api/configuration/drift",route=>route.fulfill({json:ociDirectory}));
  await page.getByRole("button",{name:"Refresh",exact:true}).click();
  await expect(page.getByText(/Read-only local simulation/)).toHaveCount(0);
  const fleet=page.getByRole("button",{name:"Check all tenancies",exact:true});
@@ -67,4 +67,5 @@ export async function configurationDrift(page: Page, tenancyName: string) {
   return (await read.json()).last_operation_id;
  },{timeout:20000}).toBe(operation_id);
  await expect(fleet).toBeEnabled({timeout:20000});
+ await page.unrouteAll({behavior:"wait"});
 }
