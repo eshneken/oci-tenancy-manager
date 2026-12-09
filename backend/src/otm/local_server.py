@@ -308,6 +308,25 @@ def create_laptop_application(*, oci_development):
                         expected_settings=settings,
                     )
                     organization.workflows = composed.workflows
+                    from otm.configuration.drift_http import drift_router
+
+                    checks = getattr(composed.workflows, "configuration_checks", None)
+                    if checks is not None:
+                        app.include_router(drift_router(checks))
+                    overrides = getattr(composed.workflows, "configuration_rollouts", None)
+                    if overrides is not None:
+                        from otm.configuration.rollout_http import rollout_router
+
+                        app.include_router(
+                            rollout_router(
+                                overrides, overrides_only=not overrides.baseline_rollout_enabled
+                            )
+                        )
+                    costs = getattr(composed.workflows, "cost_collections", None)
+                    if costs is not None:
+                        from otm.financial.http import cost_router
+
+                        app.include_router(cost_router(costs))
                     operation_reader.finalization_review = (
                         composed.workflows.onboarding_service.finalization_review_operations
                     )

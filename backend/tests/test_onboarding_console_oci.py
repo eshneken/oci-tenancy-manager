@@ -5,6 +5,7 @@ import json
 from copy import deepcopy
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
+from uuid import uuid4
 
 import oci
 import pytest
@@ -17,6 +18,7 @@ from otm.providers.onboarding_console_oci import (
     ENDPOINTS,
     KEYS,
     ChildConsoleBlocked,
+    ChildConsoleObjectDrift,
     ChildConsoleWriter,
     ConsoleRuleReference,
     contains_exact,
@@ -103,7 +105,9 @@ def console_case(*, environment="development", ownerless=None):
             policy = c.objects[("Policies", "OciConsolePolicy")]
             assert kwargs["header_params"]["If-Match"] == policy["meta"]["version"]
             policy["rules"] = deepcopy(kwargs["body"]["Operations"][0]["value"])
-            policy["meta"]["version"] = "version-2"
+            policy["meta"]["version"] = (
+                "version-3" if policy["meta"]["version"] == "version-2" else "version-2"
+            )
             assert kwargs["body"]["Operations"][1:] == [
                 {"op": "add", "path": CONSENT + "consent", "value": True},
                 {
@@ -179,7 +183,7 @@ def console_case(*, environment="development", ownerless=None):
 
     # Each accepted object is retained before its independent read and before the next reference.
     def complete():
-        for key in KEYS:
+        for key in c.console.keys:
             receipt = c.console.create(
                 key, c.receipts, before_write=Mock(), capture_receipt=c.captured.append
             )
@@ -220,6 +224,30 @@ def test_console_graph_exact_selector_network_and_preserved_mfa():
     assert [x[1] for x in c.calls].count("POST") == 8
     assert not any(method in {"PATCH", "DELETE", "PUT"} for _, method, _ in c.calls)
     assert c.objects[("Policies", "OciConsolePolicy")]["rules"] == c.original_rules
+
+
+# A reordered AND group is equivalent only when both original typed references still match.
+@pytest.mark.parametrize("damage", [None, "substituted", "duplicate", "operator", "predicate"])
+def test_allow_condition_readback_accepts_only_exact_reordered_and(damage):
+    c = console_case()
+    c.complete()
+    receipt = c.receipts["allow_conditions"]
+    previous = {key: c.receipts[key] for key in ("group", "perimeter", "subject", "network")}
+    group = c.objects[("ConditionGroups", receipt.resource_id)]
+    group["conditions"].reverse()
+    if damage == "substituted":
+        group["conditions"][0]["value"] = "f" * 32
+    elif damage == "duplicate":
+        group["conditions"][0] = dict(group["conditions"][1])
+    elif damage == "operator":
+        group["operator"] = "or"
+    elif damage == "predicate":
+        group["evaluateConditionGroupIf"] = "unexpected predicate"
+    if damage:
+        with pytest.raises(ChildConsoleObjectDrift):
+            c.console.inspect(receipt, previous)
+    else:
+        assert c.console.inspect(receipt, previous) == receipt
 
 
 # Accepted IDs survive a failed receipt commit; the writer never silently performs a second call.
@@ -535,6 +563,59 @@ def test_console_conditional_apply_and_post_patch_reconciliation():
     assert CONSENT.rstrip(":") not in c.objects[("Policies", "OciConsolePolicy")]
     assert c.console.applied(verified, snapshot, c.receipts) == verified
     assert [method for _, method, _ in c.calls].count("PATCH") == 1
+
+
+# Replacement swaps both old references while retaining the stock fallback and exact compare token.
+@pytest.mark.parametrize("existing", ["changed", "partial", "removed", "foreign", "stock"])
+def test_console_conditional_replacement(existing):
+    c = console_case()
+    c.complete()
+    initial = c.console.policy()
+    applied = c.console.apply(initial, c.receipts, before_write=Mock(), capture_receipt=Mock())
+    retiring = tuple(rule.value for rule in applied.rules[:2])
+    policy = c.objects["Policies", "OciConsolePolicy"]
+    if existing == "changed":
+        c.objects["Rules", retiring[0]]["active"] = False
+    if existing in {"partial", "removed"}:
+        del policy["rules"][: 1 if existing == "partial" else 2]
+    if existing == "foreign":
+        policy["rules"][0]["value"] = "unknown-rule"
+    if existing == "stock":
+        policy["rules"].pop()
+    make = ChildConsoleWriter(
+        c.writer,
+        c.binding.model_copy(update={"scim_id": "f" * 32}),
+        c.console.desired,
+        administrator_targets=c.targets,
+        replacement_operation=uuid4(),
+    )
+    if existing in {"foreign", "stock"}:
+        with pytest.raises(ValueError, match="MFA_QUALIFICATION_REQUIRED"):
+            make.policy(retiring_rules=retiring)
+        assert [method for _, method, _ in c.calls].count("PATCH") == 1
+        return
+    snapshot = make.policy(retiring_rules=retiring)
+    receipts = {}
+    for name in make.keys:
+        receipts[name] = make.create(name, receipts, before_write=Mock(), capture_receipt=Mock())
+    accepted = []
+    result = make.apply(
+        snapshot,
+        receipts,
+        before_write=Mock(),
+        capture_receipt=accepted.append,
+        retiring_rules=retiring,
+    )
+    assert accepted == [result]
+    verified = make.applied(result, snapshot, receipts, retiring_rules=retiring)
+    assert verified.revision == "version-3"
+    assert [rule.value for rule in verified.rules] == [
+        receipts["allow"].resource_id,
+        receipts["deny"].resource_id,
+        "OciConsoleAdminMFARule",
+        "OciConsoleMFANonAdminRule",
+    ]
+    assert [method for _, method, _ in c.calls].count("PATCH") == 2
 
 
 # Missing compare tokens, changed stock rules or owner-expanded group membership block assignment.

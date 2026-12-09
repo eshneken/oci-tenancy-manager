@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from test_user_presence_check_units import case, result
 
+from otm.auth.service import SessionFailure
 from otm.operations.contracts import IntentEventData, canonical_hash
 from otm.providers.recovery_console import observed_fingerprint
 from otm.providers.recovery_console_simulator import configured_console_capture
@@ -143,6 +144,41 @@ def test_preview_is_safe_and_network_free_in_transaction():
         "198.51" not in preview.model_dump_json() and "203.0.113" not in preview.model_dump_json()
     )
     n.service.factory.return_value.preview.assert_called_once()
+
+
+# A mid-preview revocation or recheck blocks further provider reads and the preview response.
+@pytest.mark.parametrize("changed", ["principal", "evidence"])
+def test_live_preview_rechecks_authority_between_reads(changed):
+    n = network_workflow()
+    n.service.source_loader = Mock()
+    if changed == "principal":
+        n.c.store._principal.side_effect = [
+            n.c.a.workspace_id,
+            n.c.a.workspace_id,
+            SessionFailure(403, "ADMINISTRATOR_REQUIRED"),
+        ]
+    last = (*n.prepared[:-1], "c" * 64) if changed == "evidence" else n.prepared
+    remote = Mock()
+
+    # Consecutive provider reads share the preview only while its admitted evidence is current.
+    def factory(command, capture, clock, *, guard):
+        guard()
+        remote()
+        guard()
+        remote()
+
+    n.service.factory.side_effect = factory
+    failure = SessionFailure if changed == "principal" else OrganizationConflict
+    with (
+        patch(
+            "otm.tenancies.recovery_network.read_snapshot",
+            return_value=nullcontext(n.c.connection),
+        ),
+        patch.object(n.service, "prepare", side_effect=[n.prepared, n.prepared, last, last]),
+        pytest.raises(failure),
+    ):
+        n.service.preview(n.c.principal, n.child["id"])
+    remote.assert_called_once()
 
 
 # A freshly checked external edit is actual-before state; setup facts remain ownership provenance.

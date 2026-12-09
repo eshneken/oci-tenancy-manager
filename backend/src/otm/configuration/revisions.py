@@ -88,6 +88,17 @@ def accept_configuration(connection, workspace, row, baseline, values, operation
     previous = load_configuration(
         connection, workspace, row["id"], row.get("desired_configuration_id")
     )
+    if baseline.publication_mode == "oci":
+        # Rejected revisions stay in the linear history even when the desired pointer is restored.
+        previous = connection.execute(
+            select(tenancy_configuration.c.id, tenancy_configuration.c.revision_number)
+            .where(
+                tenancy_configuration.c.workspace_id == workspace,
+                tenancy_configuration.c.tenancy_id == row["id"],
+            )
+            .order_by(tenancy_configuration.c.revision_number.desc())
+            .limit(1)
+        ).one_or_none()
     model = TenancyConfiguration(
         **values.model_dump(),
         id=uuid4(),

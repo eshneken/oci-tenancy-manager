@@ -678,3 +678,221 @@ def test_pending_check_retains_fresh_confirmed_findings(drift_case):
     assert view.issue_count == view.confirmed_issue_count == 1
     assert view.categories[0].state == "missing"
     assert drift_directory([view], ConfigurationDriftQuery()).total == 1
+
+
+# OCI observations expose positive coverage and matching counts, never raw policy or tag data.
+@pytest.mark.parametrize(
+    ("changed", "expected"), [(True, "matching"), (False, "drifted"), (None, "unavailable")]
+)
+def test_oci_configuration_projection_groups_exact_managed_objects(changed, expected):
+    from types import SimpleNamespace
+
+    from otm.configuration.observations import oci_configuration_results
+
+    keys = ("policy", "quota", "budget", "namespace", "tag:One", "default:One")
+    bindings = [SimpleNamespace(logical_key=key, object_ocid=key + "-id") for key in keys]
+    observed = {key: True for key in keys} | {"default:One": changed}
+    results, state = oci_configuration_results(bindings, observed)
+    assert state == expected
+    assert results[-1].binding_ocid == "namespace-id"
+    assert results[-1].complete is (changed is not None)
+    assert results[-1].observed == (
+        None
+        if changed is None
+        else '{"Matching managed objects": ' + ("3" if changed else "2") + "}"
+    )
+
+
+# OCI I/O starts outside the first SQL transaction and a changed assignment discards the result.
+@pytest.mark.parametrize("mode", ["complete", "revoked", "provider_error", "cancelled"])
+def test_oci_worker_fences_reads_and_seals_only_current_results(drift_case, mode):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    c = drift_case
+    open_transactions = []
+    snapshot = (c.operation, c.target, c.row, None)
+
+    # Track transaction ownership when the injected SDK boundary is reached.
+    @contextmanager
+    def transaction():
+        open_transactions.append(True)
+        try:
+            yield c.connection
+        finally:
+            open_transactions.pop()
+
+    c.worker.engine.begin.side_effect = transaction
+
+    # A real read guard must run before access; loss of authority outranks a provider result.
+    def observe(target, guard):
+        assert not open_transactions
+        guard()
+        if mode == "provider_error":
+            raise ValueError("synthetic remote failure")
+        keys = ("policy", "quota", "budget", "namespace")
+        return (
+            [SimpleNamespace(logical_key=key, object_ocid=key + "-id") for key in keys],
+            dict.fromkeys(keys, True),
+        )
+
+    c.worker.oci_observer = observe
+    latest = None if mode == "cancelled" else snapshot
+    if mode == "revoked":
+        latest = (c.operation, c.target, c.row, "AUTHORIZATION_CHANGED")
+    with (
+        patch.object(c.worker, "_target_snapshot", side_effect=[snapshot, latest, latest]),
+        patch("otm.configuration.drift_worker.expected_objects", return_value=c.desired),
+        patch("otm.configuration.drift_worker.save_check") as save,
+    ):
+        c.worker._target(c.operation["id"], c.target.tenancy_id)
+    if mode == "cancelled":
+        save.assert_not_called()
+    else:
+        assert save.call_args.args[4] == ("matching" if mode == "complete" else "unavailable")
+
+
+# Live repair preview uses only fresh exact current evidence for the selected editable fields.
+@pytest.mark.parametrize(
+    "case",
+    ["ready", "missing", "reserved", "aged", "stale_assignment", "old_evidence", "tag", "no_check"],
+)
+def test_preview_oci_repair_uses_sealed_selected_evidence(drift_case, monkeypatch, case):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from test_onboarding_baseline_oci import baseline_case, binding
+
+    from otm.configuration.observations import oci_configuration_results
+    from otm.configuration.repairs import preview_oci_repair
+
+    c = drift_case
+    p = baseline_case()
+    c.policy = c.policy.model_copy(update={"parent_tenancy_ocid": p.scope.parent_tenancy_ocid})
+    c.target = c.target.model_copy(
+        update={
+            "tenancy_ocid": p.scope.tenancy_ocid,
+            "parent_tenancy_ocid": p.scope.parent_tenancy_ocid,
+            "baseline_id": p.writer.baseline.id,
+        }
+    )
+    c.row.update(
+        provider_mode="oci",
+        tenancy_ocid=c.target.tenancy_ocid,
+        parent_tenancy_ocid=c.target.parent_tenancy_ocid,
+        baseline_version_id=c.target.baseline_id,
+    )
+    if case == "reserved":
+        c.row["operation_id"] = uuid4()
+    elif case == "stale_assignment":
+        c.row["revision"] += 1
+    inventory = tuple(binding(p, key) for key in p.writer.keys())
+    p.objects["budget"].data.amount = 762
+    observed = p.writer.observe_assigned(inventory, read_guard=Mock(), evidence=True)
+    if case == "old_evidence":
+        observed["budget"] = False
+    results, _ = oci_configuration_results(inventory, observed)
+    evidence = ConfigurationCheckEvidence(
+        check_id=uuid4(),
+        tenancy_id=c.target.tenancy_id,
+        state="drifted",
+        safe_code="CONFIGURATION_CHECK_COMPLETE",
+        context_hash="a" * 64,
+        checked_at=NOW - timedelta(days=2) if case == "aged" else NOW,
+        results=results,
+    )
+    stored = {"state": "drifted", "audit_hash": "b" * 64}
+    monkeypatch.setattr(
+        "otm.configuration.repairs.check_history",
+        Mock(return_value=() if case == "no_check" else ((stored, c.target, evidence),)),
+    )
+    monkeypatch.setattr(
+        "otm.configuration.repairs.published_baseline", Mock(return_value=p.writer.baseline)
+    )
+    monkeypatch.setattr("otm.configuration.repairs.capture_target", Mock(return_value=c.target))
+    c.connection.execute.return_value.mappings.return_value.one_or_none.return_value = (
+        None if case == "missing" else c.row
+    )
+    monkeypatch.setattr("otm.configuration.drift.check_operation", Mock(return_value=()))
+    service = SimpleNamespace(available_policy=lambda: c.policy, store=c.store)
+    selected = ["tags" if case == "tag" else "budget"]
+    if case != "ready":
+        error = (
+            "CONFIGURATION_TARGET_NOT_FOUND"
+            if case == "missing"
+            else "CONFIGURATION_REPAIR_BLOCKED"
+        )
+        with pytest.raises(OrganizationConflict, match=error):
+            preview_oci_repair(service, c.connection, c.policy.workspace_id, c.row["id"], selected)
+    else:
+        preview, (target,) = preview_oci_repair(
+            service,
+            c.connection,
+            c.policy.workspace_id,
+            c.row["id"],
+            selected,
+        )
+        assert target.repair_check_id == evidence.check_id
+        assert target.repair_categories == ("budget",)
+        assert json.loads(preview.repair_observed["budget"])["monthly_amount"] == "762"
+        assert json.loads(preview.repair_expected["budget"])["monthly_amount"] != "762"
+        assert set(target.repair_bindings) == {"policy", "quota", "budget", "tags"}
+
+
+# Fleet admission freezes only eligible OCI children, reusing the existing queue once.
+def test_oci_fleet_admits_only_eligible_assignments(drift_case):
+    c = drift_case
+    c.service.provider_mode = "oci"
+    rows = [
+        {
+            **c.row,
+            "id": uuid4(),
+            "provider_mode": "oci",
+            "name": name,
+            "tenancy_ocid": f"ocid1.tenancy.oc1..synthetic{name}",
+        }
+        for name in ("first", "second", "busy", "pending", "unsigned", "foreign")
+    ]
+    first, second, busy, pending, unsigned, foreign = rows
+    busy["operation_id"] = uuid4()
+    foreign["parent_tenancy_ocid"] = "ocid1.tenancy.oc1..syntheticforeignparent"
+
+    # Bad signer state excludes this child without blocking the independent scope.
+    def signing_guard(connection, workspace, identifier, at):
+        if identifier == unsigned["id"]:
+            raise OrganizationConflict("SIGNING_KEY_UNAVAILABLE")
+
+    c.service.signing_guard = Mock(side_effect=signing_guard)
+
+    # Keep synthetic bindings independent of the target identity chosen by admission.
+    def capture(connection, workspace, row, policy):
+        return c.target.model_copy(
+            update={
+                "tenancy_id": row["id"],
+                "tenancy_name": row["name"],
+                "tenancy_ocid": row["tenancy_ocid"],
+            }
+        )
+
+    mappings = c.connection.execute.return_value.mappings.return_value
+    mappings.one_or_none.return_value = None
+    mappings.one.return_value = c.grant
+    with (
+        patch("otm.configuration.drift.check_rows", return_value=rows),
+        patch("otm.configuration.drift.require_published_baseline") as publication,
+        patch.object(c.service, "pending", return_value={pending["id"]: uuid4()}),
+        patch("otm.configuration.drift.capture_target", side_effect=capture) as freeze,
+    ):
+        receipt = c.service.start(c.actor, ConfigurationCheckRequest(client_request_key=uuid4()))
+    publication.assert_called_once_with(c.connection, c.policy.workspace_id, mode="oci")
+    assert receipt.provider_mode == "oci"
+    c.queue.enqueue.assert_called_once_with(c.connection, receipt.operation_id)
+    assert [call.args[2]["id"] for call in freeze.call_args_list] == [first["id"], second["id"]]
+    event = next(
+        args[0].compile().params["data"]
+        for args, _ in c.connection.execute.call_args_list
+        if args[0].is_insert and args[0].table.name == "audit_event"
+    )
+    frozen = IntentEventData.model_validate_json(json.dumps(event)).intent
+    assert [item.tenancy_id for item in frozen.targets] == [first["id"], second["id"]]
+    assert frozen.target.tenancy_ocid is None

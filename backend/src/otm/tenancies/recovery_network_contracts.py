@@ -16,6 +16,10 @@ class RecoveryNetworkRequest(Contract):
     client_request_key: UUID
     preview_hash: Digest
     acknowledged: bool
+    # A cached network-only client cannot consent to an account replacement.
+    acknowledge_replacement: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 # A compact public preview describes the security change without exposing configured networks.
@@ -25,10 +29,11 @@ class RecoveryNetworkPreview(Contract):
     preview_hash: Digest
     desired_fingerprint: Digest
     observed_fingerprint: Digest
-    current_network_count: int = Field(ge=1, le=64)
+    current_network_count: int | None = Field(ge=1, le=64)
     desired_network_count: int = Field(ge=1, le=64)
     expires_at: UtcInstant
-    provider_mode: Literal["simulated"] = "simulated"
+    provider_mode: Literal["simulated", "oci"] = "simulated"
+    full_replacement: bool = False
 
 
 # Scope, source and desired revision are immutable; secrets and CIDRs remain outside this intent.
@@ -46,6 +51,13 @@ class RecoveryNetworkIntent(Contract):
     preview_hash: Digest
     target: ConfigurationOperationTarget
     expires_at: UtcInstant
+    # Historical OCI and simulator network-only operations keep their exact intent bytes.
+    full_replacement: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    replacement_condition: Literal["user_absent", "grants", "console"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     # Persisted internal metadata cannot redirect a repair to another workspace or tenancy.
     @model_validator(mode="after")
@@ -54,6 +66,9 @@ class RecoveryNetworkIntent(Contract):
             self.workspace_id != self.snapshot.subjects[1].workspace_id
             or self.target.tenancy_ocid != self.snapshot.subjects[1].tenancy_ocid
             or self.desired_fingerprint != self.snapshot.recovery_console_fingerprint
+            or self.full_replacement
+            and self.snapshot.provider_mode != "oci"
+            or bool(self.full_replacement) != (self.replacement_condition is not None)
         ):
             raise ValueError("RECOVERY_NETWORK_INTENT_INVALID")
         return self

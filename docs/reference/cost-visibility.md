@@ -97,6 +97,32 @@ identity instead contains child/OCID, parent/org, managed Budget OCID, access bi
 profile. Baseline/override edits, month rollover and retry/age setting changes alone do not reopen a
 continuing incident. A normalized observation from that stable source resets it.
 
+## OCI on individual Tenancy Details
+
+On 8445, **Refresh costs** submits a single registered child's request to the existing cost worker.
+The service snapshots its assigned configuration, current authority and the budget OCID from sealed
+onboarding, successor or repair evidence. Opening the panel reads stored observations only.
+
+The normal provider path is three GETs. Vault secret metadata and the exact pinned bundle load
+the current child signer. One GetBudget in that child's verified home region supplies observed
+budget amount, actual spend and full-cycle forecast together. The adapter verifies the owned budget,
+root compartment and exact budget target. It does not list budgets, fetch unrelated configuration
+objects, update budgets or request spend recalculation. [Oracle Budget response fields](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/budget/models/oci.budget.models.Budget.html)
+
+Each eligible GET has one bounded retry owner. The Budget request reuses the same child signer
+and client on retry. Definitive denial, TLS or changed binding stops that read. The owned attempt,
+assignment and signer are rechecked around provider reads and before publication. OCI composition
+disables operation-level read retries and collects no daily or fleet jobs on 8445.
+
+The active 8445 profile is qualified USD with a calendar-month day-one budget. A valid Budget
+response can precede spend calculation. When both spend amounts and the computation time are
+absent, the panel displays the returned budget in USD as partial data, with the spend fields and
+source period unavailable. It never substitutes zero or a retrieval time for an OCI calculation.
+
+A scoped read-only probe returned the managed USD budget with the expected cycle and absent
+actual/forecast on the tested child. Native operator qualification of the panel and a response
+with all three amounts remain pending in the [real OCI manifest](../how-to/real-oci-test-manifest.md#individual-tenancy-details-operator-tracker).
+
 ## Failure emails and settings
 
 D48 acquisition emails use the existing outbox and **Email delivery** audit category. After bounded

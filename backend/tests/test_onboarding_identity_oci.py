@@ -13,12 +13,13 @@ from otm.providers.onboarding_identity_oci import (
     ChildIdentityBlocked,
     ChildIdentityScope,
     ChildIdentityWriter,
+    ChildUserCreateThrottled,
     ChildUserRequest,
 )
 
 
 # Construct SDK response models against a verified synthetic child; all actual I/O is replaced.
-def identity_case(purpose="automation", *, owner_profile="email-1"):
+def identity_case(purpose="automation", *, owner_profile="email-1", member_full_capabilities=None):
     scope = ChildIdentityScope(
         parent_tenancy_ocid="ocid1.tenancy.oc1..syntheticparent",
         tenancy_ocid="ocid1.tenancy.oc1..syntheticchild",
@@ -29,10 +30,11 @@ def identity_case(purpose="automation", *, owner_profile="email-1"):
         workspace_id="synthetic",
         operation_id=UUID(int=1),
         purpose=purpose,
-        user_name="owner@example.test" if purpose == "owner" else "otm-" + purpose,
+        user_name="owner@example.test" if purpose in {"owner", "member"} else "otm-" + purpose,
         display_name="Synthetic account",
         contact=mail.route("owner@example.test"),
         owner_profile=owner_profile if purpose == "owner" else None,
+        member_full_capabilities=member_full_capabilities,
     )
     identity, client = Mock(), Mock()
     endpoint = "https://idcs-" + "a" * 32 + ".identity.oraclecloud.com"
@@ -55,7 +57,7 @@ def identity_case(purpose="automation", *, owner_profile="email-1"):
         "canUseDbCredentials": False,
         "canUseConsole": purpose != "automation",
     }
-    if purpose == "owner" and owner_profile == "email-1":
+    if (purpose == "owner" and owner_profile == "email-1") or member_full_capabilities:
         expected = dict.fromkeys(expected, True)
     aliases = oci.identity_domains.models.ExtensionCapabilitiesUser().attribute_map
     caps = oci.identity_domains.models.ExtensionCapabilitiesUser(
@@ -97,7 +99,7 @@ def identity_case(purpose="automation", *, owner_profile="email-1"):
 
 
 # Distinct purposes receive distinct stable request tokens and only their required capabilities.
-@pytest.mark.parametrize("purpose", ["automation", "recovery", "owner"])
+@pytest.mark.parametrize("purpose", ["automation", "recovery", "owner", "member"])
 def test_create_and_reconcile_exact_user(purpose):
     c = identity_case(purpose)
     password = (
@@ -113,7 +115,7 @@ def test_create_and_reconcile_exact_user(purpose):
     extension = "urn:ietf:params:scim:schemas:oracle:idcs:extension:user:User"
     assert payload[extension] == {
         "isFederatedUser": False,
-        "bypassNotification": purpose != "owner",
+        "bypassNotification": purpose not in {"owner", "member"},
     }
     capabilities = payload["urn:ietf:params:scim:schemas:oracle:idcs:extension:capabilities:User"]
     assert capabilities["canUseApiKeys"] == (purpose in {"automation", "owner"})
@@ -124,6 +126,46 @@ def test_create_and_reconcile_exact_user(purpose):
     assert "synthetic-strong-password" not in binding.model_dump_json()
     c.client.create_user.assert_called_once()
     assert c.client.create_user.call_args.kwargs["opc_retry_token"] != str(c.request.operation_id)
+
+
+# Full-capability members receive and independently verify the owner-equivalent account flags.
+def test_new_member_enables_and_verifies_all_oci_account_capabilities():
+    c = identity_case("member", member_full_capabilities=True)
+    binding = c.writer.create(c.request, before_send=Mock(), scope_verified=True)
+    payload = c.client.create_user.call_args.kwargs["user"]
+    capabilities = payload["urn:ietf:params:scim:schemas:oracle:idcs:extension:capabilities:User"]
+    assert len(capabilities) == 8 and all(capabilities.values())
+    caps = c.user.urn_ietf_params_scim_schemas_oracle_idcs_extension_capabilities_user
+    caps.can_use_api_keys = False
+    with pytest.raises(ChildIdentityBlocked, match="CHILD_USER_UNVERIFIED"):
+        c.writer.inspect(binding, c.request, read_guard=Mock())
+
+
+# An exact acknowledged SCIM identity may appear after the create response.
+def test_new_member_readback_retries_visibility_without_creating_again(monkeypatch):
+    from otm.providers import read_backoff_oci
+
+    c = identity_case("member", member_full_capabilities=True)
+    binding = c.writer.create(
+        c.request, before_send=Mock(), scope_verified=True, capture_receipt=Mock()
+    )
+    c.client.get_user.side_effect = [
+        oci.exceptions.ServiceError(404, "NotFound", {}, "synthetic"),
+        SimpleNamespace(data=c.user),
+    ]
+    monkeypatch.setattr(read_backoff_oci, "read_sleep", Mock())
+    guard = Mock()
+    assert (
+        c.writer.inspect(binding, c.request, read_guard=guard, acknowledged_create=True) == binding
+    )
+    assert c.client.get_user.call_count == guard.call_count == 2
+    c.client.create_user.assert_called_once()
+
+
+# The member flag cannot change an operational account or bypass its purpose-based controls.
+def test_full_member_capabilities_cannot_be_applied_to_automation():
+    with pytest.raises(ValueError, match="CHILD_MEMBER_PROFILE_CHANGED"):
+        identity_case("automation", member_full_capabilities=True)
 
 
 # A wrong endpoint or owning tenancy is rejected before a directory read or account write.
@@ -485,3 +527,23 @@ def test_owner_profile_rejects_forged_identity(damage):
         data["contact"] = c.mail.route(None)
     with pytest.raises(ValueError):
         ChildUserRequest.model_validate(data)
+
+
+# The retryable signal applies only to an actual CreateUser 429, never a late read or ACK failure.
+@pytest.mark.parametrize("failure", ["create_429", "create_500", "capture_429"])
+def test_create_throttling_classification_is_confined_to_the_oci_write(failure):
+    c = identity_case("recovery")
+    status = 500 if failure == "create_500" else 429
+    service_error = oci.exceptions.ServiceError(status, "Synthetic", {}, "synthetic private body")
+    capture = Mock()
+    if failure == "capture_429":
+        capture.side_effect = service_error
+    else:
+        c.client.create_user.side_effect = service_error
+    gate = Mock()
+    with pytest.raises(ChildIdentityBlocked) as raised:
+        c.writer.create(c.request, before_send=gate, capture_receipt=capture, scope_verified=True)
+    assert isinstance(raised.value, ChildUserCreateThrottled) == (failure == "create_429")
+    assert "private" not in str(raised.value)
+    c.client.create_user.assert_called_once()
+    gate.assert_called_once()

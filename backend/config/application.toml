@@ -51,11 +51,12 @@ logo_url = "/branding-assets/atlas-wordmark.png"
 icon_url = "/branding-assets/atlas-icon.png"
 
 [costs]
-# Local simulator only; production currency/calendar behavior requires live provider qualification.
+# Simulator profile. The laptop OCI runtime selects oci-usd-utc-1 for qualified USD billing.
 profile = "simulated-usd-utc-1"
 # Retrieval and calculation age limits in seconds, 1–604800, independently checked.
 retrieval_max_age_seconds = 86400
 # Provider calculation age in seconds, 1–604800; a new retrieval does not renew old source facts.
 source_max_age_seconds = 86400
 # Read retry delays, 0–2 entries, each 1–3600 seconds; no local daily scheduler is started.
+# Laptop OCI overrides these durable delays with exact GET retries.
 retry_delays_seconds = [30, 120]

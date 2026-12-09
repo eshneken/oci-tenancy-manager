@@ -1,6 +1,19 @@
 {
   "additionalProperties": false,
   "properties": {
+    "acknowledge_replacement": {
+      "anyOf": [
+        {
+          "const": true,
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Acknowledge Replacement"
+    },
     "acknowledged": {
       "title": "Acknowledged",
       "type": "boolean"

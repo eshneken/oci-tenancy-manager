@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 from sqlalchemy import select
+from sqlalchemy.exc import NoResultFound
 
 from otm.contracts import Contract, Text, UtcInstant
 from otm.providers.required_user_contracts import DomainOcid, UserOcid
@@ -55,7 +56,7 @@ class RequiredUsersDirectory(Contract):
     signing_rotation_available: bool = False
     tenancy_id: UUID
     tenancy_status: Literal["pending", "active", "terminating", "terminated", "failed", "cancelled"]
-    provider_mode: Literal["simulated"]
+    provider_mode: Literal["simulated", "oci"]
     check_available: bool = False
     check_unavailable_reason: (
         Literal["not_configured", "tenancy_inactive", "tenancy_busy", "provider_unavailable"] | None
@@ -109,8 +110,40 @@ def required_user_records(connection, workspace, child):
             or user["identity_domain_binding_id"] != domain["id"]
             or user["state"] not in {"active", "retired"}
             or user["state"] != domain["state"]
-            or user["source_evidence_event_id"] != domain["source_evidence_event_id"]
         ):
+            raise RuntimeError("REQUIRED_USER_RECORDS_UNAVAILABLE")
+        if child["provider_mode"] == "oci" and purpose == "recovery" and user["generation"] > 1:
+            from otm.tenancies.recovery_replacement_records import recovery_replacement_for_binding
+
+            try:
+                proof = recovery_replacement_for_binding(connection, user)
+            except (NoResultFound, ValueError):
+                raise RuntimeError("REQUIRED_USER_RECORDS_UNAVAILABLE") from None
+            target = proof.next.location.target
+            if (
+                proof.plan.registration_id != domain["created_operation_id"]
+                or target.domain_ocid != domain["provider_ocid"]
+                or target.tenancy_ocid != child["tenancy_ocid"]
+                or target.parent_tenancy_ocid != child["parent_tenancy_ocid"]
+                or target.organization_id != child["organization_id"]
+            ):
+                raise RuntimeError("REQUIRED_USER_RECORDS_UNAVAILABLE")
+        elif child["provider_mode"] == "oci" and purpose == "automation" and user["generation"] > 1:
+            from otm.tenancies.automation_replacement_records import replacement_for_binding
+
+            try:
+                proof = replacement_for_binding(connection, user)
+            except (NoResultFound, ValueError):
+                raise RuntimeError("REQUIRED_USER_RECORDS_UNAVAILABLE") from None
+            if (
+                proof.registration_id != domain["created_operation_id"]
+                or proof.target.domain_ocid != domain["provider_ocid"]
+                or proof.target.tenancy_ocid != child["tenancy_ocid"]
+                or proof.target.parent_tenancy_ocid != child["parent_tenancy_ocid"]
+                or proof.target.organization_id != child["organization_id"]
+            ):
+                raise RuntimeError("REQUIRED_USER_RECORDS_UNAVAILABLE")
+        elif user["source_evidence_event_id"] != domain["source_evidence_event_id"]:
             raise RuntimeError("REQUIRED_USER_RECORDS_UNAVAILABLE")
         records.append(
             RequiredUserRecord(

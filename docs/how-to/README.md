@@ -1,5 +1,23 @@
 # How-to and review procedures
 
+- [OCI recovery repair qualification](real-oci-test-manifest.md#full-oci-recovery-replacement-qualification) — account replacement, canonical Console names and detached Console cleanup and recovery write backoff.
+
+[Shared OCI write backoff qualification](real-oci-test-manifest.md#shared-oci-write-backoff-qualification) tracks live results for the newly connected writes.
+
+- [Exact retired Vault version cleanup](../reference/oci-read-retry-audit.md#exact-retired-vault-version-cleanup--3-december-2026) — predecessor receipt, one-send scheduling and separate cleanup disposition; [live qualification Pending](real-oci-test-manifest.md#retired-vault-version-worker-cleanup--3-december-2026).
+- [Parent Vault cleanup after OCI termination](../reference/tenancy-deletion.md#parent-vault-cleanup) — verified user removal, Vault retention, and runtime signer qualification.
+- [Post-merge Vault policy qualification](laptop-oci-development.md#post-merge-vault-cleanup-policy-qualification) — verify the existing development grant in the protected Terraform plan.
+
+- [Simplified signing rotation](../reference/oci-read-retry-audit.md#simplified-signing-rotation--3-december-2026) — current four-GET candidate proof, one-send CURRENT/retirement and 41-GET source model; [live qualification Pending](real-oci-test-manifest.md#simplified-signing-rotation--3-december-2026).
+
+- [Candidate proof endpoint propagation](real-oci-test-manifest.md#candidate-proof-endpoint-propagation--3-december-2026) — exact-candidate authentication recovery across proof reads.
+
+- [Staging exception recovery and held resume](real-oci-test-manifest.md#staging-exception-recovery-and-original-operation-resume--3-december-2026) — original version reconciliation, guarded resume and live qualification.
+
+- [Confirmed signing-key CURRENT publication](real-oci-test-manifest.md#confirmed-signing-key-current-publication--3-december-2026) — exact confirmed version, one conditional promotion and read-only replay.
+
+- [Automatic signing propagation qualification](real-oci-test-manifest.md#automatic-signing-rotation-propagation--3-december-2026) — bounded native deferral, exact receipts and pending live verification.
+
 - [Vault retirement readback correction](real-oci-test-manifest.md#vault-retirement-readback-correction--2-december-2026) — verified live scheduling propagation and retained acknowledgement qualification.
 - [Second-child completion and owner restoration](real-oci-test-manifest.md#second-child-finalization-and-owner-restoration--2-december-2026) — verified cleanup, preserved history and pending fresh-flow qualification.
 - [Bootstrap credential order qualification](real-oci-test-manifest.md#bootstrap-credential-order-qualification--2-december-2026) — full setup with bootstrap, permanent verification before retirement, and preserved live review state. [Bounded verification](../reference/tenancy-onboarding.md#bounded-finalization-verification) documents the separate baseline and access windows.
@@ -21,6 +39,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Stakeholder demo script](stakeholder-demo.md) — natural 30-minute flow, 12-minute route, presenter cues and three synthetic CSVs; preserve saved data and rehearse installed capabilities
 
 - [Real OCI manual test manifest](real-oci-test-manifest.md) — maintain pending live-only cases for every slice
+- [Full OCI recovery replacement qualification](real-oci-test-manifest.md#full-oci-recovery-replacement-qualification) — managed policy, missing grants, missing account and Vault CURRENT cases.
 - [Pending shared-import adoption qualification](real-oci-test-manifest.md#shared-import-existing-user-adoption) — exact existing users, multiple/shared scopes, full lifecycle and read-only drift
 - [Hosted administrator runbooks](hosted-administration.md) — design-stage application, infrastructure, combined/settings updates and backup/restore procedures; implementation and staging walkthrough required before live use
 - [Terraform state bootstrap](terraform-state-bootstrap.md) — operator setup, [exchange rollover](terraform-state-bootstrap.md#github-exchange-client-rollout), [GitHub identity policy ownership](terraform-state-bootstrap.md#domain-owned-github-identity-policy), [named development workflow subject](terraform-state-bootstrap.md#named-development-workflow-subject), [runtime application policy delegation](terraform-state-bootstrap.md#runtime-application-policy-delegation), and [hosted reader-policy permissions](terraform-state-bootstrap.md#hosted-reader-policy-writes)
@@ -30,6 +49,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Platform versions and image selection](platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` pins, automatic image resolution and private staging-to-production image handoff
 - [Pending credential-security qualification](real-oci-test-manifest.md#credential-security-lifecycles) — recovery-console CIDR boundary and 30-day automation-key retirement
 - [Local review: Required users and manual Check now](required-users-runbook.md) — fresh simulated create/import, result provenance and historical unqualified records; [inventory summary follow-up](required-users-runbook.md#inventory-summary-source-checkpoint) is ready in the upgraded main preview
+- [Replace the automation account](required-users-runbook.md#replace-the-automation-account) — guided OCI replacement, signing cutover and user recheck.
 - [Manual check: baseline updates](baseline-update-runbook.md)
 - [Manual review: configuration drift visibility](configuration-drift-runbook.md), including
   [pending real-OCI drift/repair tests and automated coverage](configuration-drift-runbook.md#pending-real-oci-manual-validation),
@@ -110,3 +130,21 @@ records the completed isolated email test and the next-child setup checkpoint.
 [Handoff propagation backoff checkpoint](real-oci-test-manifest.md#handoff-propagation-backoff-checkpoint--2-december-2026) records verification, retry qualification and the pending setup confirmation.
 
 - [Duplicate-name fallback checkpoint](real-oci-test-manifest.md#duplicate-name-fallback-checkpoint--2-december-2026) — targeted 8445 qualification, laptop signup preflight and pending live qualification of duplicate responses and automatic bootstrap cleanup.
+
+Initial identity readiness: [initial first-use pause](../reference/oci-read-retry-audit.md#initial-identity-propagation-pause--3-december-2026); one fresh 8445 rotation completed without intervention, with CURRENT promotion and old-key retirement independently verified.
+
+[Fresh uninterrupted signing rotation](real-oci-test-manifest.md#fresh-uninterrupted-signing-rotation--3-december-2026) records the successful 8445 run and remaining diagnostic limits.
+
+[Ten-second initial rotation pause](../reference/oci-read-retry-audit.md#ten-second-initial-pause-experiment) records four candidate 401 continuations and completion after one user resume.
+
+[Thirty-second initial rotation pause preparation](../reference/oci-read-retry-audit.md#thirty-second-initial-pause-preparation) records five candidate continuations and completion after one user resume.
+
+[Sixty-second initial rotation pause preparation](../reference/oci-read-retry-audit.md#sixty-second-initial-pause-preparation) records four candidate 401 continuations and completion after one user resume; the queued-resume status fix remains installed.
+
+[Accepted OCI resume status](../reference/signing-key-rotation.md#accepted-oci-resume-status) keeps metadata polling active without changing held provider-read authority.
+
+[120-second initial rotation pause preparation](../reference/oci-read-retry-audit.md#120-second-initial-pause-preparation) completed automatically on 8445 in 8:59 with four candidate 401 waits, CURRENT 8 and old-key retirement verified.
+
+[120-second live result and client isolation](../reference/oci-read-retry-audit.md#120-second-live-result-and-client-isolation) records the five-run comparison and fresh-client regression.
+
+[240-second initial rotation pause preparation](../reference/oci-read-retry-audit.md#240-second-initial-pause-preparation) records the next user-requested experiment and bounded four-minute browser check.

@@ -1,6 +1,6 @@
 # Tenancy overrides and staged baseline reviews
 
-Qualified local simulation · Both saved instances upgraded to 0016 · Real OCI remains unqualified
+Qualified local simulation · Single-tenancy OCI overrides on the 8445 development path
 
 [Baseline authoring](baseline-authoring.md) · [Existing update engine](configuration-updates.md) ·
 [Accepted configuration design](../engineering-design/03-templates-and-drift.md) ·
@@ -13,8 +13,8 @@ A tenancy can independently inherit or override its complete authored policy lis
 list and positive whole-unit monthly budget amount. An override is an explicit full replacement of
 that category, not an appended statement, automatic merge or mutation of a published baseline.
 Tags always inherit. Currency, period, namespace, parent, provider scope and required identity/access
-are not editable override fields. The existing simulator remains explicit; no OCI call, credential
-or real managed-object qualification is introduced.
+are not editable override fields. The simulator and OCI use the same review and admission contract.
+[The OCI path](#single-tenancy-oci-application) uses the exact resources registered during onboarding.
 
 One immutable accepted tenancy-configuration revision keeps baseline and all three nullable override
 values together. Desired configuration and last fully verified configuration are separate heads,
@@ -410,3 +410,49 @@ assigned baseline plus immutable accepted overrides for expected read evidence. 
 budget inheritance or a draft edit does not change what that assignment means. Checks never save
 an override, create a configuration revision or repair an object. Full four-category authorized
 coverage is required before drift confirmation/resolution.
+
+## Single-tenancy OCI application
+
+An active OCI tenancy with an assigned published baseline exposes its existing Overrides panel.
+The API accepts only a reviewed single-child override, preserving the tenancy's assigned baseline.
+The administrator authors full policy and quota statement lists. The worker updates the pinned
+application policy and quota only, preserving separate automation/recovery group and domain grants.
+The budget updates only the amount, from 1 through 999,999,999,999 whole units in the established
+currency and monthly period. [Oracle Budget Amount limits](https://docs.oracle.com/en-us/iaas/Content/Billing/Tasks/create-budget.htm)
+
+The runtime uses the child's current automation credential and verified home region. For an
+effective change, it reads the exact Vault secret and version once, independently establishes the
+child tenancy once, and reads each changed policy, quota, or budget to verify ownership and obtain
+its current ETag. An already matching object requires no update. Otherwise the worker records
+a possible dispatch, sends one conditional update with SDK retries disabled, and independently
+reads back the exact object's desired value. The normal path for M changed categories is
+3 + 2M GETs and M conditional updates. A no-op revision requires no OCI requests. There are no
+list calls, work-request polls, or writes to unchanged categories, tag defaults, or access grants.
+The [read retry audit](oci-read-retry-audit.md#oci-tenancy-override-application) describes failure handling.
+
+Migration 0049 adds a narrowly scoped database transition for API reservation of a reviewed
+OCI override and worker-only evidence for verified completion. The existing operation step can
+record unknown effects; the migration adds no tables.
+
+The existing operation step retains verified categories and possible dispatches. Resuming after a
+possible update reconciles that exact object by GET. It never repeats that update. Unknown effects
+retain the tenancy reservation and previous verified head until independent readback. Clearing an
+override restores that category's assigned baseline value. Configuration check loads the immutable
+accepted override revision and uses its effective values wherever it replaces the baseline. The
+rest of the assigned recipe continues to govern the check.
+
+The native worker and restricted API/worker roles are tested with synthetic provider responses.
+A live OCI mutation for policy, quota, and budget is a separate qualification case.
+
+A definitive HTTP 400 from the conditional update is recorded as a rejection. When the rejected
+write was the sole dispatch and the prior assignment was current, Atlas restores the prior
+desired pointer, preserves its verification fields, and releases the tenancy for a corrected
+submission. The rejected revision remains in immutable history. If an earlier category was
+verified in the same operation, the reservation stays held for review of the partial result.
+Ambiguous responses retain read-only reconciliation. Migration 0050 guards the rejection
+transition using the exact worker outcome and checkpoint, with no table changes.
+
+Operation Details shows the initial attempt plus explicit resumes for an OCI override. Recording
+a dispatch checkpoint and then its outcome does not count as two attempts. A terminal rejection
+shows Failed. A partial or unresolved operation retains Needs attention. The display uses existing
+audit history and does not rewrite stored step records.

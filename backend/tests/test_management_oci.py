@@ -245,3 +245,121 @@ def test_management_sources_require_complete_verified_worker_receipts(monkeypatc
         assert len(result[-1]) == len(count) == 15
         assert all("baseline:" + canonical_hash(key) in count[-3 + i] for i, key in enumerate(keys))
         assert steps.authorize.call_count == 15
+
+
+# A later check uses only the registered, exact setup receipt and its authenticated actor.
+@pytest.mark.parametrize(
+    "damage",
+    [
+        None,
+        "replacement",
+        "foreign_replacement",
+        "digest",
+        "actor",
+        "assignment",
+        "missing",
+        "promoted",
+        "broken_graph",
+    ],
+)
+def test_registered_baseline_receipts_use_sealed_setup(damage, monkeypatch):
+    from test_onboarding_baseline_oci import baseline_case, binding
+
+    from otm.tenancies.management_oci import registered_baseline_receipts
+    from otm.tenancies.setup_oci_contracts import ChildSetupEvidence, ChildSetupPlan
+    from otm.tenancies.setup_oci_inputs import ChildBaselineInput
+
+    c, baseline = management_case(monkeypatch), baseline_case()
+    scope = baseline.scope.model_copy(
+        update={
+            "tenancy_ocid": c.scope.tenancy_ocid,
+            "parent_tenancy_ocid": c.scope.parent_tenancy_ocid,
+        }
+    )
+    inputs = ChildBaselineInput(
+        scope=scope, baseline=baseline.writer.baseline, logical_key="policy"
+    )
+    plan = ChildSetupPlan(
+        step_key="oci:baseline:" + canonical_hash("policy"),
+        scope=c.scope,
+        input_hash=canonical_hash(inputs.model_dump(mode="json")),
+        inputs=inputs,
+        baseline_id=inputs.baseline.id,
+    )
+    receipt = binding(baseline, "policy").model_copy(update={"tenancy_ocid": scope.tenancy_ocid})
+    evidence = ChildSetupEvidence(
+        safe_code="OCI_SETUP_VERIFIED",
+        operation_id=c.genesis.operation_id,
+        attempt_id=uuid4(),
+        operation_revision=1,
+        plan=plan,
+        receipt=receipt,
+    )
+    data = evidence.model_dump(mode="json")
+    row = {
+        "data": data,
+        "data_hash": canonical_hash(data) if damage != "digest" else "0" * 64,
+        "actor_subject": "otm-worker:oci-onboarding" if damage != "actor" else "foreign",
+        "actor_snapshot": {"kind": "worker", "subject": "oci-onboarding"},
+    }
+    c.connection.execute.return_value.mappings.return_value = [] if damage == "missing" else [row]
+    replacement = receipt.model_copy(
+        update={
+            "object_ocid": "ocid1.policy.oc1..replacement",
+            **(
+                {"tenancy_ocid": scope.parent_tenancy_ocid}
+                if damage == "foreign_replacement"
+                else {}
+            ),
+        }
+    )
+    c.connection.scalar.return_value = (
+        {"oci_replacements": {"policy": replacement.model_dump(mode="json")}}
+        if damage in {"replacement", "foreign_replacement"}
+        else None
+    )
+    assigned = inputs.baseline.id if damage != "assignment" else uuid4()
+    if damage in {"promoted", "broken_graph"}:
+        from otm.providers.onboarding_baseline_oci import ChildBaselineWriter
+
+        successor_baseline = inputs.baseline.model_copy(update={"id": uuid4()})
+        scope = scope.model_copy(update={"ownership_baseline_id": inputs.baseline.id})
+        writer = ChildBaselineWriter(scope, successor_baseline, None, None, None, None)
+        promoted = writer.assignment_bindings(
+            {
+                key: binding(baseline, key).model_copy(update={"tenancy_ocid": scope.tenancy_ocid})
+                for key in baseline.writer.keys()
+            }
+        )
+        if damage == "broken_graph":
+            promoted["default:Environment"] = promoted["default:Environment"].model_copy(
+                update={"parent_ocid": "ocid1.tagdefinition.oc1..other"}
+            )
+        c.connection.scalar.return_value = {
+            "oci_assignment": {
+                "baseline_id": str(successor_baseline.id),
+                "bindings": {key: value.model_dump(mode="json") for key, value in promoted.items()},
+            }
+        }
+        monkeypatch.setattr(
+            "otm.tenancies.management_oci.published_baseline", Mock(return_value=successor_baseline)
+        )
+        if damage == "broken_graph":
+            with pytest.raises(ValueError, match="OCI_BASELINE_REPLACEMENT_CHANGED"):
+                registered_baseline_receipts(c.connection, c.genesis, successor_baseline.id)
+        else:
+            assert registered_baseline_receipts(c.connection, c.genesis, successor_baseline.id) == (
+                scope,
+                successor_baseline,
+                tuple(promoted.values()),
+            )
+        return
+    if damage in {None, "replacement"}:
+        assert registered_baseline_receipts(c.connection, c.genesis, assigned) == (
+            scope,
+            inputs.baseline,
+            (replacement if damage == "replacement" else receipt,),
+        )
+    else:
+        with pytest.raises(ValueError, match="OCI_BASELINE_(SOURCE|REPLACEMENT)_"):
+            registered_baseline_receipts(c.connection, c.genesis, assigned)

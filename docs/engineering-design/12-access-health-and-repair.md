@@ -94,18 +94,25 @@ and provider pilot; no destructive probe is run simply to make the UI green.
 
 | Condition | Offered action | Completion boundary |
 |---|---|---|
-| Recovery user confirmed missing, automation sufficient | Preview → accepted recreate-user/grants operation | New binding and grants verified; exact-user MFA exemption, current CIDR deny-outside rules and same-account custody/sign-in qualification required before readiness; no recovery MFA-enrollment requirement |
-| Required grant differs, signer sufficient for exact change | Preview exact grant/policy delta | Current scoped observation matches; coordinate the one managed policy revision if it changes |
+| Recovery identity, required grants, or managed Console controls confirmed missing or changed | Preview and accept full recovery replacement | Independent child administrator access and a staged password before cutover. Verify the new account, both admin grants, recovery-only Console rules, and Vault CURRENT before publishing the replacement. |
 | Automation cannot authenticate / cannot verify authority | Guidance only; restore through qualified independent recovery/manual process | Fresh authorized evidence, then new preview; no parent-membership bypass |
 | User present but recovery exemption/custody unqualified | Verify exact recovery-only sign-in policy and independent procedure | Evidence of policy scope/precedence, custody and successful recovery checks; never inferred from presence or password retrieval |
 | Repair write result unknown | Reconciliation in Operations; no duplicate create | Qualified exact-target reconciliation establishes effect before retry or binding replacement |
 | Assignment retired / tenancy terminating after preview | Refuse obsolete repair | Never recreate intentionally offboarded access or mutate a protected/terminating tenancy |
 
-Recreation changes the bound provider ID. Preserve the retired binding generation and connect the new
-one; do not rewrite historical observations or adopt an owner-created same-name user. New recovery
-password material is generated/staged inside Vault before provider application; it is not in the
-repair preview, job payload or audit. Unknown writes retain both candidate/prior nonsecret references
-until reconciled. User/grant repair cannot delete workload resources or compartments.
+Replacement changes the bound provider ID. Preserve the retired binding generation, historical
+observations, and the original secret's ownership. Stage a password as a pending version on that
+exact secret before deleting the old account. An already-absent account requires positive child
+inventory evidence and an available `otm-recovery` username. An unrelated account using that name
+blocks the operation. If the old account exists, verify independent child administration and the
+current child Console policy before the approved cutover gap. Leave the automation identity and its
+assignments in place.
+
+Build the replacement account's recovery-only Console rules and swap them into the existing policy
+with a conditional update. Preserve both seeded Oracle MFA rules. A missing or changed shared Oracle
+Console policy requires separate restoration of the tenant-wide controls before this recovery-only
+operation can continue. Keep password values out of the repair preview, job payload, and audit. Unknown
+writes retain the original fenced attempt and use exact read-only reconciliation where available.
 
 A verified missing/change episode records an initial notification intent to the configured owner,
 manager and designees, with administrator routing/fallback as needed. Repeated observations of the same

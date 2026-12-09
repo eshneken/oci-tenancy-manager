@@ -352,9 +352,16 @@ def test_attention_retains_checkpoint_and_original_job():
         checked_at=c.clock(),
     ).model_dump(mode="json")
     c.worker.locked = Mock(return_value=c.values)
-    c.connection.execute.return_value = result(c.step)
+    data = c.step["last_outcome"]
+    evidence = dict(
+        data=data,
+        data_hash=canonical_hash(data),
+        actor_subject="otm-worker:signing-key",
+        actor_snapshot={"kind": "worker", "subject": "signing-key"},
+    )
+    c.connection.execute.side_effect = [result(c.step), result(evidence)] + [result(None)] * 8
     c.worker.fail(c.identifier, c.command.context, "SIGNING_KEY_UNAVAILABLE")
-    proof = c.connection.execute.call_args_list[1].args[0].compile().params["data"]
+    proof = c.connection.execute.call_args_list[2].args[0].compile().params["data"]
     assert proof["checkpoint"] == c.step["last_outcome"]["checkpoint"]
     assert proof["state"] == "attention"
     c.worker.enqueuer.enqueue.assert_not_called()
@@ -393,14 +400,22 @@ def test_worker_normalizes_provider_failure():
 
 # A restart must recover the exact sealed checkpoint; altered cached outcomes cannot resume writes.
 @pytest.mark.parametrize("tampered", [False, True])
-def test_begin_recovers_sealed_checkpoint(tampered):
+@pytest.mark.parametrize("early", [False, True])
+def test_begin_recovers_sealed_checkpoint(tampered, early):
     c = worker_case()
     c.child["operation_id"] = c.identifier
     c.worker.locked = Mock(return_value=c.values)
     c.worker.current = Mock(return_value=True)
     checkpoint = SigningRotationState(
-        old=c.old, phase="upload", candidate=c.candidate, upload_dispatched=True
+        old=c.old,
+        phase="upload",
+        candidate=c.candidate,
+        upload_dispatched=True,
+        propagation_attempts=1,
+        propagation_not_before=c.clock() + timedelta(seconds=10) if early else None,
     )
+    if early:
+        c.row.update(state="waiting", wait_reason="signing_propagation")
     data = SigningKeyEvidence(
         operation_id=c.identifier,
         credential_id=c.head["id"],
@@ -430,7 +445,12 @@ def test_begin_recovers_sealed_checkpoint(tampered):
             c.worker.begin(c.identifier)
     else:
         ticket = c.worker.begin(c.identifier)
-        assert ticket[3] == checkpoint and ticket[2].execution_generation == 2
+        if early:
+            assert ticket is None
+            assert c.connection.execute.call_count == 2
+            c.worker.enqueuer.enqueue.assert_not_called()
+        else:
+            assert ticket[3] == checkpoint and ticket[2].execution_generation == 2
 
 
 # A terminated child cancels future maintenance without resurrecting identities or credentials.
@@ -680,3 +700,223 @@ def test_recovery_wait_keeps_only_untouched_keys_usable(mode):
         c.worker.enqueuer.enqueue.assert_called_once_with(
             c.connection, c.identifier, delay_seconds=15
         )
+
+
+# Pending propagation keeps exact dispatch receipts and atomically publishes a finite native ETA.
+@pytest.mark.parametrize("mode", ["waiting", "exhausted", "expired", "stale", "revoked"])
+def test_propagation_deferral_preserves_receipts_and_budget(monkeypatch, mode):
+    c = worker_case()
+    c.row["state"] = "running"
+    c.child["operation_id"] = c.identifier
+    checkpoint = SigningRotationState(
+        old=c.old,
+        stage_dispatched=True,
+        propagation_attempts=6 if mode == "exhausted" else 0,
+    )
+    c.step["last_outcome"] = SigningKeyEvidence(
+        operation_id=c.identifier,
+        credential_id=c.head["id"],
+        tenancy_id=c.a.tenancy_id,
+        phase="rotation",
+        state="progress",
+        safe_code="SIGNING_KEY_PROGRESS",
+        checkpoint=checkpoint,
+        checked_at=c.clock(),
+    ).model_dump(mode="json")
+    c.worker.locked = Mock(return_value=c.values)
+    c.worker.current = Mock(return_value=mode != "revoked")
+    c.worker.record = Mock()
+    data = c.step["last_outcome"]
+    c.connection.execute.side_effect = [
+        result(c.step),
+        result(
+            dict(
+                data=data,
+                data_hash=canonical_hash(data),
+                actor_subject="otm-worker:signing-key",
+                actor_snapshot={"kind": "worker", "subject": "signing-key"},
+            )
+        ),
+        result(None),
+        result(None),
+    ]
+    if mode == "expired":
+        c.worker.clock = lambda: c.old.retire_at
+    if mode == "stale":
+        c.step["current_attempt_id"] = uuid4()
+    monkeypatch.setattr("otm.tenancies.signing_key_worker.uniform", lambda lo, hi: hi)
+    if mode in {"exhausted", "expired", "revoked"}:
+        with pytest.raises(SigningRotationBlocked):
+            c.worker.defer_propagation(c.identifier, c.command.context)
+    else:
+        c.worker.defer_propagation(c.identifier, c.command.context)
+    if mode == "waiting":
+        saved = c.worker.record.call_args.args[-1]
+        assert saved.stage_dispatched and saved.old == c.old
+        assert saved.propagation_attempts == 1
+        assert saved.propagation_not_before == c.clock() + timedelta(seconds=15)
+        c.worker.enqueuer.enqueue.assert_called_once_with(
+            c.connection, c.identifier, delay_seconds=15
+        )
+        assert (
+            c.connection.execute.call_args.args[0].compile().params["wait_reason"]
+            == "signing_propagation"
+        )
+    else:
+        c.worker.enqueuer.enqueue.assert_not_called()
+        c.worker.record.assert_not_called()
+
+
+# The signal reaches only the queue path; generic provider failures retain the human hold.
+def test_pending_signal_uses_original_persisted_operation():
+    from otm.providers.read_backoff_oci import SigningPropagationPending
+
+    c = worker_case()
+    c.worker.begin = Mock(return_value=(c.frozen, c.head, c.command.context, None))
+    c.worker.machine.step = Mock(side_effect=SigningPropagationPending())
+    c.worker.defer_propagation = Mock()
+    c.worker.fail = Mock()
+    c.worker.run(c.identifier)
+    c.worker.defer_propagation.assert_called_once_with(c.identifier, c.command.context)
+    c.worker.fail.assert_not_called()
+    c.worker.defer_propagation.side_effect = ValueError("expired")
+    c.worker.run(c.identifier)
+    c.worker.fail.assert_called_once_with(
+        c.identifier, c.command.context, "SIGNING_KEY_UNAVAILABLE"
+    )
+
+
+# A database failure while holding an exhausted pending attempt never escapes raw error text.
+def test_pending_hold_failure_is_sanitized():
+    from otm.providers.read_backoff_oci import SigningPropagationPending
+
+    c = worker_case()
+    c.worker.begin = Mock(side_effect=SigningPropagationPending())
+    c.worker.defer_propagation = Mock(side_effect=ValueError("private checkpoint"))
+    c.worker.fail = Mock(side_effect=RuntimeError("private SQL"))
+    with pytest.raises(RuntimeError, match="^SIGNING_KEY_OUTCOME_UNAVAILABLE$") as failure:
+        c.worker.run(c.identifier)
+    assert failure.value.__cause__ is None
+
+
+# A tampered mutable outcome cannot be laundered through the failure-publication fallback.
+def test_pending_tampered_checkpoint_never_resealed():
+    from otm.providers.read_backoff_oci import SigningPropagationPending
+
+    c = worker_case()
+    c.row["state"] = "running"
+    c.worker.begin = Mock(return_value=(c.frozen, c.head, c.command.context, None))
+    c.worker.machine.step = Mock(side_effect=SigningPropagationPending())
+    c.worker.locked = Mock(return_value=c.values)
+    c.worker.current = Mock(return_value=True)
+    data = SigningKeyEvidence(
+        operation_id=c.identifier,
+        credential_id=c.head["id"],
+        tenancy_id=c.a.tenancy_id,
+        phase="rotation",
+        state="progress",
+        safe_code="SIGNING_KEY_PROGRESS",
+        checkpoint=SigningRotationState(old=c.old, stage_dispatched=True),
+        checked_at=c.clock(),
+    ).model_dump(mode="json")
+    c.step["last_outcome"] = data
+    evidence = dict(
+        data=data,
+        data_hash="0" * 64,
+        actor_subject="otm-worker:signing-key",
+        actor_snapshot={"kind": "worker", "subject": "signing-key"},
+    )
+    c.connection.execute.side_effect = [result(c.step), result(evidence)] * 2
+    c.worker.record = Mock()
+    with pytest.raises(RuntimeError, match="^SIGNING_KEY_OUTCOME_UNAVAILABLE$"):
+        c.worker.run(c.identifier)
+    c.worker.record.assert_not_called()
+    c.worker.enqueuer.enqueue.assert_not_called()
+
+
+# An explicitly queued held OCI rotation regains provider reads without releasing its own pause.
+def test_reserved_attention_resume_restores_rotating_head():
+    c = worker_case()
+    c.child.update(provider_mode="oci", operation_id=c.identifier)
+    c.head["state"] = "attention"
+    c.worker.locked = Mock(return_value=c.values)
+    c.worker.current = Mock(return_value=True)
+    c.connection.execute.return_value = result(None)
+    ticket = c.worker.begin(c.identifier)
+    assert ticket[1]["state"] == "rotating"
+    assert c.child["operation_id"] == c.identifier
+    writes = [call.args[0].compile().params for call in c.connection.execute.call_args_list]
+    assert any(value.get("state") == "rotating" for value in writes)
+
+
+# Invalid immutable evidence cannot be used to reopen a held credential for provider I/O.
+def test_attention_resume_validates_evidence_before_head_transition():
+    c = worker_case()
+    c.child.update(provider_mode="oci", operation_id=c.identifier)
+    c.head["state"] = "attention"
+    c.worker.locked = Mock(return_value=c.values)
+    c.worker.current = Mock(return_value=True)
+    c.connection.execute.return_value = result(c.step)
+    c.worker.sealed_checkpoint = Mock(side_effect=ValueError("SIGNING_KEY_CONTEXT_CHANGED"))
+    with pytest.raises(ValueError, match="CONTEXT_CHANGED"):
+        c.worker.begin(c.identifier)
+    assert not any(
+        call.args[0].compile().params.get("state") == "rotating"
+        for call in c.connection.execute.call_args_list
+    )
+
+
+# The first candidate proof is deferred natively rather than sleeping or spending the retry budget.
+def test_candidate_initial_pause_queues_exact_remaining_delay():
+    c = worker_case()
+    c.row["state"] = "running"
+    prior = SigningRotationState(old=c.old, phase="upload", candidate=c.candidate)
+    uploaded = ManagedSigningKey(
+        version=c.candidate, provider_key_id="candidate", uploaded_at=c.clock()
+    )
+    next_state = prior.model_copy(
+        update={
+            "phase": "verify",
+            "uploaded": uploaded,
+            "propagation_not_before": c.clock() + timedelta(seconds=240),
+        }
+    )
+    c.worker.begin = Mock(return_value=(c.frozen, c.head, c.command.context, prior))
+    c.worker.machine.step = Mock(return_value=next_state)
+    c.worker.locked = Mock(return_value=c.values)
+    c.worker.current = Mock(return_value=True)
+    c.connection.scalar.return_value = c.command.context.attempt_id
+    c.worker.run(c.identifier)
+    c.worker.enqueuer.enqueue.assert_called_once_with(c.connection, c.identifier, delay_seconds=240)
+    assert next_state.propagation_attempts == 0
+
+
+# An earlier sealed due time controls scheduled admission and the exact revision for egress.
+def test_scheduled_signing_claim_uses_earlier_sealed_revision():
+    from otm.tenancies.signing_key_contracts import SigningKeyIntent
+
+    c = worker_case()
+    due = c.clock() + timedelta(seconds=5)
+    c.row.update(state="waiting", wait_reason="signing_rotation_due", current_intent_revision=2)
+    amended = SigningKeyIntent.model_validate(c.intent.model_dump() | {"due_at": due})
+    c.worker.locked = Mock(
+        return_value=(c.row, c.frozen.model_copy(update={"intent": amended}), c.child, c.head)
+    )
+    c.worker.current = Mock(return_value=True)
+    c.worker.draining = Mock(return_value=False)
+    c.connection.execute.return_value = result(None)
+    assert c.worker.begin(c.identifier) is None
+    c.connection.execute.assert_not_called()
+    c.clock.return_value = due
+    ticket = c.worker.begin(c.identifier)
+    assert ticket[2].intent_revision == 2
+    assert any(
+        call.args[0].compile().params.get("intent_revision") == 2
+        for call in c.connection.execute.call_args_list
+    )
+    for invalid in (
+        c.intent.due_at + timedelta(seconds=1),
+        c.old.version.material_created_at - timedelta(seconds=1),
+    ):
+        with pytest.raises(ValueError, match="SIGNING_KEY_INTENT_INVALID"):
+            SigningKeyIntent.model_validate(c.intent.model_dump() | {"due_at": invalid})

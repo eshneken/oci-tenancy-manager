@@ -1,6 +1,7 @@
 """Permanent recovery installation is separate from account creation and actual authentication."""
 
 import json
+from datetime import timedelta
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 
@@ -63,6 +64,32 @@ def test_install_recovers_must_change_without_asserting_authentication():
     checked = read_installed_recovery_password(c.writer, receipt, c.request)
     assert checked.revision == "installed-version"
     assert c.password.get_secret_value() not in receipt.model_dump_json()
+    assert len(c.puts) == 1
+
+
+# OCI may stamp the exact acknowledged change a fraction of a second ahead of the worker clock.
+@pytest.mark.parametrize(("milliseconds", "accepted"), [(136, True), (251, False)])
+def test_installation_readback_has_bounded_clock_skew(milliseconds, accepted):
+    c = install_case()
+    receipt = install_recovery_password(
+        c.writer,
+        c.subject,
+        c.inputs,
+        c.vault,
+        c.clock,
+        before_send=c.before,
+        capture_receipt=c.capture,
+    )
+    stamp = receipt.checked_at + timedelta(milliseconds=milliseconds)
+    c.state[PASSWORD_STATE]["lastSuccessfulSetDate"] = stamp.isoformat()
+    if accepted:
+        checked = read_installed_recovery_password(c.writer, receipt, c.request)
+        assert checked.password_set_at == stamp
+        c.vault.reference.return_value = c.inputs.credential
+        assert read_accepted_recovery_installation(c.writer, checked, c.inputs, c.vault) == checked
+    else:
+        with pytest.raises(ChildRecoveryPasswordBlocked):
+            read_installed_recovery_password(c.writer, receipt, c.request)
     assert len(c.puts) == 1
 
 

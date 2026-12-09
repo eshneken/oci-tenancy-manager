@@ -96,3 +96,27 @@ def test_ci_browser_locations_are_public_bounded_and_deduplicated(monkeypatch):
         f" at /private/user/frontend/e2e/financial-costs.spec.ts:{n}:1" for n in range(1, 30)
     )
     assert len(locations([case])) == 10
+
+
+# Report fixed failure categories without exposing any message, selector or captured state.
+def test_ci_browser_failure_kinds_distinguish_timeouts(monkeypatch):
+    import importlib
+    from pathlib import Path
+    from xml.etree.ElementTree import fromstring
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    classify = importlib.import_module("run_backend_postgres_tests").browser_failure_kinds
+    cases = fromstring(
+        "<testsuite><testcase><failure>Test timeout of 210000ms exceeded. "
+        "private selector</failure>"
+        "</testcase><testcase><failure>Timed out 5000ms waiting for expect(private selector)"
+        "</failure></testcase><testcase><error>net::ERR_TOO_MANY_RETRIES private endpoint</error>"
+        "</testcase><testcase><failure>unrecognized private failure</failure>"
+        "</testcase></testsuite>"
+    )
+    assert classify(cases) == [
+        "playwright_test_timeout",
+        "playwright_assertion_timeout",
+        "chromium_connection_retry_limit",
+    ]
+    assert classify([]) == []

@@ -285,3 +285,26 @@ def test_budget_facade_reads_observed_budget_and_rejects_gaps():
             c.row["configuration_observation"]["budget"],
             NOW,
         )
+
+
+# A managed OCI budget can be current even before OCI publishes any spend calculation.
+def test_oci_budget_only_preserves_observed_budget_without_inventing_a_period():
+    c = example()
+    profile = CostPolicy(profile="oci-usd-utc-1", retry_delays_seconds=())
+    target = c.target.model_copy(update={"profile": profile})
+    result = c.response.model_copy(
+        update={
+            "time_spend_computed": None,
+            "actual_spend": None,
+            "forecasted_spend": None,
+        }
+    )
+    snapshot = normalize(target, result, NOW)
+    view = project(snapshot, profile, NOW)
+    assert (view.state, view.currency, view.budget) == ("partial", "USD", result.amount)
+    assert view.actual is None and view.forecast is None
+    assert view.period_start is None and view.computed_at is None
+    assert project(snapshot, profile, NOW + timedelta(days=2)).state == "stale"
+    assert project(snapshot, profile, datetime(2026, 12, 1, tzinfo=UTC)).state == "prior_cycle"
+    undated = result.model_copy(update={"actual_spend": "1.0000"})
+    assert normalize(target, undated, NOW).source_state == "unqualified"

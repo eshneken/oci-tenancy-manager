@@ -437,8 +437,8 @@ def setup_database(root: Path, state: LocalState, project: Path) -> LocalState:
                 "GRANT SELECT ON public.otm_tenancy_configuration TO otm_local_worker"
             )
             connection.exec_driver_sql(
-                "GRANT UPDATE(last_verified_configuration_id) ON public.otm_tenancy TO "
-                "otm_local_worker"
+                "GRANT UPDATE(last_verified_configuration_id,desired_configuration_id) "
+                "ON public.otm_tenancy TO otm_local_worker"
             )
             # Check history stays append-only; API reads and workers insert nonidentity fields.
             connection.exec_driver_sql(
@@ -479,6 +479,12 @@ def setup_database(root: Path, state: LocalState, project: Path) -> LocalState:
             connection.exec_driver_sql(
                 "GRANT INSERT ON public.otm_financial_observation TO otm_local_worker"
             )
+            connection.exec_driver_sql(
+                "GRANT SELECT(id,workspace_id,issuer,subject,entitlement_reference,"
+                "entitlement_revision,"
+                "expires_at,revoked_at,idle_timeout_seconds,last_seen_at),UPDATE(id) "
+                "ON public.otm_admin_session TO otm_local_worker"
+            )
             # Identity mappings are worker-owned; APIs can read but cannot grant/rebind access.
             connection.exec_driver_sql(
                 "GRANT SELECT ON public.otm_managed_object_binding "
@@ -493,7 +499,8 @@ def setup_database(root: Path, state: LocalState, project: Path) -> LocalState:
                 "TO otm_local_api,otm_local_worker"
             )
             connection.exec_driver_sql(
-                "GRANT INSERT,UPDATE(state,retired_operation_id,updated_at) "
+                "GRANT INSERT,UPDATE(state,retired_operation_id,updated_at,"
+                "automation_binding_id,revision) "
                 "ON public.otm_user_presence_connection TO otm_local_worker"
             )
             connection.exec_driver_sql(
@@ -536,7 +543,8 @@ def setup_database(root: Path, state: LocalState, project: Path) -> LocalState:
             connection.exec_driver_sql(
                 "GRANT "
                 "UPDATE(state,generation,current_version_id,staged_version_id,location,location_hash,"
-                "first_disclosure_at,rotation_due_at,active_window_grant_id,updated_at) "
+                "first_disclosure_at,rotation_due_at,active_window_grant_id,updated_at,"
+                "principal_binding_id,rotation_operation_id) "
                 "ON public.otm_credential TO otm_local_worker"
             )
             # APIs may request a pause; only workers may create or switch managed key heads.
@@ -548,7 +556,8 @@ def setup_database(root: Path, state: LocalState, project: Path) -> LocalState:
             )
             connection.exec_driver_sql(
                 "GRANT INSERT,UPDATE(current_key,current_hash,generation,state,retire_at,"
-                "rotation_operation_id,updated_at) ON public.otm_signing_credential "
+                "rotation_operation_id,updated_at,principal_binding_id,target,target_hash) "
+                "ON public.otm_signing_credential "
                 "TO otm_local_worker"
             )
             from otm.organization.reviews import initialize_existing_reviews

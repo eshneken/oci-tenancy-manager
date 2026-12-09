@@ -31,12 +31,16 @@ class OciCreationWorker:
         *,
         pending_registry=None,
         finalizer=None,
+        shared_members=None,
+        termination=None,
     ):
         self.authority, self.preparation, self.vault = authority, preparation, vault
         self.controller, self.enqueuer, self.mail_policy = controller, enqueuer, mail_policy
         self.setup_runner = setup_runner
         self.pending_registry = pending_registry
         self.finalizer = finalizer
+        self.shared_members = shared_members
+        self.termination = termination
 
     # A held cleanup preserves its exact uncertain step and cloud receipts, without another send.
     def finalization_failure(self, identifier):
@@ -105,6 +109,12 @@ class OciCreationWorker:
     def run(self, identifier):
         from otm.tenancies.rejected_bootstrap_oci import RejectedBootstrapCleanup
 
+        if self.termination is not None and self.termination.handles(identifier):
+            self.termination.run(identifier)
+            return
+        if self.shared_members is not None and self.shared_members.handles(identifier):
+            self.shared_members.run(identifier)
+            return
         if RejectedBootstrapCleanup(self.authority, self.vault).run(identifier) is True:
             return
         try:

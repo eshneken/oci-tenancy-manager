@@ -16,8 +16,11 @@ export function ConfigurationRollout({tenancyId,selectedId,initialOperationId,ex
   const client=useQueryClient();
   const preview=useQuery({queryKey:["configuration-preview",tenancyId??"all"],queryFn:({signal})=>api.configurationPreview(tenancyId,signal),retry:false,refetchOnWindowFocus:false});
   const [operationId,setOperationId]=useState(initialOperationId);
+  const startedOperation=useRef<string|undefined>(undefined);
   useEffect(()=>setOperationId(initialOperationId),[initialOperationId]);
-  const progress=useQuery({queryKey:["configuration-update",operationId],queryFn:({signal})=>api.configurationProgress(operationId!,signal),enabled:Boolean(operationId),retry:false,
+  const progress=useQuery({queryKey:["configuration-update",operationId],queryFn:({signal})=>api.configurationProgress(operationId!,signal),enabled:Boolean(operationId),
+    retry:(failures,error)=>failures===0&&!(error instanceof ApiError&&[401,403].includes(error.status)),
+    retryDelay:400,
     refetchInterval:query=>["queued","running"].includes(query.state.data?.state??"")?1000:false});
   const [plan,setPlan]=useState<ConfigurationPlanView|null>(null);
   const [conflict,setConflict]=useState<OverrideConflict|null>(null);
@@ -88,6 +91,7 @@ export function ConfigurationRollout({tenancyId,selectedId,initialOperationId,ex
     try {
       const receipt=await api.startConfigurationUpdate({client_request_key:key.current,tenancy_id:tenancyId??null,preview_hash:review.preview_hash,plan_id:plan.id},signal);
       if(signal.aborted)return;
+      if(tenancyId)startedOperation.current=receipt.operation_id??undefined;
       focusCompletion.current=Boolean(tenancyId);focusProgress.current=Boolean(tenancyId);setOperationId(receipt.operation_id!);dialog.current?.close();setReview(null);setPlan(null);
       if(tenancyId&&requestedPlan)navigate(location.pathname);
       await Promise.all(["tenancies","operations","audit-history"].map(key=>client.invalidateQueries({queryKey:[key]})));
@@ -118,9 +122,14 @@ export function ConfigurationRollout({tenancyId,selectedId,initialOperationId,ex
   const terminal=progress.data?.state==="succeeded";
   const hasWork=Boolean(preview.data?.ready_count||preview.data?.blockers.length);
   const thisTarget=progress.data?.targets.find(target=>target.tenancy_id===tenancyId);
-  const activeProgress=Boolean(operationId&&!terminal&&(!tenancyId||thisTarget?.state!=="verified"));
+  const visibleProgress=progress.data&&(progress.data.baseline.publication_mode!=="oci"||progress.data.change_kind==="baseline_update")
+    &&(!tenancyId||(!terminal&&thisTarget?.state!=="verified"));
+  // An incidental tenancy-history lookup cannot surface an error for a rollout the user did not open.
+  const showProgressError=progress.isError&&!progress.isFetching&&progress.failureCount>1&&Boolean(operationId
+    &&(tenancyId?startedOperation.current===operationId||visibleProgress:initialOperationId===operationId));
+  const activeProgress=Boolean(operationId&&!progress.isError&&!terminal&&(!tenancyId||thisTarget?.state!=="verified"));
   // Completed individual work is already represented by the tenancy's selected/verified fields.
-  if(tenancyId&&!requestedPlan&&!preview.isError&&!progress.isError&&!review&&((terminal&&progress.data?.baseline.id===latest?.id)||(!hasWork&&!activeProgress)))return null;
+  if(tenancyId&&!requestedPlan&&!preview.isError&&!showProgressError&&!review&&((terminal&&progress.data?.baseline.id===latest?.id)||(!hasWork&&!activeProgress&&!visibleProgress)))return null;
 
   // Acknowledgement dismisses this receipt only; durable operation/audit history remains intact.
   function acknowledge(){setOperationId(undefined);setError("");navigate("/configuration");document.querySelector<HTMLElement>("h1")?.focus();}
@@ -132,11 +141,11 @@ export function ConfigurationRollout({tenancyId,selectedId,initialOperationId,ex
     {requestedPlan&&loadedPlan.isFetching&&<p role="status">Loading saved update preview…</p>}
     {loadedPlan.isError&&<p role="alert">This update plan could not be loaded. Create a fresh preview to continue.</p>}
     {preview.isError&&<p role="alert">Update eligibility could not be loaded. <button className="button secondary" onClick={()=>void preview.refetch()}>Refresh eligibility</button></p>}
-    {progress.isError&&<p role="alert">Update progress could not be loaded. <button className="button secondary" onClick={()=>void progress.refetch()}>Refresh progress</button></p>}
+    {showProgressError&&<p role="alert">Update progress could not be loaded. <button className="button secondary" onClick={()=>void progress.refetch()}>Refresh progress</button></p>}
     {error&&!review&&<p className="alert" role="alert">{error}</p>}
-    {progress.data&&(!tenancyId||(!terminal&&thisTarget?.state!=="verified"))&&<section className="configuration-progress" aria-label="Baseline update progress"><div className="configuration-toolbar"><h3 ref={progressHeading} tabIndex={-1}>{progress.data.change_kind==="override_change"?"Override update":`Baseline v${progress.data.baseline.version_number}`} · {progress.data.state==="succeeded"?"Verified in simulation":progress.data.state==="needs_attention"?"Needs attention":"Update in progress"}</h3>{!terminal&&<button className="button secondary" onClick={()=>void progress.refetch()}>Refresh progress</button>}</div>
-      <p role="status">{completed} of {progress.data.targets.length} {progress.data.targets.length===1?"tenancy":"tenancies"} verified. No OCI resources are changed in this local simulation.</p>
-      <ul>{progress.data.targets.map(t=><li key={t.tenancy_id}><a href={"/tenancies/"+t.tenancy_id} onClick={event=>followLink(event,"/tenancies/"+t.tenancy_id,navigate)}>{t.name}</a><span>{t.state==="verified"?"Verified locally":t.state==="pending"?"Pending":resultNames[t.safe_code as keyof typeof resultNames]??"Needs attention"}</span></li>)}</ul>
+    {visibleProgress&&progress.data&&<section className="configuration-progress" aria-label="Baseline update progress"><div className="configuration-toolbar"><h3 ref={progressHeading} tabIndex={-1}>{progress.data.change_kind==="override_change"?"Override update":`Baseline v${progress.data.baseline.version_number}`} · {progress.data.state==="succeeded"?(progress.data.baseline.publication_mode==="oci"?"Verified in OCI":"Verified in simulation"):progress.data.state==="needs_attention"?"Needs attention":"Update in progress"}</h3></div>
+      <p role="status">{completed} of {progress.data.targets.length} {progress.data.targets.length===1?"tenancy":"tenancies"} verified.{progress.data.baseline.publication_mode!=="oci"&&" No OCI resources are changed in this local simulation."}</p>
+      <ul>{progress.data.targets.map(t=><li key={t.tenancy_id}><a href={"/tenancies/"+t.tenancy_id} onClick={event=>followLink(event,"/tenancies/"+t.tenancy_id,navigate)}>{t.name}</a><span>{t.state==="verified"?(progress.data?.baseline.publication_mode==="oci"?"Verified":"Verified locally"):t.state==="pending"?"Pending":resultNames[t.safe_code as keyof typeof resultNames]??"Needs attention"}</span></li>)}</ul>
       <div className="baseline-toolbar">{terminal&&!tenancyId&&<button className="button secondary" onClick={acknowledge}>Acknowledge</button>}{progress.data.can_retry&&<button className="button secondary" disabled={busy} onClick={()=>void retry()}>Retry incomplete updates</button>}<a href={operationHref(operationId)} onClick={event=>followLink(event,operationHref(operationId),navigate)}>View operation history</a></div>
     </section>}
     <dialog className="workflow-dialog" ref={dialog} aria-labelledby={conflict?"override-review-title":showRecipe?"configuration-recipe-title":"configuration-update-title"} onCancel={event=>{event.preventDefault();close();}}>
@@ -147,10 +156,10 @@ export function ConfigurationRollout({tenancyId,selectedId,initialOperationId,ex
         <p className="configuration-ready-count"><strong>{review?.ready_count??0}</strong> {review?.ready_count===1?"tenancy":"tenancies"} ready to update</p>
         <p>All exceptions must be cleared before this update can start. Each accepted tenancy runs independently; one failure does not undo successful updates.</p>
         {!!review?.pending_count&&<p className="notice">{review.pending_count} pending tenancies keep their original setup version and can be updated after activation.</p>}
-        {!!review?.blockers.length&&<section aria-label="Update exceptions"><h3>Exceptions ({review.blockers.length})</h3><ul>{review.blockers.map(b=><li key={b.tenancy_id}><a href={"/tenancies/"+b.tenancy_id} onClick={event=>{close();followLink(event,"/tenancies/"+b.tenancy_id,navigate);}}>{b.name}</a> · {blockerNames[b.code]}{b.code==="OVERRIDE_REVIEW_REQUIRED"&&<button className="button secondary" disabled={busy||plan?.state!=="draft"} onClick={()=>{setConflict(review.conflicts?.find(c=>c.tenancy_id===b.tenancy_id)??null);setError("");}}>Review override</button>}</li>)}</ul></section>}
+        {!!review?.blockers.length&&<section aria-label="Update exceptions"><h3>Exceptions ({review.blockers.length})</h3><ul>{review.blockers.map(b=><li key={b.tenancy_id}><a href={"/tenancies/"+b.tenancy_id} onClick={event=>{close();followLink(event,"/tenancies/"+b.tenancy_id,navigate);}}>{b.name}</a> · {blockerNames[b.code]}{b.code==="OVERRIDE_REVIEW_REQUIRED"&&<button className="button secondary configuration-review-action" disabled={busy||plan?.state!=="draft"} onClick={()=>{setConflict(review.conflicts?.find(c=>c.tenancy_id===b.tenancy_id)??null);setError("");}}>Review override</button>}</li>)}</ul></section>}
         {!!review?.conflicts?.some(c=>(!c.policy_review||c.policy_choice)&&(!c.quota_review||c.quota_choice))&&<details className="configuration-reviewed"><summary>Reviewed · staged</summary>{review.conflicts.filter(c=>(!c.policy_review||c.policy_choice)&&(!c.quota_review||c.quota_choice)).map(c=><div className="configuration-toolbar" key={c.tenancy_id}><span>{c.tenancy_name}</span><button className="button secondary" disabled={busy} onClick={()=>setConflict(c)}>Review decisions</button></div>)}</details>}
         {error&&<p className="alert" role="alert">{error}</p>}
-        <p className="notice">Simulated application and readback only. No OCI resources or accounts will be changed.</p>
+        <p className="notice">{review?.baseline?.publication_mode==="oci"?"Starting the update applies this baseline to the reviewed tenancies in OCI.":"Simulated application and readback only. No OCI resources or accounts will be changed."}</p>
         <div className="dialog-actions"><button className="button secondary" disabled={busy} onClick={close}>Cancel</button>{(error||plan?.state==="stale")&&<button className="button secondary" disabled={busy} onClick={()=>void open()}>Reload preview</button>}<button className="button primary" disabled={busy||plan?.state!=="draft"||!review?.baseline||!review.ready_count||Boolean(review.blockers.length)} onClick={()=>void start()}>{busy?"Starting…":"Start update"}</button></div>
       </>}
     </dialog>

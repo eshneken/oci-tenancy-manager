@@ -5,6 +5,7 @@ from uuid import UUID
 
 import oci
 
+from otm.providers.oci_write_transport import write_retry_authority
 from otm.providers.password_generation import generate_recovery_password
 from otm.providers.recovery_password import (
     PasswordChange,
@@ -34,6 +35,7 @@ class OciRecoveryPasswords:
         record_installation=None,
         read_installation=None,
         authorize_custody=None,
+        recovery_registration=None,
     ):
         self.vault, self.genesis, self.users, self.clock = vault, genesis, users, clock
         self.expected_current, self.authorize_change = expected_current, authorize_change
@@ -42,6 +44,7 @@ class OciRecoveryPasswords:
         # The host persists exact nonsecret PUT/readback receipts in the existing operation journal.
         self.record_installation, self.read_installation = record_installation, read_installation
         self.authorize_custody = authorize_custody
+        self.recovery_registration = recovery_registration
 
     # One stable secret belongs to the exact registered recovery subject and credential UUID.
     def binding(self, location):
@@ -76,9 +79,12 @@ class OciRecoveryPasswords:
         )
 
     # CURRENT remains Vault-owned; metadata names identify rotation operations, not secret bytes.
-    def current(self, location):
+    def current(self, location, *, read_guard=None):
         location = PasswordLocation.model_validate(location)
-        reference = self.vault.reference(self.binding(location), location.secret_reference)
+        options = {"read_guard": read_guard} if read_guard is not None else {}
+        reference = self.vault.reference(
+            self.binding(location), location.secret_reference, **options
+        )
         original, request = self.genesis(location)
         original = PasswordVersion.model_validate(original)
         if original.location != location or request.purpose != "recovery":
@@ -86,11 +92,20 @@ class OciRecoveryPasswords:
         if reference == self.reference(original):
             selected = original
         else:
-            metadata = self.vault.metadata.get_secret_version(
-                reference.secret_ocid,
-                str(reference.version_number),
-                retry_strategy=oci.retry.NoneRetryStrategy(),
-            ).data
+            # Resolve the immutable token without reading either the old or candidate material.
+            def read_version():
+                return self.vault.metadata.get_secret_version(
+                    reference.secret_ocid,
+                    str(reference.version_number),
+                    retry_strategy=oci.retry.NoneRetryStrategy(),
+                ).data
+
+            if read_guard is None:
+                metadata = read_version()
+            else:
+                from otm.providers.read_backoff_oci import retry_refresh_read
+
+                metadata = retry_refresh_read(read_version, read_guard)
             token = UUID(metadata.name)
             if (
                 str(token) != metadata.name
@@ -103,7 +118,7 @@ class OciRecoveryPasswords:
             selected = PasswordVersion(
                 location=location, version=str(reference.version_number), operation_id=token
             )
-        return self.candidate(selected)
+        return self.candidate(selected, **options)
 
     # Reconcile only the exact operation token before allocating a candidate; never move CURRENT.
     def stage(self, location, operation_id):
@@ -124,9 +139,10 @@ class OciRecoveryPasswords:
                 )
             elif self.record_installation is not None:
                 raise ValueError("OCI_RECOVERY_CUSTODY_AUTHORITY_REQUIRED")
-            reference = self.vault.stage_version(
-                self.reference(current.reference), value, operation_id, **options
-            )
+            with write_retry_authority(options.get("before_send")):
+                reference = self.vault.stage_version(
+                    self.reference(current.reference), value, operation_id, **options
+                )
         if (
             reference.binding != binding
             or reference.secret_ocid != location.secret_reference
@@ -138,11 +154,12 @@ class OciRecoveryPasswords:
         )
 
     # Only this exact immutable secret version can supply a child mutation or authentication probe.
-    def candidate(self, version):
+    def candidate(self, version, *, read_guard=None):
         version = PasswordVersion.model_validate(version)
+        options = {"read_guard": read_guard} if read_guard is not None else {}
         return require_password_material(
             PasswordMaterial(
-                reference=version, password=self.vault.material(self.reference(version))
+                reference=version, password=self.vault.material(self.reference(version), **options)
             )
         )
 
@@ -160,13 +177,14 @@ class OciRecoveryPasswords:
             )
         elif self.record_installation is not None:
             raise ValueError("OCI_RECOVERY_CUSTODY_AUTHORITY_REQUIRED")
-        self.vault.promote(
-            self.reference(version),
-            self.reference(previous),
-            version.operation_id,
-            hashlib.sha256(material.password.get_secret_value().encode()).hexdigest(),
-            **options,
-        )
+        with write_retry_authority(options.get("before_send")):
+            self.vault.promote(
+                self.reference(version),
+                self.reference(previous),
+                version.operation_id,
+                hashlib.sha256(material.password.get_secret_value().encode()).hexdigest(),
+                **options,
+            )
 
     # The host rechecks the exact worker claim after Vault preflight and before its mutation.
     def custody_egress(self, location, identifier, action):
@@ -174,7 +192,7 @@ class OciRecoveryPasswords:
             raise ValueError("OCI_RECOVERY_AUTHORITY_CHANGED")
 
     # Resolve the current connection and original user recipe without selecting another account.
-    def target(self, material, context):
+    def target(self, material, context, *, read_guard=None):
         material = require_password_material(material)
         location = material.reference.location
         original, request = self.genesis(location)
@@ -187,7 +205,8 @@ class OciRecoveryPasswords:
             or request.user_name != location.target.user_name
         ):
             raise ValueError("OCI_RECOVERY_SUBJECT_CHANGED")
-        users, subject = self.users(location.target, context)
+        options = {"read_guard": read_guard} if read_guard is not None else {}
+        users, subject = self.users(location.target, context, **options)
         target = location.target
         if (
             subject.purpose != "recovery"
@@ -207,6 +226,11 @@ class OciRecoveryPasswords:
             material_digest=hashlib.sha256(
                 material.password.get_secret_value().encode()
             ).hexdigest(),
+            recovery_registration_id=(
+                self.recovery_registration(location)
+                if target.binding_generation > 1 and self.recovery_registration is not None
+                else None
+            ),
         )
         return users, subject, frozen
 
@@ -223,8 +247,8 @@ class OciRecoveryPasswords:
         if found != expected:
             raise ValueError("OCI_RECOVERY_CANDIDATE_CHANGED")
 
-    # The worker has committed possible child effect before this callback; never repeat a PUT.
-    def change(self, material, context):
+    # The worker retains possible child effect; only direct throttling can repeat the admitted PUT.
+    def change(self, material, context, *, claim=None, read_guard=None, prepared=None):
         from otm.providers.onboarding_password_oci import (
             install_recovery_password,
             read_installed_recovery_password,
@@ -237,18 +261,25 @@ class OciRecoveryPasswords:
             nonlocal sent
             location = material.reference.location
             expected = self.expected_current(context, location)
-            actual = self.vault.reference(self.binding(location), location.secret_reference)
+            options = {"read_guard": read_guard} if read_guard is not None else {}
+            actual = self.vault.reference(
+                self.binding(location), location.secret_reference, **options
+            )
             if str(actual.version_number) != expected:
                 raise ValueError("OCI_RECOVERY_CURRENT_CHANGED")
             if self.authorize_change(context, location) is not True:
                 raise ValueError("OCI_RECOVERY_AUTHORITY_CHANGED")
+            if claim is not None:
+                claim()
             sent = True
 
         try:
             if self.expected_current is None or self.authorize_change is None:
                 raise ValueError("OCI_RECOVERY_DISPATCH_GUARD_REQUIRED")
-            users, subject, frozen = self.target(material, context)
-            self.owned_candidate(material)
+            options = {"read_guard": read_guard} if read_guard is not None else {}
+            users, subject, frozen = prepared or self.target(material, context, **options)
+            if claim is None:
+                self.owned_candidate(material)
             if (self.record_installation is None) != (self.read_installation is None):
                 raise ValueError("OCI_RECOVERY_RECEIPT_WRITER_REQUIRED")
 
@@ -257,21 +288,43 @@ class OciRecoveryPasswords:
                 if self.record_installation is not None:
                     self.record_installation(context, material.reference, receipt)
 
-            receipt = install_recovery_password(
-                users,
-                subject,
-                frozen,
-                self.vault,
-                self.clock,
-                before_send=before_send,
-                capture_receipt=capture,
-            )
-            if self.record_installation is not None:
+            options = {"read_guard": read_guard, "candidate": material.password} if claim else {}
+            with write_retry_authority(
+                lambda: self.authorize_change(context, material.reference.location)
+            ):
+                receipt = install_recovery_password(
+                    users,
+                    subject,
+                    frozen,
+                    self.vault,
+                    self.clock,
+                    before_send=before_send,
+                    capture_receipt=capture,
+                    **options,
+                )
+            if self.record_installation is not None and claim is None:
                 accepted = read_installed_recovery_password(users, receipt, frozen.request)
                 self.record_installation(context, material.reference, accepted)
             return PasswordChange(effect="known")
         except Exception:
             return PasswordChange(effect="unknown" if sent else "none")
+
+    # Consume only the retained PUT acknowledgment and independently establish the exact change.
+    def confirm_installation(self, material, context, guard, *, prepared=None):
+        from otm.providers.onboarding_password_oci import read_installed_recovery_password
+
+        version = material.reference
+        receipt = self.read_installation(context, version)
+        if receipt.revision is not None and receipt.password_set_at is not None:
+            return
+        guard()
+        users, subject, frozen = prepared or self.target(material, context, read_guard=guard)
+        if receipt.subject != subject or receipt.material_digest != frozen.material_digest:
+            raise ValueError("OCI_RECOVERY_RECEIPT_CHANGED")
+        accepted = read_installed_recovery_password(
+            users, receipt, frozen.request, read_guard=guard
+        )
+        self.record_installation(context, version, accepted)
 
     # The explicitly composed installation path uses accepted PUT and pinned state readback, not
     # authentication. Another OCI administrator's concurrent reset remains an approved limitation.

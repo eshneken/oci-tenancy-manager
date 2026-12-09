@@ -22,6 +22,8 @@ test(`recovery administrator reviews and changes Atlas access (${existingAccount
   await page.route("**/api/session/activity", route => route.fulfill({ json: session }));
   await page.route("**/api/email-policy", route => route.fulfill({ json: { redirected: false } }));
   await page.route("**/api/operations?*", route => route.fulfill({ json: { attention_count: 0 } }));
+  await page.route("**/api/tenancies/attention", route => route.fulfill({ json: { access_issue_count: 0 } }));
+  await page.route("**/api/configuration/drift?*", route => route.fulfill({ json: { confirmed_count: 0 } }));
   await page.route("**/api/organization/reviews?*", route => route.fulfill({ json: { actionable_count: 0 } }));
   await page.route("**/api/administrators?*", route => route.fulfill({
     json: { items: cleanupComplete ? [] : [user], page: 1, page_size: 10, pages: 1,

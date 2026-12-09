@@ -39,7 +39,7 @@ def access_case(password_case):
             NOW,
         )
     )
-    c.presence = Mock(store=c.store)
+    c.presence = Mock(store=c.store, provider_mode="simulated")
     c.access = RecoveryPasswordAccess(c.presence, c.vault, Mock(), notifier=Mock())
     c.head.update(
         first_disclosure_at=None,
@@ -292,6 +292,8 @@ def test_root_and_joined_admission(access_case, joined):
         "wrong_current",
         "final_changed",
         "revoked",
+        "oci",
+        "oci_revoked",
     ],
 )
 def test_disclose_order_and_denials(access_case, fault):
@@ -333,6 +335,17 @@ def test_disclose_order_and_denials(access_case, fault):
     c.access.project = Mock(return_value=views)
     c.access.hold = Mock()
     c.access.vault = Mock(wraps=c.vault)
+    if fault in {"oci", "oci_revoked"}:
+        c.access.provider_mode = "oci"
+
+        # A revoked window is caught at the exact retry boundary before secret acquisition.
+        def guarded_current(location, *, read_guard):
+            if fault == "oci_revoked":
+                views.available = False
+            read_guard()
+            return c.vault.current(location)
+
+        c.access.vault.current.side_effect = guarded_current
     if fault == "read_error":
         c.access.vault.current.side_effect = OSError("private-failure")
     if fault == "wrong_current":
@@ -353,7 +366,7 @@ def test_disclose_order_and_denials(access_case, fault):
         ),
         patch(MODULE + "version_of", return_value=c.reference),
     ):
-        if fault == "none":
+        if fault in {"none", "oci"}:
             result = c.access.disclose(c.principal, c.child["id"], command)
             assert result["password"] == c.vault.current(c.location).password.get_secret_value()
             assert result["rotation_due_at"] == c.head["rotation_due_at"].isoformat()
@@ -365,9 +378,9 @@ def test_disclose_order_and_denials(access_case, fault):
     assert c.access.hold.call_count == (1 if fault == "wrong_current" else 0)
 
 
-# An unknown CURRENT holds one generation and notifies without changing its original deadline.
-@pytest.mark.parametrize("changed", [False, True])
-def test_hold_is_generation_fenced(access_case, changed):
+# An unknown CURRENT holds one generation unless an OCI repair owns the password cutover.
+@pytest.mark.parametrize("changed, repair", [(False, False), (True, False), (False, True)])
+def test_hold_is_generation_fenced(access_case, changed, repair):
     c = access_case
     row = dict(c.row, state="waiting")
     c.head["generation"] = 2 if changed else 1
@@ -375,9 +388,12 @@ def test_hold_is_generation_fenced(access_case, changed):
     first.mappings.return_value.one.return_value = c.head
     second.mappings.return_value.one.return_value = row
     c.connection.execute.side_effect = [Mock(), first, second, Mock(), Mock()]
+    if repair:
+        c.access.provider_mode = "oci"
+        c.connection.scalar.return_value = uuid4()
     with patch(MODULE + "record_event"):
         c.access.hold(c.intent.workspace_id, c.head["id"], 1)
-    assert c.access.notifier.stage_recovery_failure.call_count == (0 if changed else 1)
+    assert c.access.notifier.stage_recovery_failure.call_count == (0 if changed or repair else 1)
 
 
 # Pending signing maintenance prevents only a new window, never another grant in the existing one.
@@ -399,3 +415,19 @@ def test_new_window_preview_respects_signing_wait(access_case, exposed):
         c.access.new_window_guard.assert_not_called()
     else:
         c.access.new_window_guard.assert_called_once()
+
+
+# A laptop without operational notices must reject direct disclosure before any DB or Vault calls.
+def test_oci_disclosure_requires_notifier(access_case):
+    c = access_case
+    c.presence.provider_mode = "oci"
+    vault, queue = Mock(), Mock()
+    access = RecoveryPasswordAccess(c.presence, vault, queue)
+    command = RecoveryPasswordRequest(
+        client_request_key=uuid4(), preview_hash="a" * 64, acknowledged=True
+    )
+    with pytest.raises(OrganizationConflict, match="RECOVERY_PASSWORD_UNAVAILABLE"):
+        access.disclose(c.principal, c.child["id"], command)
+    assert access.provider_mode == "oci"
+    c.store._write.assert_not_called()
+    assert not vault.mock_calls and not queue.mock_calls

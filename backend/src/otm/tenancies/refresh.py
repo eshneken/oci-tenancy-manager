@@ -40,7 +40,16 @@ def refresh_fleet(workflow, principal, command):
         )
         if len(rows) > 1000:
             raise OrganizationConflict("FLEET_REFRESH_TOO_LARGE")
-        identifiers = tuple(row["id"] for row in rows if registered_child(row, workflow.policy))
+        # OCI management uses the registered-child policy shared by the three read workflows.
+        mode = workflow.mode
+        policy = (
+            workflow.presence_checks.policy
+            if mode == "oci" and workflow.presence_checks
+            else (workflow.policy)
+        )
+        identifiers = tuple(
+            row["id"] for row in rows if registered_child(row, policy, provider_mode=mode)
+        )
     categories = []
     for category, service in (
         ("costs", workflow.cost_collections),

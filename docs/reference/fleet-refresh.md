@@ -6,7 +6,10 @@ On the Tenancies dashboard, **Refresh all data** replaces the stored-directory R
 Refresh costs actions. It requests read-only acquisition for all eligible active registered children
 in the current workspace, across every page and filter. Tenancy detail keeps its focused controls.
 It does not ingest an organization feed, apply a baseline, repair configuration or access, rotate keys,
-or create/delete resources. Provider reads remain simulated locally; live OCI qualification is Pending.
+or create/delete resources. The saved simulation uses simulated reads. OCI mode selects registered OCI
+children in the configured parent and organization and queues the three existing live readers.
+Dashboard cost columns use stored OCI Budget observations, and the check badges link to their
+dated results. The development dashboard refresh is operator-triggered.
 
 ## Scope and progress
 
@@ -23,6 +26,8 @@ accepted work. Unexpected admission failures are counted without returning inter
 Authorization loss aborts the request; work already independently committed remains accepted.
 Accepted jobs do not make old observations fresh. Completed reads retain their dated results and
 findings, including Missing/Different/Unable to verify. A finished job is not a healthy tenancy.
+Once all accepted jobs finish, **Close** dismisses the progress panel and returns focus to
+**Refresh all data**. Stored results remain on the tenancy rows.
 
 ## HTTP and public fields
 

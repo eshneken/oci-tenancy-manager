@@ -90,3 +90,29 @@ The summary revision is qualified and installed in the main preview on port 8443
 [All summary fields, precedence and query scope](../reference/required-users-summary.md).
 
 For new create/import assignment checks, see the [automation assignment review steps](../reference/administrator-assignments.md#local-review). Historical captures cannot be repaired by refreshing.
+
+## Replace the automation account
+
+A fresh automation access alert on the OCI tenancy row links to **Required users**. Open
+**Replace automation account** and load the registered public key before making changes.
+
+1. Sign in as `otm-recovery` to the affected child tenancy from an approved network. Open the Default
+   identity domain. If `otm-automation` still exists, compare its OCID to the registered OCID in
+   Atlas before deleting it. Stop if the OCID differs.
+2. Create a local user. Clear **Use the email address as the username** and enter `otm-automation`
+   in **Username**. Use **OTM Application Automation** as the display name.
+3. After creating the user, open **Edit user capabilities**, leave **API keys** enabled, and clear
+   the other capabilities.
+4. Add the account to the built-in **Administrators** group and confirm **Identity Domain
+   Administrator** access. If the group grants the role, Atlas verifies both the grant and
+   membership. Otherwise, assign the role to the user. Check that the seeded **Tenant Admin
+   Policy** in the tenancy root grants the Administrators group permission to manage all
+   resources.
+5. Upload the existing public key from Atlas and compare the fingerprint. Enter the new user OCID
+   and select **Verify replacement**.
+6. After Atlas adopts the account, the dialog closes and Atlas rechecks both required users.
+   Use **Rotate key** under **Automation signing keys** once the check succeeds.
+
+If an earlier rotation has started or has unresolved effects, resolve that operation before
+replacing the account. Atlas permits replacement while the original rotation is still waiting
+for its due time and has made no OCI changes.

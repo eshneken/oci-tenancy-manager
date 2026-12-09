@@ -12,13 +12,13 @@ from otm.storage.transaction import require_transaction
 
 
 # Keep dispatch guards independently testable; no mutable latest lookup can retarget accepted work.
-def target_is_current(row, target, intent, identifier):
+def target_is_current(row, target, intent, identifier, *, provider_mode="simulated"):
     return bool(
         row
         and row["workspace_id"] == intent.workspace_id
         and row["id"] == target.tenancy_id
         and row["status"] == "active"
-        and row["provider_mode"] == "simulated"
+        and row["provider_mode"] == provider_mode
         and row["operation_id"] == identifier
         and row["revision"] == target.revision + (0 if intent.change_kind == "repair" else 1)
         and row["baseline_version_id"] == intent.baseline.id
@@ -104,7 +104,7 @@ class ConfigurationUpdateWorker:
                 )
 
     # Lock in the same administrator→workspace→operation order as all admission and revoke paths.
-    def _locked(self, connection, identifier):
+    def _locked(self, connection, identifier, *, allow_held=False):
         require_transaction(connection)
         anchor = connection.execute(
             select(administrator.c.id)
@@ -126,7 +126,8 @@ class ConfigurationUpdateWorker:
             .with_for_update()
         ).scalar_one_or_none()
         row = operation_row(connection, self.workspace, identifier)
-        return row if row and row["state"] in {"queued", "running"} else None
+        states = {"queued", "running", "needs_attention"} if allow_held else {"queued", "running"}
+        return row if row and row["state"] in states else None
 
     # Verified children are skipped even after a later independent update changes their
     # registry pin.
@@ -320,6 +321,8 @@ class ConfigurationUpdateWorker:
                     stage=(
                         "Configuration repair verified locally"
                         if intent.change_kind == "repair"
+                        else "OCI baseline update verified"
+                        if intent.baseline.publication_mode == "oci"
                         else "Baseline update verified locally"
                     )
                     if complete

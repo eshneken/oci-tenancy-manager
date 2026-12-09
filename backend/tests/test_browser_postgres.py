@@ -52,7 +52,8 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
-    origin = f"https://localhost:{port}"
+    # The test listener is IPv4-only, so the browser and readiness probe use that same address.
+    origin = f"https://127.0.0.1:{port}"
     workspace, issuer = "browser-" + uuid4().hex, "urn:otm:local:" + str(uuid4())
     config = root / "application.toml"
     config.write_text(
@@ -241,6 +242,9 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
             str(root / "tls.crt"),
             "--ssl-keyfile",
             str(root / "tls.key"),
+            # Keep sockets available while Chromium audits controls between navigations.
+            "--timeout-keep-alive",
+            "30",
             "--no-access-log",
         ],
         env=environment,
@@ -268,6 +272,10 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
                 "e2e/administrator-onboarding.spec.ts",
                 "e2e/oci-discovery.spec.ts",
                 "e2e/oci-onboarding.spec.ts",
+                "e2e/automation-replacement-refresh.spec.ts",
+                "e2e/oci-recovery-repair.spec.ts",
+                "e2e/oci-shared-member.spec.ts",
+                "e2e/oci-tenancy-deletion.spec.ts",
             ],
             cwd=PROJECT / "frontend",
             env=environment,

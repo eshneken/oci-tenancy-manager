@@ -1,8 +1,8 @@
-"""Read-only comparison of exact simulator bindings and assigned authored configuration."""
+"""Read-only comparison of exact provider bindings and assigned authored configuration."""
 
 import json
 
-from otm.configuration.drift_contracts import ConfigurationObjectCheck
+from otm.configuration.drift_contracts import ConfigurationObjectCheck, MissingObjectEvidence
 from otm.configuration.observation_contracts import ManagedObservation
 from otm.configuration.rollout_contracts import ManagedConfigurationObject
 from otm.operations.contracts import canonical_hash
@@ -118,6 +118,148 @@ def inspect_configuration(target, desired, facade, stored):
         else (
             "drifted"
             if any(item.state in {"missing", "different"} for item in results)
+            else "matching"
+        )
+    )
+    return tuple(results), state
+
+
+# Interpret richer current OCI evidence and older/mock boolean comparisons uniformly.
+def observation_matches(value):
+    return value.get("matching") if isinstance(value, dict) else value
+
+
+# Expose comparisons for assigned OCI objects without retaining provider statements or tag values.
+def oci_configuration_results(bindings, observed):
+    inventory = {binding.logical_key: binding.object_ocid for binding in bindings}
+    results = []
+    for category in CATEGORIES:
+        root = "namespace" if category == "tags" else category
+        keys = (
+            tuple(key for key in inventory if key == root or key.startswith(("tag:", "default:")))
+            if category == "tags"
+            else (root,)
+        )
+        checks = {key: observation_matches(observed.get(key)) for key in keys}
+        detail = observed.get(root) if category != "tags" else None
+        detail = detail if isinstance(detail, dict) else {}
+        missing_items = {
+            key: observed[key]
+            for key in keys
+            if isinstance(observed.get(key), dict) and observed[key].get("missing") is True
+        }
+        retired_items = {
+            key: observed[key]
+            for key in keys
+            if isinstance(observed.get(key), dict) and observed[key].get("reactivate") is True
+        }
+        orphaned_items = {
+            key: observed[key]
+            for key in keys
+            if isinstance(observed.get(key), dict) and observed[key].get("orphaned") is True
+        }
+        repair_items = {**missing_items, **retired_items, **orphaned_items}
+        conflict = any(
+            isinstance(observed.get(key), dict) and observed[key].get("conflict") is True
+            for key in keys
+        )
+        if repair_items or conflict:
+            complete = (
+                not conflict
+                and root in inventory
+                and all(key in repair_items or value is not None for key, value in checks.items())
+            )
+            # A deleted tag and its defaults are recreated together; a retired tag retains its ID.
+            repairable = (
+                complete
+                and all(key in repair_items or value is True for key, value in checks.items())
+                and all(
+                    not key.startswith("tag:")
+                    or key.replace("tag:", "default:", 1)
+                    in (missing_items.keys() | orphaned_items.keys())
+                    for key in missing_items
+                )
+                and all(
+                    key.startswith("default:")
+                    and key.replace("default:", "tag:", 1) in missing_items
+                    for key in orphaned_items
+                )
+            )
+            state = (
+                ("different" if retired_items or orphaned_items else "missing")
+                if complete
+                else "conflict"
+                if conflict
+                else "unavailable"
+            )
+            results.append(
+                ConfigurationObjectCheck(
+                    category=category,
+                    state=state,
+                    safe_code={
+                        "different": "DIFFERENT",
+                        "missing": "MISSING",
+                        "conflict": "BINDING_CONFLICT",
+                        "unavailable": "READ_UNAVAILABLE",
+                    }[state],
+                    complete=complete,
+                    binding_ocid=inventory[root],
+                    expected=json.dumps(
+                        {key: item["expected"] for key, item in repair_items.items()}
+                    )
+                    if complete
+                    else None,
+                    observed=json.dumps(
+                        {
+                            **dict.fromkeys(missing_items, "Missing"),
+                            **dict.fromkeys(retired_items, "Retired"),
+                            **dict.fromkeys(orphaned_items, "References deleted tag definition"),
+                        }
+                    )
+                    if state == "different"
+                    else None,
+                    repair_missing={
+                        key: MissingObjectEvidence(
+                            binding_ocid=inventory[key],
+                            fingerprint=item["repair_fingerprint"],
+                            reactivate=key in retired_items,
+                            orphaned=key in orphaned_items,
+                        )
+                        for key, item in repair_items.items()
+                    }
+                    if repairable
+                    else {},
+                )
+            )
+            continue
+        complete = root in inventory and all(value is not None for value in checks.values())
+        matching = complete and all(checks.values())
+        state = ("matching" if matching else "different") if complete else "unavailable"
+        code = ("MATCHING" if matching else "DIFFERENT") if complete else "READ_UNAVAILABLE"
+        results.append(
+            ConfigurationObjectCheck(
+                category=category,
+                state=state,
+                safe_code=code,
+                complete=complete,
+                binding_ocid=inventory.get(root),
+                expected=json.dumps(
+                    detail.get("expected", {"Matching managed objects": len(keys)})
+                ),
+                observed=json.dumps(
+                    detail.get("observed", {"Matching managed objects": sum(checks.values())})
+                )
+                if complete
+                else None,
+                repair_fingerprint=detail.get("repair_fingerprint") if complete else None,
+            )
+        )
+    state = (
+        "unavailable"
+        if any(not result.complete for result in results)
+        else (
+            "drifted"
+            if any(result.state in {"different", "missing"} for result in results)
             else "matching"
         )
     )

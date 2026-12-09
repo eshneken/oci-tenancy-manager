@@ -617,7 +617,10 @@
       "title": "Pending Operation Id"
     },
     "provider_mode": {
-      "const": "simulated",
+      "enum": [
+        "simulated",
+        "oci"
+      ],
       "title": "Provider Mode",
       "type": "string"
     },

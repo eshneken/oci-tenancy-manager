@@ -77,7 +77,7 @@ class RecoveryPasswordView(Contract):
     first_disclosure_at: UtcInstant | None = None
     rotation_due_at: UtcInstant | None = None
     operation_id: UUID | None = None
-    provider_mode: Literal["simulated"] = "simulated"
+    provider_mode: Literal["simulated", "oci"] = "simulated"
 
 
 # Every intentional request has consent and a retry key; clients never select a secret or version.
@@ -104,6 +104,10 @@ class RecoveryPasswordEvidence(Contract):
     ]
     checked_at: UtcInstant
     version: PasswordVersion | None = None
+    # A cleanup issue leaves the already verified replacement usable.
+    vault_cleanup_result: Literal["scheduled", "unverified"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # The API may only record a protective unknown hold, never a usable version or worker success.
     origin: Literal["worker", "api_safety_hold"] = Field(
         default="worker", exclude_if=lambda value: value == "worker"
@@ -121,7 +125,10 @@ class RecoveryPasswordEvidence(Contract):
                 ("superseded", "known", "RECOVERY_PASSWORD_SUPERSEDED"),
             }
             or (self.version is not None) != (self.state in {"verified", "superseded"})
-            or self.origin == "api_safety_hold" and self.state != "unknown"
+            or self.vault_cleanup_result is not None
+            and (self.phase != "rotation" or self.state != "verified")
+            or self.origin == "api_safety_hold"
+            and self.state != "unknown"
             or (
                 self.version is not None
                 and (
@@ -165,4 +172,4 @@ class RecoveryPasswordDisclosure(Contract):
     first_disclosure_at: UtcInstant
     rotation_due_at: UtcInstant
     operation_id: UUID
-    provider_mode: Literal["simulated"] = "simulated"
+    provider_mode: Literal["simulated", "oci"] = "simulated"

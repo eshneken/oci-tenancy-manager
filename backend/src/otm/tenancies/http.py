@@ -10,6 +10,10 @@ from otm.auth.service import SessionFailure
 from otm.providers.lifecycle import LifecycleBlocked
 from otm.storage.admission import RequestConflict
 from otm.storage.organization import OrganizationConflict
+from otm.tenancies.automation_recovery import (
+    AutomationRecoveryPreview,
+    AutomationReplacementRequest,
+)
 from otm.tenancies.contracts import ActionReceipt, OrganizationAction
 from otm.tenancies.deletion import TenancyDeletionCommand, TenancyDeletionPreview
 from otm.tenancies.onboarding_contracts import OnboardingCommand, OnboardingView
@@ -28,6 +32,7 @@ from otm.tenancies.views import (
     PersonWorkflow,
     ReviewDirectory,
     ReviewQuery,
+    TenancyAttention,
     TenancyDetail,
     TenancyDirectory,
     TenancyQuery,
@@ -38,6 +43,8 @@ from otm.tenancies.views import (
 PUBLIC_CONFLICTS = frozenset(
     {
         "FLEET_REFRESH_TOO_LARGE",
+        "AUTOMATION_RECOVERY_UNAVAILABLE",
+        "AUTOMATION_RECOVERY_CONTEXT_CHANGED",
         "REQUIRED_USERS_CHECK_UNAVAILABLE",
         "SIGNING_KEY_MAINTENANCE_REQUIRED",
         "SIGNING_KEY_CONFIRMATION_REQUIRED",
@@ -90,6 +97,8 @@ PUBLIC_CONFLICTS = frozenset(
         "SIMULATED_CHILD_REQUIRED",
         "CURRENT_TRANSFER_RECIPIENT_REQUIRED",
         "AVAILABLE_SHARED_TENANCY_REQUIRED",
+        "OCI_COMPARTMENT_INVENTORY_UNAVAILABLE",
+        "EXISTING_COMPARTMENT_REQUIRED",
         "EXISTING_PARENT_COMPARTMENT_REQUIRED",
         "ASSOCIATION_PLAN_CHANGED",
         "ACCOUNTABILITY_MAPPING_REQUIRED",
@@ -345,6 +354,11 @@ def workflow_router(service):
             guarded, lambda: refresh_status(service, request.user, command)
         )
 
+    # Access the same scoped observations as inventory without loading a full directory page.
+    @router.get("/api/tenancies/attention", response_model=TenancyAttention)
+    def tenancy_attention(request: Request):
+        return guarded(lambda: service.tenancy_attention(request.user))
+
     # Inventory search/sort/pagination controls are allowlisted independently of SQL construction.
     @router.get("/api/tenancies", response_model=TenancyDirectory)
     def tenancies(
@@ -393,6 +407,45 @@ def workflow_router(service):
             guarded, lambda: service.presence_checks.start(request.user, identifier, command)
         )
 
+    # Return only the existing public key under the active workspace administrator's authority.
+    @router.get(
+        "/api/tenancies/{identifier}/automation-recovery", response_model=AutomationRecoveryPreview
+    )
+    def automation_recovery_preview(identifier: UUID, request: Request):
+        if service.automation_recovery is None:
+            return JSONResponse({"code": "AUTOMATION_RECOVERY_UNAVAILABLE"}, status_code=409)
+        result = guarded(
+            lambda: service.automation_recovery.preview(request.user, identifier, replacement=True)
+        )
+        response = (
+            result
+            if isinstance(result, JSONResponse)
+            else JSONResponse(result.model_dump(mode="json"))
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    # Queue a replacement using the signer and tenancy the operator reviewed.
+    @router.post(
+        "/api/tenancies/{identifier}/automation-recovery",
+        response_model=ActionReceipt,
+        status_code=202,
+    )
+    async def verify_automation_recovery(identifier: UUID, request: Request):
+        from otm.configuration.rollout_http import bounded_command
+
+        command = await bounded_command(request, AutomationReplacementRequest, 4096)
+        if isinstance(command, JSONResponse):
+            return command
+        if service.automation_recovery is None:
+            return JSONResponse({"code": "AUTOMATION_RECOVERY_UNAVAILABLE"}, status_code=409)
+        return await run_in_threadpool(
+            guarded,
+            lambda: service.automation_recovery.start_replacement(
+                request.user, identifier, command
+            ),
+        )
+
     # A foreign tenancy is indistinguishable from an unknown local identifier.
     @router.get(
         "/api/tenancies/{identifier}/recovery-network-preview",
@@ -422,9 +475,13 @@ def workflow_router(service):
             lambda: service.recovery_network_repairs.start(request.user, identifier, command),
         )
 
-    # Detail remains a retained database projection, never a provider or credential action.
+    # The shared-member picker explicitly requests the live OCI compartment inventory.
     @router.get("/api/tenancies/{identifier}", response_model=TenancyDetail)
-    def detail(identifier: UUID, request: Request):
+    def detail(identifier: UUID, request: Request, include_compartments: bool = False):
+        if include_compartments:
+            return guarded(
+                lambda: service.tenancy_detail(request.user, identifier, include_compartments=True)
+            )
         return guarded(lambda: service.tenancy_detail(request.user, identifier))
 
     return router

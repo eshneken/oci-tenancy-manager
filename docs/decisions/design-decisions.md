@@ -384,8 +384,9 @@ This supersedes the unaccepted draft alternatives requiring suspension verificat
 
 OTM's deletion workflow completes when the qualified OCI response/evidence confirms termination
 initiation for the intended tenancy. Local operation/job acceptance alone is insufficient. Persist
-provider confirmation/correlation and the result; retire the deletion association then. If that is
-the last required association and no links are kept, complete the person's managed-directory removal.
+provider confirmation/correlation and the result; retire the deletion association then. Whole-tenancy
+termination preserves the person's existing directory status. Managed-directory removal belongs to
+an explicit offboarding plan once all its required actions are confirmed and no links are kept.
 Other selected member-removal/transfer operations still need their own verified results.
 
 Label the result **Termination initiated**, never **Permanently deleted**. Retain tenancy and audit

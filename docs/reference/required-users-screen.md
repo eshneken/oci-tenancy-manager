@@ -63,7 +63,7 @@ request, authority, immutable evidence, attempt fencing, SQL columns and failure
 | --- | --- |
 | RequiredUsersDirectory.tenancy_id | Same-workspace otm_tenancy.id. |
 | tenancy_status | Registry pending/active/terminating/terminated/failed/cancelled; not independent OCI lifecycle proof. |
-| provider_mode | Registry context, currently simulated. |
+| provider_mode | Stored tenancy provider mode, simulated or OCI. |
 | check_available | Derived from active idle registered child, current provider availability and all exact bindings/selected connection. False for historical unqualified children; no guessed backfill. |
 | check_unavailable_reason | Null when eligible; otherwise tenancy_inactive, tenancy_busy, provider_unavailable or not_configured, with explanatory UI text. |
 | pending_operation_id | Matching-current-context queued/running check UUID, nullable. Drives progress/polling, not a positive observation. |
@@ -207,3 +207,44 @@ The Tenancies dashboard [Refresh all data](fleet-refresh.md) independently admit
 read workflow for eligible registered children across all pages/filters. Detail controls and this
 page's stored-result refresh semantics remain unchanged. Admission and job completion do not prove
 healthy/fresh observations. This source change has targeted local qualification PASS; saved publication PASS.
+
+## OCI tenancy detail
+
+`provider_mode` in `application.toml` selects the provider for the installation. The existing
+Required users section on an active OCI tenancy reads the automation and recovery identity bindings
+that verified OCI setup registered. It shows the account identifiers, their recording time, and
+the source setup operation. Opening the detail or refreshing the page does not contact OCI,
+read Vault, or enqueue work. **Refresh user data** admits an asynchronous presence check for an
+active child with a registered, usable automation connection. It reads the exact stored Vault
+version and shares one verified child-home domain lookup across all sections. The refresh checks
+both bound users, both direct administrator assignments for each user, the assigned recovery
+Console rule graph, and the automation user's public key inventory. Successful reads appear with
+their check date and operation link. A denied, masked, or mismatched response shows **Unable to
+verify** for the affected section. Policy verification establishes configuration only and does
+not attempt a sign-in. A refresh cannot change a policy, identity, or key.
+The simulator retains its existing checks and access panels.
+
+One key page uses 26 OCI reads. The key inventory can use up to four pages and retains at most
+16 public key records. Matching in-flight refreshes share one operation. Replaying
+the request key that admitted an operation returns its receipt. Each eligible GET retries only
+itself, with caps of 1, 2 and 4 seconds of jittered backoff and an overall 30-second worker
+verification window. Definitive entitlement denial or an ambiguous 404 during a routine exact
+account read stays unverified. A failed account read does not repeat the other account.
+See the [OCI retry audit](oci-read-retry-audit.md#required-user-refresh).
+
+OCI tenancy details show the registered signing-key rotation schedule and recovery-password status.
+Both views use Atlas records and make no OCI requests. The laptop disables manual rotation by
+default. A local operator can set `local_server.oci_signing_qualification_operation` to the
+approved scheduled operation’s canonical UUID for one early rotation. Restart the local API
+after setting or removing it. Atlas still requires an authenticated administrator, a current
+preview and confirmation. The approval does not cover a successor or a held operation. The laptop
+has no operational notifier, which blocks password disclosure. Scheduled signing-key lifecycle
+work retains its existing worker path.
+
+1. Qualify explicit manual key rotation, recovery-password access with required notices and its
+   original rotation deadline, and conditional recovery-perimeter repair.
+2. Add OCI configuration drift and cost observations. Enable baseline updates and overrides only
+   after their exact live apply and verification paths qualify.
+3. Connect shared membership, owner transfer, removal, import, deletion, and fleet refresh to the
+   supported OCI operations. Keep existing preview and confirmation steps. The operator owns
+   live tenancy creation, import, and deletion tests.

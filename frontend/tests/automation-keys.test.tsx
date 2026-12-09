@@ -14,7 +14,7 @@ it("separates unavailable and known empty inventory without inventing key rows",
   const view=render(<AutomationKeys navigate={vi.fn()}/>);
   expect(screen.getByText(/has not been checked/)).toBeVisible();
   view.rerender(<AutomationKeys inventory={{state:"unavailable"}} navigate={vi.fn()}/>);
-  expect(screen.getByText(/Refresh does not create or enroll keys/)).toBeVisible();
+  expect(screen.queryByText(/Refresh does not create or enroll keys/)).not.toBeInTheDocument();
   expect(screen.queryByText(/No signing keys were found/)).not.toBeInTheDocument();
   view.rerender(<AutomationKeys inventory={{...inventory,keys:[]}} navigate={vi.fn()}/>);
   expect(screen.getByText(/complete authorized inventory/)).toBeVisible();

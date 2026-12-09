@@ -56,6 +56,42 @@ baseline means no work can be accepted. An already-selected but never fully veri
 still a candidate for simulated application. A tenancy with both selected and verified IDs equal
 to latest is excluded from this update flow; that exclusion is not a current drift scan.
 
+## OCI execution
+
+Live OCI qualification for both individual and fleet updates remains pending.
+
+The same preview, review and start controls support a single registered OCI child or the eligible
+fleet. Existing policy and quota override conflicts require their staged choices before acceptance.
+Each child begins from its pinned source assignment. If an older registration lacks a verified
+baseline pointer and has no override revision, the worker independently proves its complete
+onboarding assignment before the first write. It reuses matching observations for objects whose
+authored values stay the same. Each frozen target runs with its own current signer and home-region
+service clients. It uses
+the assigned effective values and retains the original ownership markers on existing OCI objects.
+
+Changed policy statements, quota statements, budget amount and existing default values use
+conditional updates on their bound objects. For new keys, each definition is verified before
+creating its default. The worker checks the child root's default capacity before any writes that
+add slots. Removing a key removes only the exact assigned default, with an ETag check and positive
+inventory confirmation of absence. It keeps the definition for history and verifies its exact
+binding before reusing it in a later assignment. Existing resource tag values stay outside this
+workflow.
+
+The worker records a dispatch checkpoint before every OCI write and retains the returned ID
+when creation acknowledges one. Later deliveries reconcile sent work by reading. A default
+create with no acknowledged ID stays held for review. A verified child advances its baseline,
+override and binding snapshots together. Other children continue with their own results.
+
+For an assigned recipe with N defaults, unchanged objects need one GET each. Including the
+two shared Vault reads and a native child tenancy read, the intact verification path uses
+7 + 2N GETs. A changed retained object's preflight adds one GET, and successful readback is
+reused. Each added leaf adds a destination inventory search and one exact readback in place
+of the ordinary verification GET, and additions share a capacity inventory. A removed default
+uses an exact preflight, read-only deletion confirmation and a bounded inventory. Each eligible
+read has one retry owner and mutation receipts prevent resends. The legacy first pass uses the
+same old-assignment GETs for unchanged objects. An object that will change or be removed also
+gets a fresh conditional-write preflight with its current revision.
+
 ### Version links and return navigation
 
 Selected/last-verified versions use exact published UUID links and show version numbers from scoped
@@ -307,8 +343,10 @@ selected/verified fields already represent completed work and there is no curren
 or visible error, the redundant update/progress block hides. A later publication can expose a new
 update opportunity. In a multi-child batch, a verified child's detail need not retain another child's
 unresolved work panel; the batch remains accessible through Configuration/Operations history.
-Successful receipts stop polling and have no redundant Refresh progress button. Needs-attention work
-retains current Refresh/retry/error guidance; it is not treated as successful terminal work.
+Queued and running receipts refresh automatically. Failed progress reads retry once after
+400 ms, while session denials go directly to sign-in. An exhausted read offers Refresh progress
+only for an open rollout. Needs-attention work retains Retry incomplete updates when the server
+authorizes it.
 
 A completed fleet receipt offers Acknowledge. This clears only the local receipt view and removes
 its update query by navigating to /configuration. It sends no command, mutates no operation/audit,

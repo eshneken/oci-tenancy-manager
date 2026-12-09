@@ -17,7 +17,7 @@ const names = [
   "tenancy-deletion-command", "tenancy-deletion-preview",
   "onboarding-command", "onboarding-view",
   "organization-action", "organization-action-receipt", "organization-person-workflow",
-  "organization-review-directory", "organization-review-query", "tenancy-directory", "tenancy-detail", "tenancy-query",
+  "organization-review-directory", "organization-review-query", "tenancy-attention", "tenancy-directory", "tenancy-detail", "tenancy-query",
   "organization-directory",
   "organization-query",
   "organization-outcome",
@@ -34,6 +34,7 @@ const names = [
   "audit-directory",
   "audit-query",
   "audit-export-query",
+  "automation-recovery-preview", "automation-recovery-result", "automation-recovery-verification", "automation-replacement-request",
 ];
 const properties = {},
   definitions = {};

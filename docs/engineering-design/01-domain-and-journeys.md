@@ -394,37 +394,39 @@ that could repeat completed deletions. Parent/child operation storage is a [C2 r
 
 ### Deletion completion: D26 accepted
 
-OTM's job is to initiate termination. The user explicitly excluded waiting for or monitoring the
-provider's later permanent deletion. This is a completion boundary for the selected deletion effect,
-not permission to call a queued job a completed OCI action.
+OTM completes the tenancy-deletion operation after it verifies initiation and removes every user
+other than the two managed accounts for newly confirmed OCI terminations. OCI owns permanent
+tenancy deletion. Vault cleanup follows the 30-day OCI suspension window.
 
 | Stage | Meaning and application behavior |
 |---|---|
 | OTM accepted | Intent/audit/initial work committed. Close organization review; show the operation in progress. Do not retire the association yet. |
-| Termination initiated | Qualified provider confirmation for the exact target is persisted with correlation, actor and time. Complete this scoped operation and retire its association. |
+| Termination initiated | Persist qualified provider confirmation for the exact target. After OCI accepts, verify removal of all other child users, then retire the associations and complete the scoped operation. |
 | Rejected / failed | Keep the association/outstanding work visible and show the provider-qualified explanation. Resume only after current checks. |
 | Unknown effect | Lost response/timeout cannot prove initiation or failure. Reconcile the same target/request before retry or retirement. Access failure, elapsed time or list absence alone is not success. |
 
-Once every required association action is complete and none is kept, the person leaves the active
-managed directory. Retain their immutable identity/association history and tenancy record with
+Standalone tenancy termination preserves employee directory status and independent absence reviews.
+In an explicit employee offboarding plan, the person leaves the active managed directory once all
+required association actions complete and none is kept. Retain the immutable association history and tenancy record with
 last-known owner/accountability, actual OCID and the truthful result **Termination initiated**.
 Do not claim **Permanently deleted**, zero cost or universal resource/access removal. The active
 Tenancies view excludes terminated-intent records once initiation is confirmed; retain them in
 history/operation detail. The archival label is the last confirmed OTM outcome, not live finality.
 
-No 30-day polling, scheduled final-deletion follow-up, finality observer, suspended-state verification
-or permanent-deletion gate is required. Existing unresolved-request reconciliation and restore-fence
-rules still apply when initiation is unknown or local durable state was restored. A later feed
-return never automatically restores a tenancy. Any provider restore remains outside this V1 flow.
-Secret retirement is separately governed by C4; retaining history does not mean retaining credentials
-indefinitely. No new policy to preserve credentials for finality monitoring is introduced.
+For OCI-created children, verified user removal commits a native follow-up due 30 days after OCI
+started the work request, or after verified local publication if OCI omitted its start time. The
+worker schedules whole-secret deletion for the two original parent Vault bindings and verifies
+removal after Vault's
+retention period. See the [provider qualification and operator reference](../reference/tenancy-deletion.md#parent-vault-cleanup).
+Existing unresolved-request reconciliation and restore-fence rules still apply. A later feed return
+never automatically restores a tenancy. Any provider restore remains outside this flow.
 
 Oracle's [organization deletion API](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/tenant_manager_control_plane/client/oci.tenant_manager_control_plane.OrganizationClient.html)
 is documented as initiating termination; its exact successful-response/reconciliation contract must
 be qualified for supported tenancy origins before real dispatch. Oracle's
 [deletion lifecycle](https://docs.oracle.com/en-us/iaas/Content/General/Tasks/deleting_tenancy.htm)
-describes later permanent deletion, which D26 leaves outside OTM's operational responsibility.
-Documentation checked 20 October 2026; no OCI runtime qualification performed.
+describes later permanent deletion, which OCI performs.
+See the [real OCI test manifest](../how-to/real-oci-test-manifest.md) for provider qualification.
 
 The imported-origin feasibility conflict remains: some invited children require detachment before
 deletion. No accepted D25/D26 action permits deleting a non-child or silently omitting that category.
@@ -434,8 +436,8 @@ Planned tests: local acceptance without dispatch cannot retire the association; 
 retires exactly its target and completes only that scoped effect; multiple deletions with mixed
 outcomes preserve unfinished links; a retained link blocks final directory removal; request timeout
 with later confirmed initiation; definite rejection; ambiguous/denied observations; duplicate delivery
-and late worker result; restart/database restore during uncertain initiation; and no finality job or
-30-day waiting gate after confirmed initiation. These are planned production tests, not executed code.
+and late worker result; restart/database restore during uncertain initiation; and independent native
+follow-up scheduling, verified preservation of the two managed users and exact per-secret cleanup.
 
 ## Daily management versus activity/history
 

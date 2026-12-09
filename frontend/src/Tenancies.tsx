@@ -123,7 +123,7 @@ export function Tenancies({
         : undefined,
     retry: false,
     refetchInterval: (value) =>
-      (value.state.data?.pending_count || value.state.data?.costs_pending_count || value.state.data?.items.some(row=>row.required_users?.checking)) ? 2000 : false,
+      (value.state.data?.pending_count || value.state.data?.costs_pending_count || value.state.data?.items.some(row=>row.required_users?.checking||row.configuration_check_state==="checking")) ? 2000 : false,
   });
   const detail = useQuery({
     queryKey: ["tenancies", "detail", identifier],
@@ -189,9 +189,11 @@ export function Tenancies({
           </p>
         </div>
         <div className="page-actions">
-          {!identifier && providerMode === "simulated" && <FleetRefresh expired={expired}/>}
+          {!identifier && (providerMode === "simulated" || (providerMode === "oci" && Boolean(data?.total_tenancies))) && <FleetRefresh expired={expired}/>}
           {identifier &&
-            tenant?.provider_mode !== "oci" && tenant?.status === "active" &&
+            tenant?.status === "active" &&
+            (tenant.provider_mode !== "oci" ||
+              (tenant.origin === "create" && !tenant.has_pending_operation)) &&
             detail.data &&
             !detail.data.memberships.some((m) => m.operation_id) && (
               <button
@@ -215,9 +217,8 @@ export function Tenancies({
           </button>}
         </div>
       </div>
-      {(providerMode === "oci" || providerMode === "simulated") && <p className="notice">
-        {providerMode === "oci" ? "This registry contains tenancies added through Atlas. Pending setup does not mean access or configuration is fully verified."
-          : "OCI lifecycle execution is simulated locally. This inventory does not claim discovery or changes in OCI."}
+      {providerMode === "simulated" && <p className="notice">
+        OCI lifecycle execution is simulated locally. This inventory does not claim discovery or changes in OCI.
       </p>}
       {!identifier && (
         <>
@@ -376,8 +377,8 @@ export function Tenancies({
                             </td>
                             <td>
                               <TenancyStatus tenancy={row} />
-                              {row.provider_mode !== "oci" && <RequiredUserSummary id={row.id} name={row.name} status={row.status} summary={row.required_users} navigate={navigate}/>}
-                              {row.provider_mode !== "oci" && <ConfigurationCheckLinks tenancy={row} navigate={navigate}/>}
+                              <RequiredUserSummary id={row.id} name={row.name} status={row.status} summary={row.required_users} providerMode={row.provider_mode} navigate={navigate}/>
+                              <ConfigurationCheckLinks tenancy={row} navigate={navigate}/>
                               <div className="tenancy-configuration">{row.baseline_version_id?<><a href={baselineHref(row.baseline_version_id,location.pathname)} onClick={event=>followLink(event,baselineHref(row.baseline_version_id!,location.pathname),navigate)}>Baseline v{row.baseline_version_number??"?"}</a>{data.latest_baseline_id===row.baseline_version_id?<span className={row.verified_baseline_version_id===row.baseline_version_id&&row.desired_configuration_id===row.last_verified_configuration_id?"baseline-latest":"muted"} title={row.verified_baseline_version_id===row.baseline_version_id&&row.desired_configuration_id===row.last_verified_configuration_id?(row.provider_mode === "oci" ? "Latest baseline verified in OCI" : "Latest baseline verified in simulation"):"Latest baseline selected; verification pending"}>Latest</span>:row.provider_mode !== "oci" && data.latest_baseline_version_number&&<a href={"/tenancies/"+row.id} onClick={event=>followLink(event,"/tenancies/"+row.id,navigate)} aria-label={`Update ${row.name} to baseline v${data.latest_baseline_version_number}`}>↑ v{data.latest_baseline_version_number}</a>}</>:<span className="muted">No baseline assigned</span>}{row.provider_mode !== "oci" && !!row.override_categories?.length&&<a className="override-indicator" title={"Overrides: "+row.override_categories.join(", ")} href={"/tenancies/"+row.id+"?override=1"} onClick={event=>followLink(event,"/tenancies/"+row.id+"?override=1",navigate)}>Override</a>}</div>
                               {hasInventoryOperation(row) && (
                                 <a
@@ -534,7 +535,7 @@ export function Tenancies({
                     <dd>{tenant.home_region}</dd>
                   </div>
                   <div><dt>Selected baseline</dt><dd>{tenant.baseline_version_id ? <a href={baselineHref(tenant.baseline_version_id!,`/tenancies/${tenant.id}`)} onClick={event=>followLink(event,baselineHref(tenant.baseline_version_id!,`/tenancies/${tenant.id}`),navigate)}>Baseline v{tenant.baseline_version_number??"?"}</a> : "Not assigned"}<span className="cell-secondary">{tenant.verified_baseline_version_id ? <>Last verified: <a href={baselineHref(tenant.verified_baseline_version_id,`/tenancies/${tenant.id}`)} onClick={event=>followLink(event,baselineHref(tenant.verified_baseline_version_id!,`/tenancies/${tenant.id}`),navigate)}>Baseline v{tenant.verified_baseline_version_number}</a>{tenant.provider_mode === "simulated" ? " (simulation)" : " (OCI)"}</> : tenant.provider_mode === "simulated" ? "Not yet verified in simulation" : "Not yet verified in OCI"}</span></dd></div>
-                  {tenant.provider_mode !== "oci" && <div><dt>Configuration check</dt><dd>{tenant.status==="active"?<><ConfigurationCheckLinks tenancy={tenant} navigate={navigate} detail/><span className="cell-secondary">{tenant.configuration_checked_at?"Last attempt: "+new Date(tenant.configuration_checked_at).toLocaleString("en-US",{timeZone:"UTC",timeZoneName:"short"}):"No check recorded"}</span></>:<span className="muted">Checks are available for active managed tenancies.</span>}</dd></div>}
+                  {(tenant.provider_mode !== "oci" || (tenant.status === "active" && tenant.configuration_check_state != null)) && <div><dt>Configuration check</dt><dd>{tenant.status==="active"?<><ConfigurationCheckLinks tenancy={tenant} navigate={navigate} detail/><span className="cell-secondary">{tenant.configuration_checked_at?"Last attempt: "+new Date(tenant.configuration_checked_at).toLocaleString("en-US",{timeZone:"UTC",timeZoneName:"short"}):"No check recorded"}</span></>:<span className="muted">Checks are available for active managed tenancies.</span>}</dd></div>}
                   <div>
                     <dt>Tenancy OCID</dt>
                     <dd className="technical-id">{tenant.tenancy_ocid}</dd>
@@ -573,9 +574,11 @@ export function Tenancies({
                   </a>
                 )}
               </section>
-              {tenant.provider_mode !== "oci" && <RequiredUsers key={"required-users-"+tenant.id} tenancyId={tenant.id} expired={expired} navigate={navigate}/>}
-              {tenant.provider_mode !== "oci" && <div className="tenancy-summary-grid">
-              <CostPanel key={"costs-"+tenant.id} cost={tenant.costs} tenancyId={tenant.id} expired={expired}/>
+              {(tenant.provider_mode === "simulated" || tenant.status === "active") && (
+                <RequiredUsers key={"required-users-"+tenant.id} tenancyId={tenant.id} providerMode={tenant.provider_mode} expired={expired} navigate={navigate}/>
+              )}
+              {(tenant.provider_mode !== "oci" || tenant.status === "active" && tenant.baseline_version_id) && <div className="tenancy-summary-grid">
+              <CostPanel key={"costs-"+tenant.id} cost={tenant.costs} tenancyId={tenant.id} providerMode={tenant.provider_mode} expired={expired}/>
               {tenant.status === "active" && (
                 <section className="operation-panel tenancy-overrides" aria-labelledby="tenancy-overrides-title">
                   <div className="cost-panel-heading">
@@ -585,17 +588,21 @@ export function Tenancies({
                   {tenant.override_categories?.length ? (
                     <>
                       <p>{tenant.override_categories.map(category => overrideNames[category]).join(", ")}</p>
-                      <p className="muted">{tenant.desired_configuration_id && tenant.desired_configuration_id === tenant.last_verified_configuration_id ? "Verified in simulation" : "Verification pending"}</p>
+                      {tenant.desired_configuration_id && tenant.desired_configuration_id === tenant.last_verified_configuration_id
+                        ? tenant.provider_mode === "simulated" && <p className="muted">Verified in simulation</p>
+                        : <p className="muted">Verification pending</p>}
                     </>
                   ) : <p className="muted">All categories inherit the assigned baseline. No tenancy-specific overrides are configured.</p>}
+                  {tenant.provider_mode==="oci" && detail.data.configuration_operation_id &&
+                    <a href={operationHref(detail.data.configuration_operation_id)} onClick={event=>followLink(event,operationHref(detail.data?.configuration_operation_id!),navigate)}>View override operation</a>}
                 </section>
               )}
               </div>}
-              {tenant.provider_mode !== "oci" && tenant.status==="active"&&<ConfigurationRollout key={tenant.id} tenancyId={tenant.id} selectedId={tenant.baseline_version_id} initialOperationId={detail.data.configuration_operation_id??undefined} expired={expired} navigate={navigate}/>}
+              {tenant.status==="active"&&<ConfigurationRollout key={tenant.id} tenancyId={tenant.id} selectedId={tenant.baseline_version_id} initialOperationId={detail.data.configuration_operation_id??undefined} expired={expired} navigate={navigate}/>}
               <section className="table-panel">
                 <div className="table-toolbar tenancy-members-toolbar">
                   <h2>Current members</h2>
-                  {tenant.provider_mode !== "oci" && tenant.kind === "shared" && tenant.status === "active" && <button type="button" className="button secondary" disabled={Boolean(tenant.has_pending_operation)} onClick={() => setAddingMember(true)}>Add member</button>}
+                  {tenant.kind === "shared" && tenant.status === "active" && <button type="button" className="button secondary" disabled={Boolean(tenant.has_pending_operation)} onClick={() => setAddingMember(true)}>Add member</button>}
                 </div>
                 <div
                   className="table-scroll"
@@ -622,7 +629,14 @@ export function Tenancies({
                           return (
                             <MembershipRow
                               key={link.id}
-                              link={tenant.provider_mode === "oci" ? {...link,actions:[]} : link}
+                              link={tenant.provider_mode === "oci" ? {
+                                ...link, actions: link.actions.filter(action =>
+                                  !link.imported_access && Boolean(link.user_ocid) && (
+                                    (action === "transfer" && link.role === "owner") ||
+                                    (action === "remove" && tenant.kind === "shared" && link.role === "member")
+                                  )
+                                ),
+                              } : link}
                               people={detail.data!.people}
                               onSelect={(id, action) =>
                                 setSelected({

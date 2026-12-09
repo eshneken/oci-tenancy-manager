@@ -1,11 +1,13 @@
 """Read-only identity records stay scoped and cannot imply current OCI access health."""
 
 from contextlib import nullcontext
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import NoResultFound
 from test_auth_http import ORIGIN, cookie
 from test_organization_fixtures import NOW
 from test_sessions import session_case
@@ -149,6 +151,48 @@ def test_inconsistent_records_fail_closed(fault):
         users[0]["state"] = "unknown" if fault == "state" else "retired"
     with pytest.raises(RuntimeError, match="REQUIRED_USER_RECORDS_UNAVAILABLE"):
         project(child, rows)
+
+
+# The latest OCI recovery account can have its own verified provenance after a repair.
+@pytest.mark.parametrize("case", ["active", "retired", "wrong_scope", "missing_proof"])
+def test_oci_recovery_identity_uses_replacement_proof(case):
+    child, domain, users = records("terminated" if case == "retired" else "active")
+    child.update(
+        provider_mode="oci",
+        tenancy_ocid="child",
+        parent_tenancy_ocid="parent",
+        organization_id="organization",
+    )
+    domain["created_operation_id"] = uuid4()
+    recovery = users[1]
+    recovery.update(generation=2, source_evidence_event_id=uuid4())
+    if case == "retired":
+        for item in (domain, *users):
+            item["state"] = "retired"
+    target = SimpleNamespace(
+        domain_ocid=domain["provider_ocid"],
+        tenancy_ocid=child["tenancy_ocid"],
+        parent_tenancy_ocid=child["parent_tenancy_ocid"],
+        organization_id=child["organization_id"],
+    )
+    if case == "wrong_scope":
+        target.parent_tenancy_ocid = "wrong-parent"
+    proof = SimpleNamespace(
+        plan=SimpleNamespace(registration_id=domain["created_operation_id"]),
+        next=SimpleNamespace(location=SimpleNamespace(target=target)),
+    )
+    with patch(
+        "otm.tenancies.recovery_replacement_records.recovery_replacement_for_binding",
+        return_value=proof,
+        side_effect=NoResultFound if case == "missing_proof" else None,
+    ):
+        if case in {"wrong_scope", "missing_proof"}:
+            with pytest.raises(RuntimeError, match="REQUIRED_USER_RECORDS_UNAVAILABLE"):
+                project(child, [domain, *users])
+        else:
+            projected = project(child, [domain, *users]).users[1]
+            assert projected.identity.source_operation_id == recovery["created_operation_id"]
+            assert projected.identity_state == ("retired" if case == "retired" else "recorded")
 
 
 # Highest generation wins without combining an old identity with the newer subject's domain.
