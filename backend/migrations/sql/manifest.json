@@ -70,6 +70,14 @@
     "0065-oci-recovery-preflight.sql": "4a43fcd5ad8ca8c36f33bebd0d0915a95246fe8e7efc81018a9cc09221034798",
     "0066-oci-recovery-installation-readback.sql": "e4285d67a0f5f80f0febbeb20cc0ffb8461d0a990b803c044049d3e98e724250",
     "0067-oci-recovery-network-reservation.sql": "daa66c041ae2c14de8eb8fe198ac10e11dd91b29a326b2b657717196551e868a",
-    "0068-oci-recovery-replacement.sql": "5d0d13ae5d7863164e32ce095170a6e206d065f8fcd9e4a6e9b488242e78b554"
+    "0068-oci-recovery-replacement.sql": "5d0d13ae5d7863164e32ce095170a6e206d065f8fcd9e4a6e9b488242e78b554",
+    "0069-oci-repair-exposure.sql": "daf73ec087085be990bf8f4c6dacefe2a4b84296263ec10ca4c910ac7ae4857b",
+    "0070-oci-repair-current.sql": "9997d76d0f39b587418a3b6a4ad15da585d05ec31abcf02c57e8849c47ddf3ae",
+    "0071-oci-repair-installation-proof.sql": "54982ee04419cedc4112d4dff7fc8df890336269ceab29173f19abaa901b2d04",
+    "0072-oci-recovery-perimeter.sql": "550ae4fc0c4d6e5f127d98c01655dfc075e59abe1a35c232a043642101407cf3",
+    "0073-oci-recovery-console-cleanup.sql": "3fff01bb01560cb024a357eb947b7c6c878c5de295e50e1b4a1cae9c1a1287ba",
+    "0074-oci-dangling-condition-cleanup.sql": "045ce929b1e7d7a35d16f49eaf8406cb6a7a8445af7aec6a385bc4af2f6a19dd",
+    "0075-oci-canonical-console-names.sql": "e384b9250d4ca2aa98adf6195b074d67f5e094cfaed76c5f0500bda86976d592",
+    "0076-oci-automation-replacement.sql": "36f6e15cab60a11de05b7036bf04fe5d4651275c5d3d038eca0f0583afdd7dae"
   }
 }

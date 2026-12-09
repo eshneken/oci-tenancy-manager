@@ -609,38 +609,36 @@ enabled merely by adding these source files. The same flag participates in the h
 parity digest. Development's existing application policy is extended; there is no separate discovery,
 user, creation or secret policy. Hosted grants remain in each environment's one application policy.
 
-When explicitly enabled, development retains `use groups`, `use users`, its independently selected
-federated-user creation grant, and `inspect organizations-entity`, and proposes these statements.
-`<application-vault-ocid>` and `<software-key-ocid>` below are the exact Terraform-managed IDs;
-these two selector types retain IDs because a readable name is not an equivalent documented scope.
+The protected Development plan selects `application_tenancy_onboarding=true` to match the already
+tested runtime policy. It retains `use groups`, `use users`, the independently selected federated-user
+creation grant, and `inspect organizations-entity`. The following statements reproduce the remaining
+live grants in their existing order. With onboarding disabled, Terraform renders the inventory grant
+`inspect organizations-tenancy` in place of the onboarding grants.
+`<application-vault-ocid>` and `<software-key-ocid>` identify the exact Terraform-managed resources.
 
 ```text
-Allow group Default/otm-development-localapp to inspect organizations-tenancy in tenancy
-Allow group Default/otm-development-localapp to manage organizations-tenancy in tenancy where all {request.operation = 'CreateChildTenancy', request.permission = 'ORGANIZATIONS_TENANCY_CREATE'}
+Allow group Default/otm-development-localapp to manage organizations-tenancy in tenancy
 Allow group Default/otm-development-localapp to inspect tenancies in tenancy
 Allow group Default/otm-development-localapp to use vaults in compartment otm-development where target.vault.id = '<application-vault-ocid>'
 Allow group Default/otm-development-localapp to use keys in compartment otm-development where all {target.key.id = '<software-key-ocid>', any {request.permission = 'KEY_READ', request.permission = 'KEY_ENCRYPT', request.permission = 'KEY_DECRYPT'}}
-Allow group Default/otm-development-localapp to read secret-family in compartment otm-development where target.vault.id = '<application-vault-ocid>'
-Allow group Default/otm-development-localapp to manage secrets in compartment otm-development where all {target.vault.id = '<application-vault-ocid>', request.operation = 'CreateSecret', request.permission = 'SECRET_CREATE'}
-Allow group Default/otm-development-localapp to manage secrets in compartment otm-development where all {target.vault.id = '<application-vault-ocid>', request.operation = 'UpdateSecret', request.permission = 'SECRET_UPDATE'}
-Allow group Default/otm-development-localapp to manage secrets in compartment otm-development where all {target.vault.id = '<application-vault-ocid>', request.operation = 'ScheduleSecretDeletion', request.permission = 'SECRET_DELETE', target.secret.name = /otm-bootstrap-key-*/}
+Allow group Default/otm-development-localapp to manage secret-family in compartment otm-development where target.vault.id = '<application-vault-ocid>'
 ```
 
-The Organizations write grant gives the principal permission to create children. Secret writes
-cover creation, version updates and scheduled deletion of bootstrap secrets in the application
-Vault. The key statement also permits direct encryption and decryption. Before a live IAM apply,
-review the exact plan and qualify the narrowed operation and secret-name conditions. The laptop
-creation receipt used the earlier live grants. See [Oracle's Organizations policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/organizationsreference.htm)
+The Organizations grant covers child tenancy management. Secret writes cover creation, version
+updates and scheduled deletion in the application Vault. The key statement also permits direct
+encryption and decryption. A protected Development plan should show zero changes for these grants.
+Review any proposed change before a separately approved apply. See
+[Oracle's Organizations policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/organizationsreference.htm)
 and [Vault/key policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/keypolicyreference.htm).
 
-Staging and production use the same capabilities under their exact OKE worker workload tuple:
-cluster OCID, namespace `otm-<environment>`, and service account `otm-worker`. The API remains a
-reader. The worker additionally receives organization inventory inspection for preflight. Each root
-passes its application-secrets Vault and software key from its own secret-foundation module.
+Staging and production support the same onboarding workflow with narrower grants tied to the exact
+OKE worker tuple: cluster OCID, namespace `otm-<environment>`, and service account `otm-worker`.
+Organizations writes are scoped to `CreateChildTenancy`. Vault writes are scoped by operation and,
+where applicable, by secret name. The hosted API remains read-only. Each root binds the grants to
+its own application Vault and software key.
 No hosted environment is authorized for application or Terraform writes by this proposal.
 
-After approval, first verify an exact development policy-only plan and apply it locally, keeping the
-IaC and protected GitHub inputs consistent. Qualify `GetTenancy`, subscribed-region lookup,
+Keep the IaC and protected GitHub inputs consistent. Qualify `GetTenancy`, subscribed-region lookup,
 Organizations `GetWorkRequest`, and exact Vault/key selector behavior with the application profile.
 Any Vault mutation needs an approved synthetic disposable secret and exact retained ID/version;
 never use a real credential as a test payload. Verify unrelated Vaults/keys remain denied. Do not
@@ -649,7 +647,7 @@ child-domain grants and child bootstrap remain Pending until the operator walks 
 
 ### Development IAM and Vault qualification — 30 November 2026
 
-The approved proposal above was applied locally through the consolidated development infrastructure
+The approved Development policy was applied locally through the consolidated infrastructure
 root and shared state: one existing application policy changed from five to nine statements, with
 no resource creation/deletion. The complete follow-up development plan was zero-change. The
 existing Vault, software key and SSO resources were preserved. Staging and production remain

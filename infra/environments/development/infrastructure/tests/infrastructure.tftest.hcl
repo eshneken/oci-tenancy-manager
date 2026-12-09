@@ -140,19 +140,25 @@ run "reject_unrelated_local_application_group" {
   expect_failures = [data.oci_identity_domains_groups.local_application]
 }
 
-# The one runtime policy keeps the approved signer and exact environment Vault/key boundaries.
-run "onboarding_permissions_are_explicit" {
+# Both enabled development inputs must reproduce the tested live policy statements in order.
+run "onboarding_matches_the_tested_development_policy" {
   command = plan
-  variables { application_tenancy_onboarding = true }
+  variables {
+    application_create_federated_users = true
+    application_tenancy_onboarding     = true
+  }
   assert {
-    condition = (
-      length(oci_identity_policy.runtime_application.statements) == 9 &&
-      contains(oci_identity_policy.runtime_application.statements, "Allow group Default/otm-development-localapp to manage secret-family in compartment otm-development where target.vault.id = '${oci_kms_vault.application.id}'") &&
-      alltrue([for statement in oci_identity_policy.runtime_application.statements : startswith(statement, "Allow group Default/otm-development-localapp to ")]) &&
-      contains(oci_identity_policy.runtime_application.statements, "Allow group Default/otm-development-localapp to manage organizations-tenancy in tenancy where all {request.operation = 'CreateChildTenancy', request.permission = 'ORGANIZATIONS_TENANCY_CREATE'}") &&
-      alltrue([for statement in oci_identity_policy.runtime_application.statements : !(strcontains(statement, "secret-family") || strcontains(statement, "manage secrets")) || (strcontains(statement, "compartment otm-development") && strcontains(statement, oci_kms_vault.application.id))]) &&
-      alltrue([for statement in oci_identity_policy.runtime_application.statements : !strcontains(statement, " to use keys ") || strcontains(statement, oci_kms_key.application_software.id)])
-    )
-    error_message = "Onboarding extends the existing named runtime policy without widening signer, key or Vault scope."
+    condition = oci_identity_policy.runtime_application.statements == tolist([
+      "Allow group Default/otm-development-localapp to use groups in tenancy",
+      "Allow group Default/otm-development-localapp to use users in tenancy",
+      "Allow group Default/otm-development-localapp to manage users in tenancy where all {target.resource.domain.name = 'Default', request.operation = 'CreateUser'}",
+      "Allow group Default/otm-development-localapp to inspect organizations-entity in tenancy",
+      "Allow group Default/otm-development-localapp to manage organizations-tenancy in tenancy",
+      "Allow group Default/otm-development-localapp to inspect tenancies in tenancy",
+      "Allow group Default/otm-development-localapp to use vaults in compartment otm-development where target.vault.id = '${oci_kms_vault.application.id}'",
+      "Allow group Default/otm-development-localapp to use keys in compartment otm-development where all {target.key.id = '${oci_kms_key.application_software.id}', any {request.permission = 'KEY_READ', request.permission = 'KEY_ENCRYPT', request.permission = 'KEY_DECRYPT'}}",
+      "Allow group Default/otm-development-localapp to manage secret-family in compartment otm-development where target.vault.id = '${oci_kms_vault.application.id}'",
+    ])
+    error_message = "Development onboarding must preserve the exact runtime grants already exercised by its application signer."
   }
 }
