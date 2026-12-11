@@ -111,7 +111,7 @@ def current_owner_access(connection, genesis, link):
         or link["tenancy_id"] != genesis.tenancy_id
         or link["role"] != "owner"
         or link["status"] != "active"
-        or link.get("imported_access") is not None
+        or bool(link.get("imported_access")) != bool(subject.adopted)
         or group.subject != subject
         or role.subject != subject
         or (group.kind, role.kind) != ("group", "role")

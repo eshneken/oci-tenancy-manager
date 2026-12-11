@@ -7,7 +7,9 @@ from otm.tenancies.setup_oci_inputs import ChildBaselineInput
 
 # Apply one frozen recipe; partial or ambiguous results stop without replacing previously accepted
 # IDs.
-def apply_child_baseline(steps, identifier, child_scope, baseline_scope, baseline, writer_factory):
+def apply_child_baseline(
+    steps, identifier, child_scope, baseline_scope, baseline, writer_factory, *, owner_adopted=False
+):
     writer = writer_factory(baseline_scope, baseline)
     if writer.scope != baseline_scope or writer.baseline != baseline:
         raise ValueError("OCI_BASELINE_FACTORY_CHANGED")
@@ -27,6 +29,8 @@ def apply_child_baseline(steps, identifier, child_scope, baseline_scope, baselin
         previous = (
             "oci:baseline:" + canonical_hash(writer.keys()[index - 1])
             if index
+            else "oci:console:policy"
+            if owner_adopted
             else "oci:access:owner:role"
         )
         plan = ChildSetupPlan(

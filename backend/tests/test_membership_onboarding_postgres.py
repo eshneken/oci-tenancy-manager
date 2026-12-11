@@ -295,7 +295,12 @@ def test_legacy_onboarding_completes_without_binding_backfill(workflow_case, ver
     # Freeze an old server contract at admission to exercise real replay semantics, not JSON edits.
     def freeze_legacy(**fields):
         return OrganizationIntent(
-            **{**fields, "onboarding_version": version, "presence_connection_contract": None}
+            **{
+                **fields,
+                "onboarding_version": version,
+                "presence_connection_contract": None,
+                "import_adoption_contract": None,
+            }
         )
 
     extra = (

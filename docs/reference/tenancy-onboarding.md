@@ -32,7 +32,7 @@ qualification of a newly created child under this order remains an operator-led 
 ## Try the local journey
 
 For the17 November shared-import local implementation, also follow the
-[explicit existing-user adoption review](#shared-import-adoption-source-candidate--17-november-2026).
+[explicit existing-user adoption review](#existing-account-adoption-for-imports).
 The sole saved8443 instance now includes this review for newly accepted shared imports after the
 qualified migration0029 publication under scoped local risk acceptance. Historical accepted imports
 keep their original approval/step graph; the hosted dependency gate remains Blocked and live OCI Pending.
@@ -91,10 +91,15 @@ four authored categories in the local simulator and then repeats access checks. 
 configuration, identity probes and Vault custody remain unqualified. These local observations are
 not a claim of production readiness; version 1 retains the earlier selection-only semantics.
 
-## Shared-import adoption source candidate — 17 November 2026
+## Existing-account adoption for imports
 
-New shared imports opt into an explicit account-adoption review after bootstrap verification.
-**Existing users and access** shows existing account IDs, scopes and privileges. Start at
+New individual and shared imports require an explicit account-adoption review after bootstrap
+verification. Individual imports map only the accountable owner. Earlier individual imports
+retain their accepted workflow.
+**Existing users and access** shows the OCI first and last name when available, the username,
+and observed scopes and privileges. Open **Identity identifiers** for the email and user OCID.
+For an inventory captured before name collection was enabled, select **Refresh existing users**.
+Start at
 **Leave unmanaged**, select the current employee for each account to manage, and include an existing
 administrator account for the chosen owner. Confirm full identity-lifecycle management as well as
 temporary-access cleanup before **Start setup**. Refreshed existing-user discovery requires review;

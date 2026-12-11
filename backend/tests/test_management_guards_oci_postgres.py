@@ -31,6 +31,7 @@ from otm.providers.onboarding_retirement_oci import (
     RETIREMENT_KEYS,
     ChildRetirementInput,
     ChildRetirementReceipt,
+    retirement_keys,
 )
 from otm.providers.recovery_console import RecoveryConsoleCheck, RecoveryConsoleResult
 from otm.providers.required_user_oci import OciRequiredUserInspection
@@ -75,6 +76,7 @@ def management_worker(oci_admission):
 
     x = oci_admission
     role = "otm_management_worker_" + uuid4().hex[:12]
+    reviewer = "otm_import_reviewer_" + uuid4().hex[:12]
     source = Path("src/otm/local_development.py").read_text()
     grants = []
     for node in ast.walk(ast.parse(source)):
@@ -91,22 +93,88 @@ def management_worker(oci_admission):
         driver.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
         for grant in grants:
             driver.execute(grant)
+        identifier = sql.Identifier(reviewer)
+        driver.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(identifier))
+        for statement in (
+            "GRANT USAGE ON SCHEMA public TO {}",
+            "GRANT SELECT ON ALL TABLES IN SCHEMA public TO {}",
+            "GRANT INSERT ON public.otm_tenancy_membership TO {}",
+            "GRANT UPDATE(imported_access,user_ocid,compartment_ocid,compartment_name) "
+            "ON public.otm_tenancy_membership TO {}",
+            "GRANT UPDATE(pending_operation_id,setup_required) ON public.org_person TO {}",
+            "GRANT UPDATE(registry_revision) ON public.org_workspace TO {}",
+        ):
+            driver.execute(sql.SQL(statement).format(identifier))
     worker = create_engine(x.c.engine.url, connect_args={"options": "-c role=" + role})
     try:
-        yield NS(x=x, engine=worker, role=role)
+        yield NS(x=x, engine=worker, role=role, reviewer=reviewer)
     finally:
         worker.dispose()
         with x.c.engine.begin() as connection:
             driver = connection.connection.driver_connection
             driver.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))
             driver.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+            driver.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(reviewer)))
+            driver.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(reviewer)))
+
+
+# Admit through the actual import action and exercise startup with the worker's deployed grants.
+def imported_case(w, kind):
+    from test_creation_dispatch_postgres import prepare_bootstrap
+
+    from otm.providers.import_parent_oci import ImportParentObservation
+    from otm.tenancies.contracts import OrganizationAction
+    from otm.tenancies.creation_dispatch import OciCreationDispatch
+    from otm.tenancies.registry_oci import OciPendingRegistry
+
+    x = w.x
+    x.service.import_organizations = Mock()
+    x.settings.oci.region = "us-ashburn-1"
+    view = x.service.preview(x.c.principal, x.person.id)
+    child = "ocid1.tenancy.oc1..syntheticexternal"
+    x.service.check_import_connection = Mock(
+        return_value=ImportParentObservation(
+            parent_tenancy_ocid=x.settings.oci.tenancy_ocid,
+            organization_id=x.settings.oci_creation.organization_id,
+            tenancy_ocid=child,
+            observed_name="externaltenancy",
+            observed_at=x.c.clock(),
+        )
+    )
+    command = OrganizationAction(
+        action="import_tenancy",
+        client_request_key=uuid4(),
+        person_id=x.person.id,
+        context=view.context,
+        import_ocid=child,
+        home_region="us-ashburn-1",
+        tenancy_kind=kind,
+    )
+    accepted = x.service.act(x.c.principal, command)
+    assert x.service.act(x.c.principal, command) == accepted
+    worker = OciCreationDispatch(
+        w.engine,
+        x.c.policy.workspace_id,
+        x.c.clock,
+        Mock(),
+        Mock(),
+        x.provider,
+        Mock(),
+    )
+    with w.engine.begin() as connection:
+        row = worker._locked(connection, accepted.operation_id)
+        intent = worker._intent(connection, row, writing=False)
+    y = NS(c=x.c, identifier=accepted.operation_id, worker=worker, child=intent.oci_import_child)
+    prepare_bootstrap(y)
+    y.registry = OciPendingRegistry(worker)
+    return y
 
 
 # Synthetic provider facts stand in for network calls only. Genuine admission, immutable worker
 # audit records, SQL triggers, native queue admission, registration and activation remain real.
-def guarded_case(w, monkeypatch, *, age_days=0, kind="individual"):
+def guarded_case(w, monkeypatch, *, age_days=0, kind="individual", imported=False):
     x = w.x
-    y = observed_case(x, kind=kind)
+    y = imported_case(w, kind) if imported else observed_case(x, kind=kind)
     child_id = y.registry.run(y.identifier)
     p = finalization_case(monkeypatch)
     with x.c.engine.connect() as connection:
@@ -171,6 +239,8 @@ def guarded_case(w, monkeypatch, *, age_days=0, kind="individual"):
         update={
             "child": y.child,
             "scope": genesis.signer.subject.scope,
+            "administrator_targets": genesis.signer.group.targets,
+            **({"activation_user_ocid": None, "activation_scim_id": None} if imported else {}),
         }
     )
     owner = p.owner.model_copy(update={"scope": handoff.scope})
@@ -207,7 +277,7 @@ def guarded_case(w, monkeypatch, *, age_days=0, kind="individual"):
                 execution_generation=1,
                 attempt_number=1,
                 current_attempt_id=data.get("attempt_id", uuid4()),
-                effect_knowledge="known",
+                effect_knowledge="none" if key == "oci:verify_handoff" else "known",
                 last_outcome=data,
                 verified_at=y.worker.clock(),
                 evidence_event_id=identifier,
@@ -222,7 +292,8 @@ def guarded_case(w, monkeypatch, *, age_days=0, kind="individual"):
             .values(state="queued", wait_reason="oci_finalize")
         )
         row["state"], row["wait_reason"] = "queued", "oci_finalize"
-        for purpose in ("automation", "recovery", "owner"):
+        purposes = ("automation", "recovery") if imported else ("automation", "recovery", "owner")
+        for purpose in purposes:
             subject = (
                 genesis.signer.subject
                 if purpose == "automation"
@@ -304,15 +375,77 @@ def guarded_case(w, monkeypatch, *, age_days=0, kind="individual"):
             },
             "oci-bootstrap-1",
         )
-        record(
+        manifest = None
+        if imported:
+            manifest = synthetic_import_manifest(x, intent, owner, handoff)
+            facts["import_manifest"] = manifest
+        handoff_event = record(
             connection,
             "oci:verify_handoff",
             {
                 "safe_code": "OCI_HANDOFF_VERIFIED",
                 "proof": handoff.model_dump(mode="json"),
+                **(
+                    {
+                        "import_inventory": manifest.inventory.model_dump(mode="json"),
+                        "import_account_names": {
+                            account.user_ocid: "Synthetic Existing User"
+                            for account in manifest.inventory.users
+                        },
+                    }
+                    if imported
+                    else {}
+                ),
             },
             "oci-handoff-1",
         )
+        if manifest is not None:
+            from otm.tenancies.directory import registry_state
+            from otm.tenancies.handoff_oci_contracts import OciSetupApproval
+            from otm.tenancies.import_adoption import reserve
+
+            handoff_hash = connection.scalar(
+                select(audit_event.c.data_hash).where(audit_event.c.id == handoff_event)
+            )
+            approval = OciSetupApproval(
+                operation_id=y.identifier,
+                intent_event_id=row["current_intent_event_id"],
+                baseline_id=intent.baseline.id,
+                handoff_event_id=handoff_event,
+                handoff_hash=handoff_hash,
+                recovery_policy_fingerprint=intent.recovery_console_fingerprint,
+                client_request_key=uuid4(),
+                request_hash="a" * 64,
+                cleanup_confirmed=True,
+                import_manifest=manifest,
+            )
+            data = approval.model_dump(mode="json")
+            connection.execute(
+                audit_event.insert().values(
+                    id=uuid4(),
+                    workspace_id=x.c.policy.workspace_id,
+                    operation_id=y.identifier,
+                    actor=row["responsible_actor_subject"],
+                    actor_subject=row["responsible_actor_subject"],
+                    actor_snapshot=row["initiating_actor_snapshot"],
+                    kind="onboarding_action",
+                    contract_version=approval.contract_version,
+                    at=y.worker.clock(),
+                    data=data,
+                    data_hash=canonical_hash(data),
+                )
+            )
+            driver = connection.connection.driver_connection
+            driver.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(w.reviewer)))
+            reserve(
+                connection,
+                registry_state(connection, x.c.policy.workspace_id),
+                row,
+                intent,
+                manifest,
+                y.worker.clock(),
+            )
+            driver.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(w.role)))
         command = rebind(p.command.model_dump(mode="json"))
         consent_data = p.consent["data"]
         consent_id = uuid4()
@@ -398,18 +531,71 @@ def guarded_case(w, monkeypatch, *, age_days=0, kind="individual"):
     )
 
 
+# Include one verified administrator and one ordinary member with an existing root scope.
+def synthetic_import_manifest(x, intent, owner, handoff):
+    from otm.tenancies.import_contracts import (
+        AdoptedIdentity,
+        AdoptedMember,
+        ExistingAccessInventory,
+        ExistingIdentity,
+        ExistingScope,
+        ImportManifest,
+    )
+
+    member_person = next(
+        p for p in x.c.store.head(x.c.principal).people if p.email == "one@example.test"
+    )
+    root = ExistingScope(ocid=handoff.scope.tenancy_ocid, name="Root compartment", kind="root")
+    identities = tuple(
+        ExistingIdentity(
+            user_ocid=identifier,
+            scim_id=scim,
+            user_name=email,
+            email=email,
+            administrator=admin,
+            scopes=(root,),
+            policy_hash="a" * 64,
+        )
+        for identifier, scim, email, admin in (
+            (owner.user_ocid, owner.scim_id, x.person.email, True),
+            ("ocid1.user.oc1..externalmember", "9" * 32, member_person.email, False),
+        )
+    )
+    inventory = ExistingAccessInventory(
+        tenancy_ocid=root.ocid,
+        domain_ocid=handoff.scope.domain_ocid,
+        complete=True,
+        users=identities,
+    )
+    people = [(intent.pending_association_id, intent.target.person_id, identities[0])]
+    if intent.tenancy_kind == "shared":
+        people.append((uuid4(), member_person.id, identities[1]))
+    return ImportManifest(
+        inventory=inventory,
+        members=tuple(
+            AdoptedMember(
+                association_id=association_id,
+                person_id=person_id,
+                access=AdoptedIdentity(domain_ocid=inventory.domain_ocid, identity=identity),
+            )
+            for association_id, person_id, identity in people
+        ),
+    )
+
+
 # Provider retirement calls are synthetic; their typed exact-target receipts are immutable and
 # subsequently reauthenticated by the production activation method and real database guards.
 def retirement_receipts(c):
     with c.w.engine.begin() as connection:
-        for name in RETIREMENT_KEYS:
+        for name in retirement_keys(c.handoff):
             from otm.secrets.vault_writer_oci import SecretReference
 
             reference = SecretReference.model_validate_json(json.dumps(c.bootstrap["reference"]))
             inputs = ChildRetirementInput(
                 logical_key=name,
                 handoff=c.handoff,
-                protected=(c.genesis.signer.subject, c.genesis.recovery.subject, c.owner),
+                protected=(c.genesis.signer.subject, c.genesis.recovery.subject)
+                + (() if "import_manifest" in c.facts else (c.owner,)),
                 reference=reference if name == "bootstrap_secret" else None,
                 deletion_at=c.y.worker.clock() + timedelta(days=14)
                 if name == "bootstrap_secret"
@@ -448,8 +634,12 @@ def retirement_receipts(c):
 
 # Exercise the complete DB publication path as the real restricted worker, including the pending
 # owner and person reservation. An advancing clock catches accidental audit/row timestamp equality.
-def activate_guarded(management_worker, monkeypatch, *, age_days=0, kind="individual"):
-    c = guarded_case(management_worker, monkeypatch, age_days=age_days, kind=kind)
+def activate_guarded(
+    management_worker, monkeypatch, *, age_days=0, kind="individual", imported=False
+):
+    c = guarded_case(
+        management_worker, monkeypatch, age_days=age_days, kind=kind, imported=imported
+    )
     proof, source = register_child_management(c.kernel, c.y.identifier, c.policy, c.enqueuer)
     assert register_child_management(c.kernel, c.y.identifier, c.policy, c.enqueuer) == (
         proof,
@@ -472,7 +662,7 @@ def activate_guarded(management_worker, monkeypatch, *, age_days=0, kind="indivi
             registration_event_id=source,
             signing_key_hash="a" * 64,
             consent_event_id=c.consent_id,
-            retirement_checks=RETIREMENT_KEYS,
+            retirement_checks=retirement_keys(c.handoff),
         )
         finalizer.ready_event_id = c.y.worker._audit(connection, c.row, ready)
     assert finalizer.activate(c.y.identifier) is True
@@ -488,6 +678,7 @@ def activate_guarded(management_worker, monkeypatch, *, age_days=0, kind="indivi
                 select(tenancy_membership.c.user_ocid).where(
                     tenancy_membership.c.tenancy_id == child["id"],
                     tenancy_membership.c.status == "active",
+                    tenancy_membership.c.role == "owner",
                 )
             )
             == c.owner.user_ocid
@@ -524,6 +715,36 @@ def activate_guarded(management_worker, monkeypatch, *, age_days=0, kind="indivi
 @pytest.mark.parametrize("age_days", [0, 29.5])
 def test_worker_registration_and_finalization_commit(management_worker, monkeypatch, age_days):
     activate_guarded(management_worker, monkeypatch, age_days=age_days)
+
+
+# The worker can publish a real-schema import with no creation receipt or activation-user deletion.
+@pytest.mark.parametrize("kind", ["individual", "shared"])
+def test_external_import_registers_only_reviewed_accounts(management_worker, monkeypatch, kind):
+    c = activate_guarded(management_worker, monkeypatch, kind=kind, imported=True)
+    with c.w.engine.connect() as connection:
+        child = (
+            connection.execute(select(tenancy).where(tenancy.c.id == c.intent.pending_tenancy_id))
+            .mappings()
+            .one()
+        )
+        assert child["origin"] == "import" and child["status"] == "active"
+        assert set(
+            connection.scalars(
+                select(tenancy_membership.c.user_ocid).where(
+                    tenancy_membership.c.tenancy_id == child["id"],
+                    tenancy_membership.c.status == "active",
+                )
+            )
+        ) == {item.access.identity.user_ocid for item in c.facts["import_manifest"].members}
+        steps = set(
+            connection.scalars(
+                select(operation_step.c.step_key).where(
+                    operation_step.c.operation_id == c.y.identifier
+                )
+            )
+        )
+        assert not steps & {"oci:create_child", "oci:user:owner", "oci:retire:activation_user"}
+        assert "oci:retire:bootstrap_secret" in steps
 
 
 # The authenticated detail and identity routes return finalized registry facts without OCI calls.
@@ -4120,3 +4341,179 @@ def test_automation_replacement_cutover(management_worker, monkeypatch, verified
     assert configuration.start(principal, config_request) == config_receipt
     presence_queue.enqueue.assert_called_once()
     configuration_queue.enqueue.assert_called_once()
+
+
+# Real API reservations and restricted worker writes preserve adopted provenance for both actions.
+@pytest.mark.parametrize(
+    "action", ["remove_member", "transfer_keep", "transfer_remove", "proof_failed"]
+)
+def test_oci_adopted_account_lifecycle(management_worker, monkeypatch, action):
+    from otm.providers.onboarding_access_oci import ChildAccessReceipt
+    from otm.storage.organization import SqlOrganizationStore
+    from otm.tenancies import owner_transfer_worker_oci as transfer
+    from otm.tenancies.contracts import OrganizationAction
+    from otm.tenancies.shared_member_oci import OciSharedMemberWorker
+    from otm.tenancies.workflows_oci import OciOrganizationWorkflows
+
+    w = management_worker
+    c = activate_guarded(w, monkeypatch, kind="shared", imported=True)
+    x, login = w.x, w.x.c
+    login.clock.return_value = max(login.clock(), c.y.worker.clock()) + timedelta(seconds=30)
+    session = login.service.sign_in(login_command(login))
+    principal = login.sessions.authenticate(session.handle.get_secret_value())
+    owner, member = c.facts["import_manifest"].members
+    scope = c.genesis.signer.subject.scope
+    identity, users = Mock(), Mock(scope=scope)
+    events = []
+
+    # The runtime imposes the real database guard while retaining a disposable OCI boundary.
+    def clients(assignment, guard, *, domain):
+        assert assignment.tenancy_id == c.genesis.tenancy_id and domain
+        guard()
+        return identity, users, guard
+
+    service = OciOrganizationWorkflows(
+        SqlOrganizationStore(login.engine, login.sessions, login.clock),
+        lambda: x.settings,
+        lambda: x.provider,
+        Mock(),
+        Mock(),
+    )
+    service.shared_member_clients = clients
+    worker = OciSharedMemberWorker(
+        NS(
+            engine=w.engine,
+            workspace=login.policy.workspace_id,
+            clock=login.clock,
+            _locked=c.y.worker._locked,
+        ),
+        NS(
+            policy=lambda: NS(policy=c.policy, execution_paused=False),
+            oracle_mail=x.settings.activation_mail_policy,
+            settings_loader=lambda: x.settings,
+            shared_member_clients=clients,
+            source=Mock(return_value=(c.genesis, None)),
+            _configuration_signer=Mock(),
+        ),
+    )
+
+    # Return the exact active local directory user with no OTM-generated external marker.
+    def get_user(scim_id, **kwargs):
+        record = next(
+            m.access.identity for m in (owner, member) if m.access.identity.scim_id == scim_id
+        )
+        return NS(
+            data=NS(
+                id=scim_id,
+                ocid=record.user_ocid,
+                user_name=record.user_name,
+                external_id=None,
+                tenancy_ocid=scope.tenancy_ocid,
+                domain_ocid=scope.domain_ocid,
+                active=True,
+                delete_in_progress=False,
+                urn_ietf_params_scim_schemas_oracle_idcs_extension_user_user=NS(
+                    is_federated_user=False
+                ),
+            )
+        )
+
+    users.client.get_user.side_effect = get_user
+
+    # Model one successful scoped cascade and both independent absence reads.
+    def delete_user(scim_id, **kwargs):
+        if action != "remove_member":
+            assert "proof" in events
+        assert kwargs["force_delete"] is True
+        events.append(("deleted", scim_id))
+        return NS(status=204)
+
+    users.client.delete_user.side_effect = delete_user
+    users.identity.get_user.side_effect = oci.exceptions.ServiceError(
+        404, "NotAuthorizedOrNotFound", {}, "test"
+    )
+    users.client.list_users.return_value = NS(data=NS(total_results=0, resources=[]))
+    writer = Mock()
+    monkeypatch.setattr(transfer, "ChildAccessWriter", Mock(return_value=writer))
+    monkeypatch.setattr(
+        transfer,
+        "verify_root_administration_policy",
+        Mock(return_value="ocid1.policy.oc1..syntheticadmin"),
+    )
+
+    # Supply existing independently scoped assignments to exercise inline proof and no-write Keep.
+    def existing(_writer, subject, targets, kind, guard):
+        guard()
+        return ChildAccessReceipt(
+            kind=kind,
+            subject=subject,
+            targets=targets,
+            provider_id="ocid1.groupmembership.oc1..syntheticshare"
+            if kind == "group"
+            else "c" * 32,
+        )
+
+    # A rejected promotion proof must not get as far as any change to the former owner.
+    def prove(_writer, subject, group, role, **kwargs):
+        expected = owner if action == "remove_member" else member
+        assert subject.user_ocid == expected.access.identity.user_ocid
+        assert group.kind == "group" and role.kind == "role"
+        if action == "proof_failed":
+            raise ValueError("OCI_OWNER_TRANSFER_PROOF_CHANGED")
+        events.append("proof")
+
+    monkeypatch.setattr(transfer, "existing_adopted_administrator_grant", existing)
+    monkeypatch.setattr(transfer, "prove_owner_access", prove)
+    remove = action == "remove_member"
+    view = service.preview(principal, member.person_id if remove else owner.person_id)
+    request = "remove_member" if remove else "transfer_owner"
+    assert request in view.actions
+    receipt = service.act(
+        principal,
+        OrganizationAction(
+            client_request_key=uuid4(),
+            context=view.context,
+            action=request,
+            person_id=member.person_id if remove else owner.person_id,
+            tenancy_id=c.genesis.tenancy_id,
+            recipient_person_id=None if remove else member.person_id,
+            former_owner_disposition=None
+            if remove
+            else "keep_member"
+            if action == "transfer_keep"
+            else "remove",
+            confirm_shared=True,
+            confirm_destructive=action != "transfer_keep",
+        ),
+    )
+    if action == "proof_failed":
+        with pytest.raises(ValueError, match="OCI_OWNER_TRANSFER_PROOF_CHANGED"):
+            worker._run(receipt.operation_id)
+        users.client.delete_user.assert_not_called()
+        return
+    worker._run(receipt.operation_id)
+    with w.engine.connect() as db:
+        rows = (
+            db.execute(
+                select(tenancy_membership).where(
+                    tenancy_membership.c.tenancy_id == c.genesis.tenancy_id
+                )
+            )
+            .mappings()
+            .all()
+        )
+        state = db.scalar(select(operation.c.state).where(operation.c.id == receipt.operation_id))
+    assert state == "succeeded"
+    active_owner = next(r for r in rows if r["status"] == "active" and r["role"] == "owner")
+    assert active_owner["user_ocid"] == (owner if remove else member).access.identity.user_ocid
+    assert active_owner["imported_access"] == (owner if remove else member).access.model_dump(
+        mode="json"
+    )
+    assert [e for e in events if isinstance(e, tuple)] == (
+        []
+        if action == "transfer_keep"
+        else [("deleted", (member if remove else owner).access.identity.scim_id)]
+    )
+    identity.update_policy.assert_not_called()
+    identity.delete_compartment.assert_not_called()
+    writer.grant_verified_administrator.assert_not_called()

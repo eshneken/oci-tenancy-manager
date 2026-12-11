@@ -516,7 +516,7 @@ it("polls machine waiting and offers handoff only after pending registration", a
   const waiting:OnboardingView={...base,provider_mode:"oci",suggested_handoff:null,
     machine_wait:true,available_actions:[]};
   const c=mount(waiting);
-  await screen.findByText(/Waiting for OCI creation and Atlas registration/);
+  await screen.findByText(/Waiting for OCI tenancy setup and registration/);
   expect(screen.queryByRole("button",{name:"Verify handoff"})).toBeNull();
   c.read.mockResolvedValue({...waiting,revision:3,machine_wait:false,
     created_tenancy_ocid:"ocid1.tenancy.oc1..syntheticchild",available_actions:["verify_handoff"]});
@@ -557,11 +557,14 @@ it("recovers OCI revision conflicts without repeating the stale body", async () 
  expect(second.client_request_key).not.toBe(first.client_request_key);
 });
 
-// Preparation remains available while activation/registration has not yet enabled verification.
-it("shows the public key and checklist while OCI activation is pending", async () => {
- mount({...base,provider_mode:"oci",suggested_handoff:null,public_key:"synthetic-public-key",machine_wait:true,available_actions:[]});
+// Both OCI entry points show the public key and the same Console upload before verification.
+it.each(["create","import"] as const)("shows the Console public-key instructions for %s", async (origin) => {
+ mount({...base,origin,provider_mode:"oci",suggested_handoff:null,public_key:"synthetic-public-key",machine_wait:true,available_actions:[]});
  expect(await screen.findByLabelText("Public API key (PEM)")).toHaveValue("synthetic-public-key");
- expect(screen.getByText("OCI administrator checklist")).toBeVisible();
+ await userEvent.click(screen.getByText("OCI administrator checklist"));
+ expect(screen.getByText("Attach the app-provided public key.")).toBeVisible();
+ expect(screen.getByRole("link",{name:"Upload an API public key"})).toBeVisible();
+ expect(screen.queryByLabelText("Upload public key command")).toBeNull();
  expect(screen.queryByRole("button",{name:"Verify handoff"})).toBeNull();
 });
 

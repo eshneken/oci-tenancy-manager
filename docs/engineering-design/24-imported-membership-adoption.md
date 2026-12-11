@@ -2,8 +2,8 @@
 
 17 November 2026 · Source/full-suite and saved8443 publication passed · Exact milestone advisory exception approved; hosted checks required
 
-[Design hub](README.md) · [Onboarding reference](../reference/tenancy-onboarding.md#shared-import-adoption-source-candidate--17-november-2026) ·
-[Required-user checks](../reference/required-users-screen.md#adopted-member-access-source-candidate--17-november-2026) ·
+[Design hub](README.md) · [Onboarding reference](../reference/tenancy-onboarding.md#existing-account-adoption-for-imports) ·
+[Required-user checks](../reference/required-users-screen.md#adopted-members) ·
 [Live qualification](../how-to/real-oci-test-manifest.md#shared-import-existing-user-adoption)
 
 This chapter describes the authored simulator implementation and bounded source validation below,
@@ -108,15 +108,10 @@ Denied/incomplete reads are Unable to verify, never Missing/Matching; read-only 
 Record initial unselected users as explicitly unmanaged rather than reporting their mere preservation
 as a newly introduced user. New normal Atlas members remain distinguishable from unmanaged additions.
 
-The **Adopted member access** panel displays Not checked, Verified in simulation, Access drift, Unable to
-verify or Check out of date, with per-account evidence and a check-operation link. A complete exact
-read compares the recorded identity, group/role identifiers, scopes and policy hash. It can report
-Missing only for an absent selected account; changed evidence is Different. Initial unselected
-accounts are not retroactively adopted. New unmanaged account IDs are shown separately and cause
-a drifted result; checks do not offer silent account deletion/adoption or change existing grants.
-Current-context evidence expires after the existing 24-hour freshness window. A changed membership
-fingerprint or stale capture cannot remain a current Verified in simulation result. These observations remain
-separate from automation/recovery presence, privilege, network and credential readiness.
+The **Current members** table is the operator's entry point for managing adopted accounts.
+The separate **Adopted member access** panel was removed from the current UI source.
+The simulator still compares exact identity, grant, scope and policy evidence through the
+required-user API. The comparison keeps its existing 24-hour freshness window.
 
 ### Transfer privilege evidence: local source follow-up and real-adapter gate
 
@@ -335,3 +330,29 @@ passed all27 policy tests and found no blocking issue with the exact exception.
 Local container qualification remains blocked by DNS resolution; hosted container/security checks
 must establish the required outcome before merge. Actual audit evaluation and independent review do not imply a clean vulnerability scan; real OCI
 qualification is still Pending.
+
+
+## OCI removal and ownership transfer for adopted accounts
+
+The native actions use the accepted import's immutable child, domain, SCIM identity and native
+user OCID. Removal first verifies the current owner's root access and both administrator
+assignments. It sends one scoped deletion of the selected OCI user and verifies absence through
+the native and identity-domain APIs. OCI's cascade removes references to that user. OTM leaves
+shared policies, groups, compartments, other users and workload resources in place. OCI applies
+a supplied If-Match to cascaded references as well as the user, so the worker rechecks the exact
+account immediately before its send fence and uses the immutable SCIM ID without a conditional
+header. The scoped read and delete are separate API calls. An unknown write must be reconciled
+through readback.
+
+Ownership transfer reuses existing verified grants or grants missing administrator assignments.
+It rechecks the incoming owner's active account, the tenancy-root policy, Administrators group
+membership, and Identity Domain Administrator role before removing the former owner's account.
+Keeping the former owner retains their existing access. The promoted account keeps its adopted
+identity record. The membership guards bind publication to the exact operation, imported user,
+and verified worker evidence.
+
+The adopted-account proof uses one scoped user GET, one native membership list, and up to two
+filtered role lists followed by independent readback of the two assignments. Both proof and
+retirement use the child's verified home region and the exact Default-domain endpoint. The
+read-only live qualification verified the mapped identities and both grants on a disposable imported child.
+Live mutations remain pending operator testing.

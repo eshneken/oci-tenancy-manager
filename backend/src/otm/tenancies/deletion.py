@@ -66,11 +66,7 @@ def deletion_plan(state, identifier, policy, *, provider_mode="simulated"):
         or any(state.controls[a["person_id"]]["pending_operation_id"] for a in links)
     ):
         raise OrganizationConflict("TENANCY_DELETION_UNAVAILABLE")
-    if (
-        not registered_child(row, policy, provider_mode=provider_mode)
-        or provider_mode == "oci"
-        and row["origin"] != "create"
-    ):
+    if not registered_child(row, policy, provider_mode=provider_mode):
         raise OrganizationConflict("REGISTERED_CHILD_REQUIRED")
     return tuple(
         FrozenAssociation(
@@ -109,8 +105,6 @@ def validate_deletion(state, intent, identifier, *, provider_mode="simulated"):
         or row["organization_id"] != intent.organization_id
         or row["tenancy_ocid"] == intent.parent_tenancy_ocid
         or row["provider_mode"] != provider_mode
-        or provider_mode == "oci"
-        and row["origin"] != "create"
         or len(items) != len(links)
         or {a.id for a in items} != set(links)
         or sum(a.role == "owner" and a.person_id == intent.target.person_id for a in items) != 1

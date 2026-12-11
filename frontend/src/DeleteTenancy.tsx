@@ -178,9 +178,9 @@ export function DeleteTenancy({
           </p>
           {data.tenancy.provider_mode === "oci" && (
             <p className="notice">
-              After OCI accepts termination, Atlas permanently deletes every
-              user in this tenancy, including users Atlas has never registered.
-              Atlas retains the automation and recovery accounts.
+              After OCI accepts termination, this application permanently deletes every
+              user in this tenancy, including unregistered users.
+              The automation and recovery accounts are retained.
             </p>
           )}
           <p className="notice">

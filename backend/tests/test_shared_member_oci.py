@@ -1026,3 +1026,111 @@ def test_retained_member_removal_publishes_without_policy_receipt(monkeypatch):
     assert case.row["state"] == "succeeded" and case.active[0]["status"] == "removed"
     assert "policy" not in case.steps["inputs"]
     case.worker._previous.assert_not_called()
+
+
+# Verify initial adopted-user deletion and read-only redelivery with exact scope and protected IDs.
+@pytest.mark.parametrize(
+    "mode", ["delete", "changed", "protected", "replay", "reconcile", "wrong_ack", "not_accepted"]
+)
+def test_adopted_member_retirement_preserves_shared_objects(monkeypatch, mode):
+    from otm.providers import shared_member_retirement_oci as retire
+
+    binding, users, guard, entry = retirement_case()
+    target = NS(
+        domain_ocid=binding.scope.domain_ocid,
+        identity=NS(
+            user_ocid=binding.user_ocid, scim_id=binding.scim_id, user_name=binding.user_name
+        ),
+    )
+    entry.active = True
+    entry.external_id = None
+    if mode == "changed":
+        entry.ocid = "ocid1.user.oc1..changed"
+    users.client.delete_user.return_value = NS(status=400 if mode == "not_accepted" else 204)
+    protected = (binding,) if mode == "protected" else ()
+    receipt = (
+        {"ack": binding.scim_id}
+        if mode == "replay"
+        else {"sent": True}
+        if mode == "reconcile"
+        else {"ack": "wrong"}
+        if mode == "wrong_ack"
+        else None
+    )
+    absent = Mock()
+    monkeypatch.setattr(retire, "verify_member_absent", absent)
+    fence, capture = Mock(), Mock()
+    args = (users, target, protected, receipt, guard, fence, capture)
+    if mode in {"changed", "protected", "wrong_ack", "not_accepted"}:
+        with pytest.raises(ValueError, match="OCI_MEMBER_RETIREMENT_"):
+            retire.retire_adopted_member(*args, purpose="member")
+        absent.assert_not_called()
+        if mode != "not_accepted":
+            fence.assert_not_called()
+            users.client.delete_user.assert_not_called()
+    else:
+        value = retire.retire_adopted_member(*args, purpose="member")
+        assert value.user_ocid == binding.user_ocid and value.adopted and value.external_id is None
+        absent.assert_called_once_with(users, value, guard, purpose="member")
+        assert users.client.delete_user.call_count == int(mode == "delete")
+        if mode != "replay":
+            capture.assert_called_once_with(binding.scim_id)
+
+
+# The native worker still proves a different current owner before publishing an adopted removal.
+@pytest.mark.parametrize("fail_proof", [False, True])
+def test_shared_worker_dispatches_only_verified_adopted_member(monkeypatch, fail_proof):
+    case = worker_case(monkeypatch, profile="consolidated-remove-1")
+    binding, _, _, _ = retirement_case()
+    access = Mock()
+    access.model_dump.return_value = {"approved": "binding"}
+    case.intent.action = "remove_member"
+    case.child["revision"] = 4
+    association = NS(
+        id=case.intent.pending_association_id,
+        tenancy_revision=4,
+        user_ocid=USER,
+        compartment_ocid=COMP,
+        imported_access=access,
+    )
+    case.intent.associations = (association,)
+    member = dict(
+        id=association.id,
+        user_ocid=USER,
+        compartment_ocid=COMP,
+        role="member",
+        status="active",
+        operation_id=None,
+        imported_access={"approved": "binding"},
+    )
+    owner = dict(
+        id=uuid4(), user_ocid="ocid1.user.oc1..syntheticowner", role="owner", status="active"
+    )
+    case.state.associations.side_effect = lambda *, tenant, person=None: (
+        (member,) if person else (member, owner)
+    )
+    genesis = NS(signer=NS(subject=Mock()), recovery=NS(subject=Mock()))
+    case.worker.runtime.source = Mock(return_value=(genesis, None))
+    case.worker.runtime._configuration_signer = Mock()
+    proof = Mock(side_effect=ValueError("OCI_OWNER_TRANSFER_PROOF_CHANGED") if fail_proof else None)
+    monkeypatch.setattr(shared, "prove_current_oci_owner", proof)
+
+    # A successful cascade records its real send and acknowledgment boundaries in order.
+    def retire(users, approved, protected, receipts, guard, fence, capture, *, purpose):
+        assert proof.call_count == 1 and approved is access and purpose == "member"
+        assert protected[-1] is proof.return_value and receipts is None
+        fence()
+        capture(binding.scim_id)
+        return binding
+
+    delete = Mock(side_effect=retire)
+    monkeypatch.setattr(shared, "retire_adopted_member", delete)
+    if fail_proof:
+        with pytest.raises(ValueError, match="OCI_OWNER_TRANSFER_PROOF_CHANGED"):
+            case.worker._run(case.identifier)
+        delete.assert_not_called()
+    else:
+        case.worker._run(case.identifier)
+        assert case.row["state"] == "succeeded"
+        assert case.active[-1]["status"] == "removed"
+        case.worker._previous.assert_not_called()

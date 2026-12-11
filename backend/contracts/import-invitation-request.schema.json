@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "OrganizationContext": {
+      "additionalProperties": false,
+      "properties": {
+        "applied_version_id": {
+          "format": "uuid",
+          "title": "Applied Version Id",
+          "type": "string"
+        },
+        "configuration_id": {
+          "format": "uuid",
+          "title": "Configuration Id",
+          "type": "string"
+        },
+        "proposed_version_id": {
+          "format": "uuid",
+          "title": "Proposed Version Id",
+          "type": "string"
+        },
+        "registry_revision": {
+          "minimum": 1,
+          "title": "Registry Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "applied_version_id",
+        "proposed_version_id",
+        "configuration_id",
+        "registry_revision"
+      ],
+      "title": "OrganizationContext",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "context": {
+      "$ref": "#/$defs/OrganizationContext"
+    },
+    "observe_only": {
+      "default": false,
+      "title": "Observe Only",
+      "type": "boolean"
+    },
+    "review_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Review Id"
+    },
+    "tenancy_name": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_-]{0,24}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tenancy Name"
+    },
+    "tenancy_ocid": {
+      "maxLength": 256,
+      "minLength": 15,
+      "pattern": "^ocid1\\.tenancy\\.[A-Za-z0-9.]+$",
+      "title": "Tenancy Ocid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "context",
+    "tenancy_ocid"
+  ],
+  "title": "ImportInvitationRequest",
+  "type": "object"
+}

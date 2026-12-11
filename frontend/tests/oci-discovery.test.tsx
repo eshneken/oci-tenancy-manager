@@ -100,7 +100,7 @@ it("pages unmanaged children and shares the badge observation", async () => {
   const read=vi.spyOn(api,"ociDiscovery").mockResolvedValueOnce({...snapshot,tenancies}).mockRejectedValueOnce(new Error("unavailable")).mockResolvedValue(snapshot);
   const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
   render(<QueryClientProvider client={client}><OciParentDriftCount expired={vi.fn()}/><OciDiscovery expired={vi.fn()}/></QueryClientProvider>);
-  expect(await screen.findByText("23 OCI child tenancies not registered in Atlas")).toBeInTheDocument();
+  expect(await screen.findByText("23 unregistered OCI child tenancies")).toBeInTheDocument();
   expect(read).toHaveBeenCalledTimes(1);
   const drift=within(screen.getByRole("region",{name:"Unregistered child tenancies"}));
   expect(drift.getAllByRole("listitem")).toHaveLength(10);
@@ -120,6 +120,6 @@ it("pages unmanaged children and shares the badge observation", async () => {
   expect(screen.getByText("OCI parent drift count unavailable")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button",{name:"Refresh discovery"}));
   expect(await screen.findByText("No unregistered child tenancies found.")).toBeVisible();
-  expect(screen.getByText("0 OCI child tenancies not registered in Atlas")).toBeInTheDocument();
+  expect(screen.getByText("0 unregistered OCI child tenancies")).toBeInTheDocument();
   expect(screen.queryByText("23",{selector:".nav-count"})).toBeNull();
 });

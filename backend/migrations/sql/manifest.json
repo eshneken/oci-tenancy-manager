@@ -78,6 +78,10 @@
     "0073-oci-recovery-console-cleanup.sql": "3fff01bb01560cb024a357eb947b7c6c878c5de295e50e1b4a1cae9c1a1287ba",
     "0074-oci-dangling-condition-cleanup.sql": "045ce929b1e7d7a35d16f49eaf8406cb6a7a8445af7aec6a385bc4af2f6a19dd",
     "0075-oci-canonical-console-names.sql": "e384b9250d4ca2aa98adf6195b074d67f5e094cfaed76c5f0500bda86976d592",
-    "0076-oci-automation-replacement.sql": "36f6e15cab60a11de05b7036bf04fe5d4651275c5d3d038eca0f0583afdd7dae"
+    "0076-oci-automation-replacement.sql": "36f6e15cab60a11de05b7036bf04fe5d4651275c5d3d038eca0f0583afdd7dae",
+    "0077-oci-external-import.sql": "29b89acc6f61e1a304d8ebf289ce970a39d9de3a86d43026fc99dd2e7bb31646",
+    "0078-oci-individual-import-adoption.sql": "152dd2a2a68c28f35e1d8dfd3bb2dba2a330dbf3f685e87a89821e9e199670bb",
+    "0079-oci-adopted-member-lifecycle.sql": "20d42e9a04be80bf90987c81dcda64b7599cbbd23af5ba82cd0810d064e9d453",
+    "0080-oci-import-termination.sql": "d160590c59f3e3a1ca6ae3618f265159c2cb3b11cc95ab0938097b05164fd469"
   }
 }

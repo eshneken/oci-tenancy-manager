@@ -913,6 +913,31 @@ describe("Tenancy inventory and organization inbox", () => {
     expect(within(screen.getByRole("dialog")).getByRole("button", {name: "Remove shared member"})).toBeDisabled();
   });
 
+  // Adoption provenance must not hide either native action or mislabel a root-scoped member.
+  it("offers OCI lifecycle actions for adopted owners and members", async () => {
+    const adopted = (person: string, name: string) => ({
+      domain_ocid:"domain", identity:{user_ocid:"ocid1.user.oc1.."+person,
+        scim_id:person, user_name:name, email:null, administrator:true,
+        scopes:[{ocid:tenant.tenancy_ocid,name:"Root",kind:"root" as const}],policy_hash:"a".repeat(64)},
+    });
+    const owner: AssociationView = {...association, user_ocid:"ocid1.user.oc1..owner",
+      imported_access:adopted("owner",employee.name)};
+    const member: AssociationView = {...association, person_id:other, id:other, role:"member",
+      actions:["remove"], compartment_ocid:tenant.tenancy_ocid, user_ocid:"ocid1.user.oc1..member",
+      imported_access:adopted("member",recipient.name)};
+    vi.spyOn(api,"tenancy").mockResolvedValue({
+      ...detail, tenancy:{...tenant,provider_mode:"oci"}, people:[employee,recipient], memberships:[owner,member],
+    });
+    vi.spyOn(api,"personWorkflow").mockResolvedValue({
+      ...preview, person:recipient, provider_mode:"oci", actions:["remove_member"], associations:[member],
+    });
+    mount(<Tenancies identifier={id} expired={vi.fn()} navigate={vi.fn()} />);
+    expect(await screen.findByRole("button",{name:"Transfer owner"})).toBeVisible();
+    await userEvent.click(screen.getByRole("button",{name:"Remove member"}));
+    expect(await screen.findByText(/their OCI user account and its access assignments/)).toHaveTextContent("Resources and compartments remain");
+    expect(screen.queryByText(/this former owner’s OCI account/)).toBeNull();
+  });
+
   // Unavailable records do not disclose provider data and refresh is possible after authorization expiration.
   it("handles empty inventory, literal search, and denied list/detail reads", async () => {
     const read = vi

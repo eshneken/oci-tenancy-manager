@@ -47,7 +47,7 @@ it("keeps failure in the single dialog and requests dependent checks only after 
   c.verify.mockResolvedValueOnce(receipt).mockResolvedValueOnce({...receipt,operation_id:second});
   const submit=await confirmNewUser();
   await userEvent.click(submit);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Atlas could not verify the replacement");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify the replacement");
   expect(c.recheck).not.toHaveBeenCalled();
   expect(c.verify).toHaveBeenCalledWith(id,expect.objectContaining({
     preview_hash:preview.preview_hash,user_ocid:candidate,acknowledged:true,

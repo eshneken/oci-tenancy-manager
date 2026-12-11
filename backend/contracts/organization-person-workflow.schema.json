@@ -824,10 +824,17 @@
           "type": "boolean"
         },
         "email": {
-          "maxLength": 256,
-          "minLength": 1,
-          "title": "Email",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Email"
         },
         "groups": {
           "default": [],
@@ -867,7 +874,6 @@
             "$ref": "#/$defs/ExistingScope"
           },
           "maxItems": 50,
-          "minItems": 1,
           "title": "Scopes",
           "type": "array"
         },
@@ -926,6 +932,30 @@
         "kind"
       ],
       "title": "ExistingScope",
+      "type": "object"
+    },
+    "ImportDestination": {
+      "additionalProperties": false,
+      "properties": {
+        "parent_tenancy_ocid": {
+          "maxLength": 256,
+          "minLength": 15,
+          "pattern": "^ocid1\\.tenancy\\.[A-Za-z0-9.]+$",
+          "title": "Parent Tenancy Ocid",
+          "type": "string"
+        },
+        "region": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Region",
+          "type": "string"
+        }
+      },
+      "required": [
+        "parent_tenancy_ocid",
+        "region"
+      ],
+      "title": "ImportDestination",
       "type": "object"
     },
     "OrganizationContext": {
@@ -1791,6 +1821,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/EmailContacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "import_destination": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ImportDestination"
         },
         {
           "type": "null"

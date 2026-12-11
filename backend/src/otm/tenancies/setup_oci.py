@@ -238,14 +238,17 @@ class OciChildSetupSteps:
             bootstrap_reference=lambda: self.bootstrap_reference(connection, row["id"]),
             cleanup_approved=getattr(approval, "cleanup_confirmed", False),
         )
-        created = self._step(connection, row["id"], "oci:create_child")
-        if created is None:
-            raise ChildSetupBlocked("OCI_CHILD_NOT_VERIFIED")
-        proof = self.authority.step_evidence(connection, created)
-        child = proof.child
+        child = intent.oci_import_child
+        if child is None:
+            created = self._step(connection, row["id"], "oci:create_child")
+            if created is None:
+                raise ChildSetupBlocked("OCI_CHILD_NOT_VERIFIED")
+            proof = self.authority.step_evidence(connection, created)
+            if proof.safe_code != "OCI_CREATE_VERIFIED":
+                raise ChildSetupBlocked("OCI_CHILD_NOT_VERIFIED")
+            child = proof.child
         if (
-            proof.safe_code != "OCI_CREATE_VERIFIED"
-            or child is None
+            child is None
             or plan.scope.parent_tenancy_ocid != intent.parent_tenancy_ocid
             or child.parent_tenancy_ocid != intent.parent_tenancy_ocid
             or child.organization_id != intent.organization_id

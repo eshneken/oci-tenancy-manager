@@ -10,8 +10,10 @@ from otm.operations.contracts import ActorIdentity, canonical_hash
 from otm.providers.onboarding_baseline_oci import ChildBaselineWriter
 from otm.providers.onboarding_console_oci import ChildConsoleWriter
 from otm.providers.onboarding_identity_oci import ChildUserRequest
-from otm.providers.onboarding_retirement_oci import RETIREMENT_KEYS, ChildRetirementInput
+from otm.providers.onboarding_retirement_oci import ChildRetirementInput, retirement_keys
 from otm.storage.tables import audit_event
+from otm.tenancies import import_adoption
+from otm.tenancies.directory import registry_state
 from otm.tenancies.handoff_oci_contracts import OciHandoffEvidence, OciSetupApproval
 from otm.tenancies.setup_oci_inputs import (
     ChildAccessInput,
@@ -76,6 +78,16 @@ def approved_context(connection, workspace, row, intent):
         or proof.safe_code != "OCI_HANDOFF_VERIFIED"
     ):
         raise ValueError("OCI_SETUP_HANDOFF_CHANGED")
+    if import_adoption.enabled(intent):
+        manifest = approval.import_manifest
+        if manifest is None or manifest.inventory != proof.import_inventory:
+            raise ValueError("IMPORT_MANIFEST_EVIDENCE_INVALID")
+        if row["state"] not in {"succeeded", "failed", "cancelled"}:
+            import_adoption.validate_participants(
+                registry_state(connection, workspace), intent, manifest, row["id"]
+            )
+    elif approval.import_manifest is not None:
+        raise ValueError("IMPORT_MANIFEST_EVIDENCE_INVALID")
     return approval, proof.proof
 
 
@@ -151,8 +163,13 @@ def require_fixed_plan(
     if plan.scope != handoff.scope:
         raise ValueError("OCI_SETUP_HANDOFF_CHANGED")
     key, inputs = plan.step_key, plan.inputs
+    adopted = import_adoption.enabled(intent)
+    core = ("automation", "recovery")
+    owner_ready = "oci:console:policy" if adopted else "oci:access:owner:role"
     if isinstance(inputs, ChildUserInput):
         purpose = inputs.request.purpose
+        if adopted and purpose == "owner":
+            raise ValueError("IMPORT_EXISTING_OWNER_REQUIRED")
         expected = user_input(
             intent,
             identifier,
@@ -250,8 +267,11 @@ def require_fixed_plan(
 
         if cleanup_approved is not True or bootstrap_reference is None:
             raise ValueError("OCI_TEMPORARY_RETIREMENT_NOT_APPROVED")
-        protected = tuple(receipt_for("oci:user:" + p) for p in ("automation", "recovery", "owner"))
-        index = RETIREMENT_KEYS.index(inputs.logical_key)
+        protected = tuple(
+            receipt_for("oci:user:" + p) for p in (core if adopted else (*core, "owner"))
+        )
+        keys = retirement_keys(handoff)
+        index = keys.index(inputs.logical_key)
         writer = ChildBaselineWriter(
             ChildBaselineScope(
                 parent_tenancy_ocid=handoff.scope.parent_tenancy_ocid,
@@ -266,10 +286,11 @@ def require_fixed_plan(
             None,
         )
         prerequisites = (
-            ("oci:retire:" + RETIREMENT_KEYS[index - 1],)
+            ("oci:retire:" + keys[index - 1],)
             if index
             else tuple("oci:baseline:" + canonical_hash(k) for k in writer.keys())
-            + ("oci:set_recovery_password", "oci:console:policy", "oci:access:owner:role")
+            + ("oci:set_recovery_password", "oci:console:policy")
+            + (() if adopted else (owner_ready,))
         )
         valid = (
             inputs.handoff == handoff
@@ -289,9 +310,7 @@ def require_fixed_plan(
             raise ValueError("OCI_SETUP_BASELINE_CHANGED")
         index = keys.index(inputs.logical_key)
         prerequisites = (
-            ("oci:baseline:" + canonical_hash(keys[index - 1]),)
-            if index
-            else ("oci:access:owner:role",)
+            ("oci:baseline:" + canonical_hash(keys[index - 1]),) if index else (owner_ready,)
         )
         parent_key = (
             "namespace"

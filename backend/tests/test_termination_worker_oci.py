@@ -142,7 +142,7 @@ def lifecycle(monkeypatch):
     authority._audit.side_effect = audit
     provider, queue = Mock(), Mock()
     worker = module.OciTenancyTermination(authority, NS(policy=lambda: context), provider, queue)
-    monkeypatch.setattr(module, "require_created_child", Mock(return_value=source_id))
+    monkeypatch.setattr(module, "require_registered_child", Mock(return_value=source_id))
     monkeypatch.setattr(module, "require_published_baseline", Mock())
     monkeypatch.setattr(module, "require_termination_ready", Mock(return_value=None))
     monkeypatch.setattr(module, "require_signing_admission", Mock())

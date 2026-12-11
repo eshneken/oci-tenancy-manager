@@ -28,6 +28,17 @@ function mount(value: RequiredUsersDirectory | Promise<RequiredUsersDirectory> =
   return { ...result, client, read, expired, navigate };
 }
 
+// Historical imported-access results must not add a second membership panel to Required users.
+it("keeps the adopted member panel hidden when imported access evidence exists", async () => {
+  const c = mount({ ...directory, provider_mode: "oci", import_access: {
+    state: "unavailable", checked_at: "2026-12-10T18:00:00Z", operation_id: id,
+  } });
+  await screen.findByText("otm-automation");
+  expect(screen.getByRole("heading", { name: "Recovery user" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Adopted member access" })).not.toBeInTheDocument();
+  c.client.clear();
+});
+
 // Confirm that only a verified replacement queues both live, tenancy-scoped checks.
 it("refreshes users and checks the assigned configuration once after replacement succeeds",async()=>{
   const replacementId="22222222-2222-4222-8222-222222222222";

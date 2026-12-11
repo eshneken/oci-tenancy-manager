@@ -1,4 +1,4 @@
-"""Exact existing-user adoption and independent access observations for shared imports."""
+"""Exact existing-user adoption and independent access observations for external imports."""
 
 import hashlib
 import json
@@ -11,6 +11,7 @@ from otm.contracts import Contract, Text, UtcInstant
 
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 BoundId = Annotated[str, Field(min_length=1, max_length=256)]
+ImportAccountNames = Annotated[dict[BoundId, Text], Field(max_length=200)]
 
 
 # Compartments express existing resource scope; root is explicit and never personally owned.
@@ -25,11 +26,11 @@ class ExistingIdentity(Contract):
     user_ocid: BoundId
     scim_id: BoundId
     user_name: Text
-    email: Text
+    email: Text | None
     administrator: bool
     groups: Annotated[tuple[BoundId, ...], Field(max_length=100)] = ()
     roles: Annotated[tuple[BoundId, ...], Field(max_length=100)] = ()
-    scopes: Annotated[tuple[ExistingScope, ...], Field(min_length=1, max_length=50)]
+    scopes: Annotated[tuple[ExistingScope, ...], Field(max_length=50)]
     policy_hash: Digest
 
     # Enumeration order is not a privilege change; retain exact IDs in a deterministic order.
@@ -143,12 +144,15 @@ class ImportPerson(Contract):
     email: Text
 
 
-# Shared-import review exposes typed read-only discovery and a fingerprint for explicit acceptance.
+# Import review identifies when only the accountable owner may be mapped.
 class ImportReview(Contract):
     inventory: ExistingAccessInventory
+    # Presentation only, keyed by the OCID of an account in the verified inventory.
+    account_names: ImportAccountNames = Field(default_factory=dict)
     inventory_hash: Digest
     people: tuple[ImportPerson, ...]
     owner_person_id: UUID
+    owner_only: bool = False
 
 
 # Every adopted account has its own result; failure to enumerate never proves an account missing.

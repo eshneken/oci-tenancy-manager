@@ -1,7 +1,7 @@
 """Concrete OCI setup retains bootstrap through users, recovery and the full baseline."""
 
 from types import SimpleNamespace as NS
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 from test_setup_oci_policy import approval_case
@@ -246,3 +246,95 @@ def test_bootstrap_retry_rechecks_context_before_reusing_credentials(monkeypatch
         )
     c.bootstrap_probe.assert_called_once()
     assert c.calls == []
+
+
+# Re-prove the approved human inventory before any setup effect and never create its owner.
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("kind", ["individual", "shared"])
+@pytest.mark.parametrize("resumed", [None, "verified", "receipted", "mismatched"])
+def test_import_runner_preserves_human_accounts_and_blocks_changed_inventory(
+    monkeypatch, changed, kind, resumed
+):
+    from otm.operations.contracts import canonical_hash
+    from otm.providers.creation_contracts import ImportedChildBinding
+
+    c = runner_case(monkeypatch)
+    child = ImportedChildBinding.model_validate(
+        c.proof.child.model_dump(exclude={"work_request_id"})
+    )
+    c.proof = c.proof.model_copy(
+        update={
+            "child": child,
+            "activation_user_ocid": None,
+            "activation_scim_id": None,
+        }
+    )
+    c.intent = c.intent.model_copy(
+        update={
+            "action": "import_tenancy",
+            "oci_creation_request": None,
+            "oci_import_child": child,
+            "import_adoption_contract": "import-adoption-1",
+            "tenancy_kind": kind,
+        }
+    )
+    c.authority._intent.return_value = c.intent
+    c.approval = c.approval.model_copy(update={"import_manifest": NS(inventory=("approved",))})
+    monkeypatch.setattr(MODULE + "approved_context", Mock(return_value=(c.approval, c.proof)))
+    monkeypatch.setattr(MODULE + "apply_child_baseline", Mock(return_value={"policy": Mock()}))
+    c.bootstrap_probe.return_value = (c.proof, c.bootstrap_users)
+    policy = Mock()
+    if resumed:
+        verified = resumed == "verified"
+        policy_step = {
+            "state": "verified" if verified or resumed == "mismatched" else "running",
+            "effect_knowledge": "known" if verified else "unknown",
+        }
+        c.steps._step.side_effect = lambda connection, identifier, key: (
+            policy_step if key == "oci:baseline:" + canonical_hash("policy") else None
+        )
+        c.steps.evidence.return_value = NS(
+            safe_code="OCI_SETUP_VERIFIED" if verified else "OCI_SETUP_RECEIPTED",
+            receipt=policy,
+            plan=Mock(),
+        )
+        c.factory.return_value.marker.return_value = "exact-baseline-marker"
+
+    # A resumed inspection proves the exact acknowledged policy and still rejects drift.
+    def inventory(users, handoff, guard, *, protected, **observation):
+        assert users is c.bootstrap_users and handoff == c.proof and protected == ()
+        assert observation == (
+            {"baseline_policy": (policy, "exact-baseline-marker"), "reviewed": ("approved",)}
+            if resumed
+            else {}
+        )
+        guard()
+        return ("changed",) if changed else ("approved",)
+
+    inspect = Mock(side_effect=inventory)
+    monkeypatch.setattr("otm.providers.import_access_oci.observe_import_access", inspect)
+    args = (c.steps, c.identifier, c.proof, c.vault, c.oracle_mail, c.discovery, c.factory)
+    if resumed == "mismatched":
+        with pytest.raises(ValueError, match="IMPORT_BASELINE_POLICY_UNVERIFIED"):
+            establish_child_setup(*args)
+        inspect.assert_not_called()
+        assert not c.calls
+        return
+    if changed:
+        with pytest.raises(ValueError, match="IMPORT_INVENTORY_CHANGED"):
+            establish_child_setup(*args)
+        assert not c.calls
+    else:
+        result = establish_child_setup(*args)
+        assert result[2] is None
+        assert "user:owner" not in c.calls and all("access:owner:" not in call for call in c.calls)
+        from otm.tenancies import setup_runner_oci
+
+        assert setup_runner_oci.apply_child_baseline.call_args.kwargs["owner_adopted"]
+    if resumed:
+        c.steps.authorize.assert_called_once_with(
+            ANY,
+            c.row,
+            c.steps.evidence.return_value.plan,
+            writing=False,
+        )

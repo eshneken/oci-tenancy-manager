@@ -20,6 +20,7 @@ from otm.providers.shared_compartments_oci import (
 from otm.providers.shared_member_retirement_oci import (
     delete_member_identity,
     require_member_identity,
+    retire_adopted_member,
     verify_member_absent,
 )
 from otm.storage.tables import (
@@ -37,7 +38,11 @@ from otm.tenancies.directory import registry_state
 from otm.tenancies.member_enrollment_oci import member_enrollment
 from otm.tenancies.onboarding import load_intent
 from otm.tenancies.owner_transfer_source_oci import retained_owner_access
-from otm.tenancies.owner_transfer_worker_oci import run_owner_transfer, run_retained_member_removal
+from otm.tenancies.owner_transfer_worker_oci import (
+    prove_current_oci_owner,
+    run_owner_transfer,
+    run_retained_member_removal,
+)
 from otm.tenancies.signing_keys import signing_dispatch_allowed
 
 
@@ -172,7 +177,12 @@ class OciSharedMemberWorker:
             link["id"] != frozen.id
             or link["status"] != "active"
             or link["role"] != "member"
-            or link.get("imported_access") is not None
+            or link.get("imported_access")
+            != (
+                frozen.imported_access.model_dump(mode="json")
+                if getattr(frozen, "imported_access", None)
+                else None
+            )
             or link["operation_id"] is not None
             or link["user_ocid"] != frozen.user_ocid
             or link["compartment_ocid"] != frozen.compartment_ocid
@@ -200,7 +210,12 @@ class OciSharedMemberWorker:
             or former["operation_id"] is not None
             or former["compartment_ocid"] != plan.compartment_ocid
             or former["user_ocid"] != plan.user_ocid
-            or former.get("imported_access") is not None
+            or former.get("imported_access")
+            != (
+                plan.imported_access.model_dump(mode="json")
+                if getattr(plan, "imported_access", None)
+                else None
+            )
             or not state.eligible(recipient_id, operation_id=identifier)
             or not has_valid_accountability(state.people[recipient_id], state.config)
             or any(
@@ -224,7 +239,12 @@ class OciSharedMemberWorker:
                     link["id"] != recipient["id"] and link["user_ocid"] == recipient["user_ocid"]
                     for link in state.associations(tenant=child["id"])
                 )
-                or recipient.get("imported_access") is not None
+                or recipient.get("imported_access")
+                != (
+                    plan.recipient_imported_access.model_dump(mode="json")
+                    if getattr(plan, "recipient_imported_access", None)
+                    else None
+                )
             ):
                 raise ValueError("OCI_OWNER_TRANSFER_TARGET_CHANGED")
         else:
@@ -377,6 +397,7 @@ class OciSharedMemberWorker:
                 tenancy_membership.c.role == "member",
                 tenancy_membership.c.status == "active",
                 ~retained_owner,
+                tenancy_membership.c.imported_access.is_(None),
             )
         ).all()
         if consolidated and any(not verified for _, _, verified in bindings):
@@ -435,6 +456,11 @@ class OciSharedMemberWorker:
             step = self._step(connection, row)
             receipts = dict(step["inputs"]) if step else {}
             retained_removal = getattr(intent, "oci_retained_member_removal", False)
+            adopted_removal = (
+                getattr(intent.associations[0], "imported_access", None)
+                if intent.action == "remove_member"
+                else None
+            )
             if intent.action == "transfer_owner":
                 state = registry_state(connection, self.workspace)
                 (plan,) = intent.associations
@@ -449,9 +475,9 @@ class OciSharedMemberWorker:
                         if retained is None:
                             raise ValueError("OCI_OWNER_TRANSFER_TARGET_CHANGED")
                         recipient, _, _ = retained
-                    else:
+                    elif getattr(plan, "recipient_imported_access", None) is None:
                         _, recipient = member_enrollment(connection, self.workspace, child, link)
-                    if recipient.scim_id != plan.recipient_scim_id:
+                    if recipient is not None and recipient.scim_id != plan.recipient_scim_id:
                         raise ValueError("OCI_OWNER_TRANSFER_TARGET_CHANGED")
                 grants, policy_id = self._previous(connection, child["id"], consolidated=True)
             elif intent.action == "remove_member":
@@ -465,24 +491,31 @@ class OciSharedMemberWorker:
                     .mappings()
                     .one()
                 )
-                if retained_removal:
-                    retained = retained_owner_access(connection, self.workspace, child, source)
+                if retained_removal or adopted_removal is not None:
                     state = registry_state(connection, self.workspace)
                     owners = tuple(
                         a
                         for a in state.associations(tenant=child["id"])
                         if a["role"] == "owner" and a["status"] == "active"
                     )
-                    if retained is None or len(owners) != 1:
+                    if len(owners) != 1:
                         raise ValueError("OCI_SHARED_TARGET_CHANGED")
                     (owner,) = owners
+                    if retained_removal:
+                        retained = retained_owner_access(connection, self.workspace, child, source)
+                        if retained is None:
+                            raise ValueError("OCI_SHARED_TARGET_CHANGED")
                 else:
                     enrollment, binding = member_enrollment(
                         connection, self.workspace, child, source
                     )
                     if enrollment != intent.oci_member_enrollment_operation:
                         raise ValueError("OCI_SHARED_TARGET_CHANGED")
-            if intent.action != "transfer_owner" and not retained_removal:
+            if (
+                intent.action != "transfer_owner"
+                and not retained_removal
+                and adopted_removal is None
+            ):
                 per_member = intent.oci_shared_member == "compartment-admin-2"
                 consolidated = intent.oci_shared_member in {
                     "consolidated-admin-3",
@@ -521,6 +554,32 @@ class OciSharedMemberWorker:
         identity, users, current = self.runtime.shared_member_clients(
             assignment, guard, domain=True
         )
+        if adopted_removal is not None:
+            genesis, _ = self.runtime.source(self.runtime._configuration_signer(assignment))
+            current_owner = prove_current_oci_owner(self, owner, genesis, identity, users, current)
+            protected = (genesis.signer.subject, genesis.recovery.subject, current_owner)
+
+            # Reuse the normal exact-account fence and reconcile any possible prior delete.
+            def fence_adopted():
+                current()
+                self._checkpoint(identifier, "user", None, {"sent": True}, sending=True)
+
+            # Capture the exact removed user's SCIM ID before independent absence is published.
+            def capture_adopted(value):
+                self._checkpoint(identifier, "user", {"sent": True}, {"ack": value})
+
+            binding = retire_adopted_member(
+                users,
+                adopted_removal,
+                protected,
+                receipts.get("user"),
+                current,
+                fence_adopted,
+                capture_adopted,
+                purpose="member",
+            )
+            self._publish_removal(identifier, binding, None)
+            return
         if intent.action == "remove_member":
             self._remove(
                 identifier,
@@ -720,6 +779,8 @@ class OciSharedMemberWorker:
                     and bool(receipts.get("former_group", {}).get("ack"))
                     and bool(receipts.get("former_role", {}).get("ack"))
                 )
+            elif getattr(intent.associations[0], "imported_access", None) is not None:
+                valid = receipts.get("user") == {"ack": binding.scim_id}
             else:
                 valid = receipts.get("policy") == {"ack": policy_ocid} and receipts.get("user") == {
                     "ack": binding.scim_id
@@ -776,6 +837,7 @@ class OciSharedMemberWorker:
                 or (
                     plan.recipient_association_id
                     and not getattr(plan, "recipient_retained_owner", False)
+                    and getattr(plan, "recipient_imported_access", None) is None
                     and not receipts.get("policy", {}).get("ack")
                 )
                 or (not keep and not receipts.get("outgoing", {}).get("ack"))
@@ -783,7 +845,10 @@ class OciSharedMemberWorker:
                 raise ValueError("OCI_OWNER_TRANSFER_EVIDENCE_REQUIRED")
             if (
                 keep
-                and getattr(plan, "recipient_retained_owner", False)
+                and (
+                    getattr(plan, "recipient_retained_owner", False)
+                    or getattr(plan, "recipient_imported_access", None) is not None
+                )
                 and row["state"] == "queued"
             ):
                 # Both grants already exist. Advance locally so publication can use the worker
@@ -860,6 +925,11 @@ class OciSharedMemberWorker:
                     user_ocid=subject.user_ocid,
                     compartment_ocid=plan.tenancy_ocid,
                     compartment_name="Root compartment",
+                    imported_access=(
+                        plan.recipient_imported_access.model_dump(mode="json")
+                        if getattr(plan, "recipient_imported_access", None) is not None
+                        else None
+                    ),
                     created_at=row["accepted_at"],
                     updated_at=stamp,
                 )

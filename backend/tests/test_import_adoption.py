@@ -25,7 +25,9 @@ __all__ = ["registry"]
 # Use independent simulator observations rather than generating identities from employee matches.
 def scenario(state):
     app, intent, row, _ = case(state, "import_tenancy")
-    intent = intent.model_copy(update={"import_adoption_contract": "import-adoption-1"})
+    intent = intent.model_copy(
+        update={"import_adoption_contract": "import-adoption-1", "tenancy_kind": "shared"}
+    )
     discovery = app.facade.inspect_onboarding(
         intent, app.facade.onboarding_handoff(intent)
     ).model_dump(mode="json")
@@ -90,6 +92,23 @@ def test_adoption_and_completion(registry):
     connection.execute.return_value.rowcount = 0
     with pytest.raises(OrganizationConflict, match="OWNER_RESERVED"):
         adoption.reserve(connection, registry, row, intent, manifest, NOW)
+
+
+# Individual imports accept only the existing administrator mapped to the accountable owner.
+def test_individual_adopts_only_existing_owner(registry):
+    _, intent, row, _, inventory, choice, _ = scenario(registry)
+    intent = intent.model_copy(update={"tenancy_kind": "individual"})
+    review = adoption.review(registry, row, intent, inventory)
+    assert review.owner_only
+    assert [person.id for person in review.people] == [intent.target.person_id]
+    with pytest.raises(OrganizationConflict, match="IMPORT_INDIVIDUAL_OWNER_ONLY"):
+        adoption.plan(registry, row, intent, inventory, choice)
+    owner_only = choice.model_copy(update={"members": choice.members[:1]})
+    manifest = adoption.plan(registry, row, intent, inventory, owner_only)
+    assert [binding.user_ocid for binding in adoption.completion(intent, manifest).bindings] == [
+        choice.members[0].user_ocid
+    ]
+    assert choice.members[1].user_ocid in manifest.members[0].access.known_user_ocids
 
 
 # Missing consent, stale inventory, unknown identities and invalid owner mapping never grant

@@ -162,7 +162,7 @@ describe('Administrators', () => {
     mount(<Administrators expired={vi.fn()} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Remove access' }));
     await userEvent.click(screen.getByRole('button', { name: 'Revoke access' }));
-    expect(await screen.findByText('Atlas access is revoked. OCI group cleanup can be retried.')).toBeVisible();
+    expect(await screen.findByText('Application access is revoked. OCI group cleanup can be retried.')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Retry OCI group cleanup for Revoked test' }));
     expect(cleanup).toHaveBeenCalledWith('revoked-test', 'r3');
     expect(await screen.findByText('OCI group cleanup complete.')).toBeVisible();

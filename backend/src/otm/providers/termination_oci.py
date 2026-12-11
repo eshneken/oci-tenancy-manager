@@ -12,7 +12,7 @@ from otm.providers.oci_write_transport import require_write_transport
 from otm.providers.read_backoff_oci import retry_read, retry_refresh_read
 
 
-# The worker supplies the immutable parent and child from its authenticated creation records.
+# The worker supplies the immutable parent and child from its authenticated registration records.
 class TerminationTarget(Contract):
     operation_id: UUID
     organization_id: Text

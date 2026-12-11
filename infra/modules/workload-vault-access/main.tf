@@ -21,6 +21,10 @@ resource "oci_identity_policy" "application" {
     "Allow any-user to inspect organizations-entity in tenancy where all {${local.workload_subjects.api}}",
     "Allow any-user to inspect organizations-tenancy in tenancy where all {${local.workload_subjects.api}}",
     ], var.application_tenancy_onboarding ? [
+    "Allow any-user to read organizations-sender-invitation in tenancy where all {${local.workload_subjects.api}}",
+    "Allow any-user to manage organizations-sender-invitation in tenancy where all {${local.workload_subjects.api}, request.operation = 'CreateSenderInvitation', request.permission = 'ORGANIZATIONS_SENDER_INVITATION_CREATE'}",
+    "Allow any-user to read organizations-tenancy in tenancy where all {${local.workload_subjects.api}, request.operation = 'GetOrganizationTenancy', request.permission = 'ORGANIZATIONS_TENANCY_READ'}",
+    "Allow any-user to read organizations-tenancy in tenancy where all {${local.workload_subjects.worker}, request.operation = 'GetOrganizationTenancy', request.permission = 'ORGANIZATIONS_TENANCY_READ'}",
     "Allow any-user to manage organizations-tenancy in tenancy where all {${local.workload_subjects.worker}, request.operation = 'CreateChildTenancy', request.permission = 'ORGANIZATIONS_TENANCY_CREATE'}",
     "Allow any-user to inspect organizations-tenancy in tenancy where all {${local.workload_subjects.worker}}",
     "Allow any-user to inspect organizations-entity in tenancy where all {${local.workload_subjects.worker}}",

@@ -430,7 +430,15 @@ async function organizationFlows(page: Page) {
         `onboarding-cleanup-${action === "Create tenancy" ? "create" : "import"}${screenshotSuffix}`,
         repeatedLayout ? [320] : [1280, 900, 768, 390, 320],
       );
-      await review.getByRole("checkbox").check();
+      if (action === "Import tenancy") {
+        const accounts = review.getByRole("region", {name:"Existing accounts to adopt"});
+        await expect(accounts.getByRole("combobox")).toHaveCount(2);
+        const owner = accounts.getByRole("combobox").first();
+        const employee = owner.getByRole("option", {name:/Accountable owner/});
+        await owner.selectOption((await employee.getAttribute("value"))!);
+        await review.getByRole("checkbox", {name:/I reviewed the selected identities/}).check();
+      }
+      await review.getByRole("checkbox", {name:/I confirm the exact temporary accounts/}).check();
       await review.getByRole("button", { name: "Start setup" }).click();
       await expect(
         page.getByRole("heading", {

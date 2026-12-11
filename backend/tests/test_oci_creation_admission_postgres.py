@@ -34,7 +34,7 @@ from otm.storage.tables import (
     tenancy,
     tenancy_membership,
 )
-from otm.tenancies.contracts import OrganizationAction
+from otm.tenancies.contracts import ImportInvitationRequest, OrganizationAction
 from otm.tenancies.views import CreationRegion
 from otm.tenancies.workflows_oci import OciOrganizationWorkflows
 
@@ -318,6 +318,73 @@ def oci_admission(organization_case):
     return NS(
         c=c, service=service, settings=settings, provider=provider, enqueuer=enqueuer, person=person
     )
+
+
+# A lost create response leaves one durable claim across reopen and read-only reconciliation.
+def test_import_invitation_reopens_after_lost_acknowledgement(oci_admission, monkeypatch):
+    x, c = oci_admission, oci_admission.c
+    x.settings.oci.region = "us-ashburn-1"
+    x.service.import_organizations = Mock()
+    sender = x.service.import_invitations = Mock()
+    monkeypatch.setattr("otm.providers.import_invitation_oci.require_write_transport", Mock())
+    view = x.service.preview(c.principal, x.person.id)
+    request = ImportInvitationRequest(
+        context=view.context,
+        tenancy_ocid="ocid1.tenancy.oc1..syntheticexternal",
+        tenancy_name="syntheticexternal",
+    )
+    sender.list_sender_invitations.return_value = NS(headers={}, data=NS(items=[]))
+    sender.create_sender_invitation.side_effect = TimeoutError()
+    assert x.service.import_invitation(c.principal, x.person.id, request).state == "pending"
+    reopened = x.service.preview(c.principal, x.person.id)
+    assert (
+        x.service.import_invitation(
+            c.principal, x.person.id, request.model_copy(update={"context": reopened.context})
+        ).state
+        == "pending"
+    )
+    invitation = NS(
+        id="synthetic-sender",
+        compartment_id=x.settings.oci.tenancy_ocid,
+        recipient_tenancy_id=request.tenancy_ocid,
+        recipient_invitation_id="synthetic-recipient",
+        status="PENDING",
+        lifecycle_state="ACTIVE",
+    )
+    sender.list_sender_invitations.return_value = NS(headers={}, data=NS(items=[invitation]))
+    sender.get_sender_invitation.return_value = NS(data=invitation)
+    result = x.service.import_invitation(
+        c.principal,
+        x.person.id,
+        request.model_copy(update={"context": reopened.context, "observe_only": True}),
+    )
+    assert result.state == "sent" and result.recipient_invitation_id == "synthetic-recipient"
+    sender.create_sender_invitation.assert_called_once()
+    sender.get_sender_invitation.assert_called_once()
+    with c.engine.connect() as connection:
+        assert (
+            connection.scalar(
+                select(func.count())
+                .select_from(audit_event)
+                .where(
+                    audit_event.c.workspace_id == c.policy.workspace_id,
+                    audit_event.c.data["action"].astext == "send_import_invitation",
+                )
+            )
+            == 1
+        )
+        assert (
+            connection.scalar(
+                select(func.count())
+                .select_from(tenancy)
+                .where(
+                    tenancy.c.workspace_id == c.policy.workspace_id,
+                    tenancy.c.tenancy_ocid == request.tenancy_ocid,
+                )
+            )
+            == 0
+        )
+    x.enqueuer.enqueue.assert_not_called()
 
 
 # Admission freezes intent, reservation and queue together without inventing a tenancy or

@@ -92,6 +92,11 @@ def composition_case(monkeypatch):
         "WorkRequestClient",
         Mock(return_value=c.work_requests),
     )
+    c.invitations = Mock()
+    c.invitation_client = Mock(return_value=c.invitations)
+    monkeypatch.setattr(
+        module.oci.tenant_manager_control_plane, "SenderInvitationClient", c.invitation_client
+    )
     c.store, c.queue = NS(engine=c.engine), Mock()
     return c
 
@@ -107,6 +112,11 @@ def test_laptop_creation_composes_only_explicit_oci_paths(monkeypatch):
     assert worker.authority.facade.organizations is c.org
     assert worker.authority.work_requests is c.work_requests
     assert worker.authority.discovery is c.discovery
+    assert workflow.import_invitations is c.invitations
+    c.invitation_client.assert_called_once()
+    assert c.invitation_client.call_args.args == (c.identity.client_config,)
+    assert c.invitation_client.call_args.kwargs["signer"] is c.identity.signer
+    c.invitations.create_sender_invitation.assert_not_called()
     assert worker.mail_policy() == c.settings.activation_mail_policy()
     worker.authority.verified_follow_up(c.connection, c.identifier)
     c.queue.enqueue.assert_called_once_with(c.connection, c.identifier, deduplicate=True)

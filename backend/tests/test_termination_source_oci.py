@@ -12,7 +12,7 @@ from otm.providers.creation_contracts import ChildCreationSubmission, CreatedChi
 from otm.storage.organization import OrganizationConflict
 from otm.tenancies.creation_contracts import OciCreationEvidence
 from otm.tenancies.registry_oci import OciPendingRegistryEvidence
-from otm.tenancies.termination_source_oci import require_created_child
+from otm.tenancies.termination_source_oci import require_registered_child
 
 
 # Generate both typed receipts for one disposable child without obtaining provider access.
@@ -98,6 +98,7 @@ def test_termination_requires_a_single_matching_creation_source(origin, damage):
     c = origin
     if damage == "imported":
         c.row["origin"] = "import"
+        c.connection.scalar.return_value = None
     elif damage == "parent":
         c.row["tenancy_ocid"] = c.policy.parent_tenancy_ocid
     elif damage == "unrecorded":
@@ -110,8 +111,19 @@ def test_termination_requires_a_single_matching_creation_source(origin, damage):
         c.record["creation_event"] = uuid4()
     if damage:
         with pytest.raises(OrganizationConflict, match="REGISTERED_CHILD_REQUIRED"):
-            require_created_child(c.connection, c.workspace, c.row, c.policy)
+            require_registered_child(c.connection, c.workspace, c.row, c.policy)
         if damage in {"imported", "parent"}:
             c.connection.execute.assert_not_called()
     else:
-        assert require_created_child(c.connection, c.workspace, c.row, c.policy) == c.source
+        assert require_registered_child(c.connection, c.workspace, c.row, c.policy) == c.source
+
+
+# Import lineage uses the same database proof for preview, admission and worker dispatch.
+def test_termination_accepts_verified_import_source(origin):
+    origin.row["origin"] = "import"
+    origin.connection.scalar.return_value = origin.source
+    assert (
+        require_registered_child(origin.connection, origin.workspace, origin.row, origin.policy)
+        == origin.source
+    )
+    origin.connection.execute.assert_not_called()

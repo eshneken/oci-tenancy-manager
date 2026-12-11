@@ -317,10 +317,17 @@
           "type": "boolean"
         },
         "email": {
-          "maxLength": 256,
-          "minLength": 1,
-          "title": "Email",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Email"
         },
         "groups": {
           "default": [],
@@ -360,7 +367,6 @@
             "$ref": "#/$defs/ExistingScope"
           },
           "maxItems": 50,
-          "minItems": 1,
           "title": "Scopes",
           "type": "array"
         },
@@ -453,6 +459,20 @@
     "ImportReview": {
       "additionalProperties": false,
       "properties": {
+        "account_names": {
+          "additionalProperties": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxProperties": 200,
+          "propertyNames": {
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "title": "Account Names",
+          "type": "object"
+        },
         "inventory": {
           "$ref": "#/$defs/ExistingAccessInventory"
         },
@@ -460,6 +480,11 @@
           "pattern": "^[a-f0-9]{64}$",
           "title": "Inventory Hash",
           "type": "string"
+        },
+        "owner_only": {
+          "default": false,
+          "title": "Owner Only",
+          "type": "boolean"
         },
         "owner_person_id": {
           "format": "uuid",

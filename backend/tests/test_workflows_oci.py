@@ -1,5 +1,6 @@
 """OCI admission rejects stale context and queues exact intent without registry writes."""
 
+import json
 from contextlib import contextmanager
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
@@ -13,6 +14,7 @@ from otm.email_policy import EmailContacts, MailPolicy
 from otm.providers.discovery_oci import DiscoverySnapshot
 from otm.recovery_console import RecoveryConsoleSettings
 from otm.storage.organization import OrganizationConflict
+from otm.tenancies.contracts import OrganizationIntent
 from otm.tenancies.directory import person_workflow
 from otm.tenancies.views import CreationRegion
 from otm.tenancies.workflows_oci import OciOrganizationWorkflows
@@ -404,7 +406,7 @@ def test_oci_shared_picker_reads_exact_current_child(registry, monkeypatch, dama
 
 
 # Require consent, a worker-owned enrollment and an exact existing member before reserving removal.
-@pytest.mark.parametrize("issue", [None, "unconfirmed", "unowned"])
+@pytest.mark.parametrize("issue", [None, "unconfirmed", "unowned", "adopted"])
 def test_oci_removal_freezes_exact_existing_enrollment(registry, monkeypatch, issue):
     c = workflow_case(registry, monkeypatch)
     owner = next(p for p in registry.people.values() if p.id != c.person.id)
@@ -423,6 +425,25 @@ def test_oci_removal_freezes_exact_existing_enrollment(registry, monkeypatch, is
         "user_ocid": "ocid1.user.oc1..syntheticmember",
         "compartment_ocid": "ocid1.compartment.oc1..syntheticworkload",
     }
+    if issue == "adopted":
+        member["imported_access"] = {
+            "contract_version": "import-adoption-1",
+            "domain_ocid": "ocid1.domain.oc1..synthetic",
+            "identity": {
+                "user_ocid": member["user_ocid"],
+                "scim_id": "a" * 32,
+                "user_name": "member",
+                "email": None,
+                "administrator": False,
+                "groups": [],
+                "roles": [],
+                "policy_hash": "a" * 64,
+                "scopes": [
+                    {"ocid": member["compartment_ocid"], "name": "Workload", "kind": "compartment"}
+                ],
+            },
+            "known_user_ocids": [],
+        }
     registry.links = (*registry.links, member)
     c.service.shared_member_clients = Mock()
     monkeypatch.setattr("otm.tenancies.workflows.registry_state", Mock(return_value=registry))
@@ -441,7 +462,7 @@ def test_oci_removal_freezes_exact_existing_enrollment(registry, monkeypatch, is
         confirm_shared=True,
     )
     assert "remove_member" in person_workflow(registry, c.person.id, mode="oci").actions
-    if issue:
+    if issue in {"unconfirmed", "unowned"}:
         with pytest.raises(
             OrganizationConflict, match="CONFIRMATION_REQUIRED|EXACT_PERSONAL_IDENTITY"
         ):
@@ -456,7 +477,12 @@ def test_oci_removal_freezes_exact_existing_enrollment(registry, monkeypatch, is
             if getattr(call.args[0], "is_insert", False)
             and call.args[0].table.name == "audit_event"
         )
-        assert intent["oci_member_enrollment_operation"] == str(enrollment)
+        if issue == "adopted":
+            assert intent["associations"][0]["imported_access"] == member["imported_access"]
+            assert "oci_member_enrollment_operation" not in intent
+            source.assert_not_called()
+        else:
+            assert intent["oci_member_enrollment_operation"] == str(enrollment)
         assert intent["associations"][0]["user_ocid"] == member["user_ocid"]
         assert intent["associations"][0]["compartment_ocid"] == member["compartment_ocid"]
     c.service.shared_member_clients.assert_not_called()
@@ -517,3 +543,299 @@ def test_oci_owner_transfer_admission_reserves_exact_people(registry, monkeypatc
         assert plan["user_ocid"] == "ocid1.user.oc1..otmsimuser"
         assert plan["owner_administration_required"]
     c.service.shared_member_clients.assert_not_called()
+
+
+# An authorized check returns exact attachment without creating records or enqueuing import.
+def test_oci_import_connection_reads_only(registry, monkeypatch):
+    from otm.tenancies.contracts import ImportConnectionRequest
+
+    c = workflow_case(registry, monkeypatch)
+    c.store.clock.return_value = NOW
+    child = "ocid1.tenancy.oc1..syntheticexternal"
+    organizations = c.service.import_organizations = Mock()
+    organizations.list_organizations.return_value = NS(
+        headers={},
+        data=NS(
+            items=[
+                NS(
+                    id=c.settings.oci_creation.organization_id,
+                    compartment_id=c.settings.oci.tenancy_ocid,
+                    lifecycle_state="ACTIVE",
+                )
+            ]
+        ),
+    )
+    organizations.get_organization_tenancy.return_value = NS(
+        data=NS(
+            tenancy_id=child,
+            role="CHILD",
+            lifecycle_state="ACTIVE",
+            time_left=None,
+            name="External",
+        ),
+    )
+    requested = ImportConnectionRequest(context=c.command.context, tenancy_ocid=child)
+    result = c.service.check_import_connection(c.principal, c.person.id, requested)
+    assert result.tenancy_ocid == child and result.observed_name == "External"
+    organizations.list_organizations.assert_called_once()
+    organizations.get_organization_tenancy.assert_called_once()
+    c.store._write.assert_not_called()
+    c.queue.enqueue.assert_not_called()
+    assert c.store._principal.call_count == 4
+
+
+# Stale or registered inputs stop before OCI, and direct standalone import submission cannot write.
+@pytest.mark.parametrize(
+    "reason", ["stale", "registered", "unconfigured", "submission", "unobserved"]
+)
+def test_oci_import_blocks_unverified_or_mutating_paths(registry, monkeypatch, reason):
+    from otm.tenancies.contracts import ImportConnectionRequest
+
+    c = workflow_case(registry, monkeypatch)
+    child = "ocid1.tenancy.oc1..syntheticexternal"
+    called = Mock(side_effect=ValueError("private provider failure"))
+    monkeypatch.setattr("otm.tenancies.workflows_oci.observe_import_parent", called)
+    context = c.command.context
+    c.service.import_organizations = Mock()
+    if reason == "registered":
+        record, _ = attach(registry, c.person, provider_mode="oci")
+        record["tenancy_ocid"] = child
+    if reason == "stale":
+        context = context.model_copy(update={"registry_revision": context.registry_revision + 1})
+    if reason == "unconfigured":
+        c.service.import_organizations = None
+    request = ImportConnectionRequest(context=context, tenancy_ocid=child)
+    with pytest.raises(OrganizationConflict) as caught:
+        if reason == "submission":
+            c.service.act(
+                c.principal, command(registry, c.person, "import_tenancy", import_ocid=child)
+            )
+        else:
+            c.service.check_import_connection(c.principal, c.person.id, request)
+    if reason == "unobserved":
+        assert str(caught.value) == "OCI_IMPORT_ATTACHMENT_UNVERIFIED"
+        called.assert_called_once()
+    else:
+        called.assert_not_called()
+    c.store._write.assert_not_called()
+    c.queue.enqueue.assert_not_called()
+
+
+# Import admission pins exact attachment and never requests a child creation or a name search.
+@pytest.mark.parametrize("kind", ["individual", "shared"])
+@pytest.mark.parametrize("changed", [None, "scope", "context", "pending", "baseline", "currency"])
+def test_import_admission_fences_and_freezes_exact_attachment(registry, monkeypatch, kind, changed):
+    from otm.providers.import_parent_oci import ImportParentObservation
+
+    c = workflow_case(registry, monkeypatch)
+    child = "ocid1.tenancy.oc1..syntheticexternal"
+    parent = c.settings.oci.tenancy_ocid
+    c.service.import_organizations = Mock()
+    c.settings.oci.region = "us-ashburn-1"
+    c.connection.scalar.return_value = None
+    c.service.check_import_connection = Mock(
+        return_value=ImportParentObservation(
+            parent_tenancy_ocid=parent,
+            organization_id=c.settings.oci_creation.organization_id,
+            tenancy_ocid=child if changed != "scope" else "ocid1.tenancy.oc1..another",
+            observed_name="examplechild",
+            observed_at=NOW,
+        )
+    )
+    request = command(
+        registry,
+        c.person,
+        "import_tenancy",
+        import_ocid=child,
+        home_region="us-phoenix-1",
+        tenancy_kind=kind,
+    )
+    if changed == "context":
+        request = request.model_copy(
+            update={
+                "context": request.context.model_copy(
+                    update={"registry_revision": request.context.registry_revision + 1},
+                )
+            }
+        )
+    if changed == "pending":
+        c.connection.scalar.return_value = uuid4()
+    if changed == "baseline":
+        monkeypatch.setattr(
+            "otm.tenancies.workflows_oci.OciBaselineQualifier.qualify",
+            Mock(side_effect=ValueError()),
+        )
+    if changed == "currency":
+        c.settings.oci_creation.billing_currency = "EUR"
+    if changed is not None:
+        with pytest.raises(OrganizationConflict):
+            c.service.act(c.principal, request)
+        c.queue.enqueue.assert_not_called()
+    else:
+        received = c.service.act(c.principal, request)
+        events = [
+            call.args[0]
+            for call in c.connection.execute.call_args_list
+            if getattr(call.args[0], "is_insert", False)
+            and call.args[0].table.name == "audit_event"
+        ]
+        frozen = events[0].compile().params["data"]["intent"]
+        assert received.state == "queued" and frozen["action"] == "import_tenancy"
+        assert frozen["oci_import_child"] == dict(
+            request_key=str(received.operation_id),
+            parent_tenancy_ocid=parent,
+            organization_id=c.settings.oci_creation.organization_id,
+            tenancy_ocid=child,
+            observed_name="examplechild",
+            requested_home_region="us-phoenix-1",
+        )
+        assert frozen["import_adoption_contract"] == "import-adoption-1"
+        assert "oci_owner_profile" not in frozen
+        if kind == "individual":
+            legacy = {
+                key: value for key, value in frozen.items() if key != "import_adoption_contract"
+            }
+            assert (
+                OrganizationIntent.model_validate_json(json.dumps(legacy)).import_adoption_contract
+                is None
+            )
+        assert "oci_creation_request" not in frozen
+        c.queue.enqueue.assert_called_once()
+    c.service.name_check.assert_not_called()
+    c.provider.discover.assert_not_called()
+
+
+# A configured OCI import preview displays only the authenticated destination details.
+def test_oci_import_preview_has_destination(registry, monkeypatch):
+    c = workflow_case(registry, monkeypatch)
+    result = NS(actions=("import_tenancy",), model_copy=Mock())
+    monkeypatch.setattr(
+        "otm.tenancies.workflows.OrganizationWorkflows.preview", Mock(return_value=result)
+    )
+    c.service.import_organizations = Mock()
+    c.settings.oci.region = "us-ashburn-1"
+    c.service.preview(c.principal, c.person.id)
+    destination = result.model_copy.call_args.kwargs["update"]["import_destination"]
+    assert destination.parent_tenancy_ocid == c.settings.oci.tenancy_ocid
+    assert destination.region == c.settings.oci.region
+
+
+# A missing invitation grant blocks the send before an audit reservation or OCI mutation.
+def test_import_invitation_permission_failure_stops_before_send(registry, monkeypatch):
+    import oci
+
+    from otm.tenancies.contracts import ImportInvitationRequest
+
+    c = workflow_case(registry, monkeypatch)
+    sender = c.service.import_invitations = Mock()
+    sender.list_sender_invitations.side_effect = oci.exceptions.ServiceError(
+        404, "NotAuthorizedOrNotFound", {}, "synthetic"
+    )
+    command = ImportInvitationRequest(
+        context=c.command.context,
+        tenancy_ocid="ocid1.tenancy.oc1..external",
+    )
+    with pytest.raises(OrganizationConflict, match="OCI_IMPORT_INVITATION_ACCESS_REQUIRED"):
+        c.service.import_invitation(c.principal, c.person.id, command)
+    c.store._write.assert_not_called()
+    sender.create_sender_invitation.assert_not_called()
+
+
+# Validate target and provider configuration before using or reserving invitation authority.
+@pytest.mark.parametrize(
+    "failure,code",
+    [
+        ("unavailable", "LIFECYCLE_PROVIDER_UNAVAILABLE"),
+        ("self", "OCI_IMPORT_TARGET_REQUIRED"),
+        ("missing_name", "OCI_IMPORT_INVITATION_NAME_REQUIRED"),
+        ("invalid_inventory", "OCI_IMPORT_INVITATION_UNVERIFIED"),
+        ("service_error", "OCI_IMPORT_INVITATION_UNVERIFIED"),
+        ("changed_context", "OCI_PARENT_CONTEXT_CHANGED"),
+    ],
+)
+def test_import_invitation_before_dispatch_failures(registry, monkeypatch, failure, code):
+    import oci
+
+    from otm.tenancies.contracts import ImportInvitationRequest
+
+    c = workflow_case(registry, monkeypatch)
+    sender = c.service.import_invitations = Mock()
+    child = "ocid1.tenancy.oc1..external"
+    if failure == "unavailable":
+        c.service.import_invitations = None
+    elif failure == "self":
+        child = c.settings.oci.tenancy_ocid
+    elif failure == "changed_context":
+        c.service.profile = Mock(side_effect=[(c.settings, c.settings.oci_creation), (None, None)])
+    elif failure == "missing_name":
+        sender.list_sender_invitations.return_value = NS(headers={}, data=NS(items=[]))
+    elif failure == "invalid_inventory":
+        sender.list_sender_invitations.return_value = NS(headers={}, data=NS(items=[NS(id=None)]))
+    else:
+        sender.list_sender_invitations.side_effect = oci.exceptions.ServiceError(
+            400, "InvalidParameter", {}, "synthetic"
+        )
+    command = ImportInvitationRequest(context=c.command.context, tenancy_ocid=child)
+    with pytest.raises(OrganizationConflict, match=code):
+        c.service.import_invitation(c.principal, c.person.id, command)
+    c.store._write.assert_not_called()
+    sender.create_sender_invitation.assert_not_called()
+
+
+# A terminal row can release an earlier send only when Atlas acknowledged that exact sender ID.
+@pytest.mark.parametrize("acknowledged", [False, True])
+def test_import_invitation_terminal_retry_requires_exact_receipt(
+    registry, monkeypatch, acknowledged
+):
+    from otm.operations.contracts import canonical_hash
+    from otm.tenancies.contracts import ImportInvitationRequest
+
+    c = workflow_case(registry, monkeypatch)
+    c.service.import_invitations = Mock()
+    command = ImportInvitationRequest(
+        context=c.command.context,
+        tenancy_ocid="ocid1.tenancy.oc1..external",
+    )
+    previous = uuid4()
+    terminal_id = "synthetic-terminal-invitation"
+    claim = {"request_key": str(previous)}
+    receipt = {"action": "acknowledge_import_invitation"}
+    queries = []
+
+    # Inspect the receipt predicate and model the database result for terminal readback.
+    def query(statement):
+        queries.append(statement.compile().params)
+        row = (
+            {"data": claim, "data_hash": canonical_hash(claim), "at": NOW}
+            if len(queries) == 1
+            else {"data": receipt, "data_hash": canonical_hash(receipt)}
+            if acknowledged
+            else None
+        )
+        return Mock(mappings=Mock(return_value=Mock(one_or_none=Mock(return_value=row))))
+
+    # Exercise the service reservation and acknowledgement hooks without making an OCI call.
+    def provider(client, target, guard, reserve, acknowledge, *, tenancy_name):
+        token = reserve(frozenset({terminal_id}))
+        digest = canonical_hash(
+            dict(
+                workspace=registry.workspace,
+                target=target.model_dump(mode="json"),
+                key=str(previous),
+                sender_id=terminal_id,
+            )
+        )
+        assert [digest] in queries[1].values()
+        if token is not None:
+            assert token != previous
+            acknowledge(token, "synthetic-new-sender")
+        return token
+
+    c.connection.execute.side_effect = query
+    monkeypatch.setattr("otm.tenancies.workflows_oci.ensure_import_invitation", provider)
+    result = c.service.import_invitation(c.principal, c.person.id, command)
+    assert (result is not None) == acknowledged
+    actions = [call.kwargs["action"] for call in c.store._audit.call_args_list]
+    assert actions == (
+        ["send_import_invitation", "acknowledge_import_invitation"] if acknowledged else []
+    )

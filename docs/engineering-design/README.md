@@ -23,6 +23,8 @@ multi-scope provenance and independent read-only access checks. The477-test comp
 saved8443 migration0029 publication passed under explicit local dependency-risk acceptance; the
 hosted security gates remain required, with the [exact advisory exception](../reference/frontend-security-exception.md) and real OCI Pending. This is separate from chapter24's environment design.
 
+The [native adopted-account lifecycle](24-imported-membership-adoption.md#oci-removal-and-ownership-transfer-for-adopted-accounts) covers exact removal and verified owner transfer from [Current members](../reference/required-users-screen.md#adopted-members).
+
 The [later shared-root/owner-promotion source follow-up](24-imported-membership-adoption.md#transfer-privilege-evidence-local-source-follow-up-and-real-adapter-gate)
 adds conditional verified administrator proof, operation-authenticated current expectations and
 persistent fake-provider observations. Its [separate published local checkpoint](24-imported-membership-adoption.md#root-membership-and-owner-promotion-follow-up--17-november-2026) records targeted qualification and a successful focused retry after initial full-run

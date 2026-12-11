@@ -7,6 +7,7 @@ import oci
 from pydantic import model_validator
 
 from otm.contracts import Contract, Text, UtcInstant
+from otm.providers.creation_contracts import ImportedChildBinding
 from otm.providers.onboarding_access_oci import (
     ChildAccessWriter,
     canonical_public,
@@ -26,22 +27,35 @@ RetirementKey = Literal["bootstrap_key", "bootstrap_user", "activation_user", "b
 RETIREMENT_KEYS = ("bootstrap_key", "bootstrap_user", "activation_user", "bootstrap_secret")
 
 
+# Transferred children never authorize an activation-user deletion.
+def retirement_keys(handoff):
+    if isinstance(handoff.child, ImportedChildBinding):
+        return ("bootstrap_key", "bootstrap_user", "bootstrap_secret")
+    return RETIREMENT_KEYS
+
+
 # All cleanup targets come from the approved handoff and exact custody, never names or discovery.
 class ChildRetirementInput(Contract):
     kind: Literal["retirement"] = "retirement"
     logical_key: RetirementKey
     handoff: ChildBootstrapProof
-    protected: tuple[ChildUserBinding, ChildUserBinding, ChildUserBinding]
+    protected: tuple[ChildUserBinding, ...]
     reference: SecretReference | None = None
     deletion_at: UtcInstant | None = None
 
     # Permanent identities cannot overlap temporary accounts; only bootstrap custody retires.
     @model_validator(mode="after")
     def protected_targets(self):
+        purposes = {x.purpose for x in self.protected}
         if (
-            {x.purpose for x in self.protected} != {"automation", "recovery", "owner"}
-            or len({x.user_ocid for x in self.protected}) != 3
-            or len({x.scim_id for x in self.protected}) != 3
+            purposes not in ({"automation", "recovery"}, {"automation", "recovery", "owner"})
+            or (
+                "owner" not in purposes and not isinstance(self.handoff.child, ImportedChildBinding)
+            )
+            or self.logical_key not in retirement_keys(self.handoff)
+            or len({x.user_ocid for x in self.protected}) != len(purposes)
+            or len({x.scim_id for x in self.protected}) != len(purposes)
+            or len(self.protected) != len(purposes)
             or any(
                 x.scope != self.handoff.scope
                 or x.user_ocid

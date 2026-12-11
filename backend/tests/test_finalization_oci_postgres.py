@@ -202,7 +202,7 @@ def completion_case(x, monkeypatch):
     return NS(
         kernel=kernel,
         row={**row, "state": "succeeded"},
-        intent=NS(pending_tenancy_id=tenancy_id),
+        intent=NS(pending_tenancy_id=tenancy_id, oci_import_child=None),
         proof=completed,
         identifier=y.identifier,
     )

@@ -361,3 +361,66 @@ test("OCI duplicate Close dismisses the error and preserves the creation form",a
  expect(commands[1]).toMatchObject({name:"differentchild",home_region:"us-phoenix-1",tenancy_kind:"shared"});
  expect(unhandled).toEqual([]);
 });
+
+test("OCI import review keeps identifiers in the account disclosure at desktop and phone widths", async ({page}) => {
+  const userOcid = "ocid1.user.oc1..syntheticexistinguserwithalongidentifier";
+  const view: OnboardingView = {
+    operation_id: op, tenancy_id: id, revision: 1, state: "waiting", phase: "review",
+    provider_mode: "oci", origin: "import", created_tenancy_ocid: child,
+    expected_parent_tenancy_ocid: parent, requested_name: "synthetic-child",
+    owner_name: "Synthetic owner", administrator_name: "Synthetic operator",
+    administrator_email: "operator@example.test",
+    available_actions: ["start_setup", "refresh_import_inventory"], checks: [],
+    discovery: {
+      tenancy_ocid: child, parent_tenancy_ocid: parent, organization_id: "synthetic-org",
+      name: "synthetic-child", home_region: "us-ashburn-1", domain_ocid: "synthetic-domain",
+      bootstrap_user_ocid: "ocid1.user.oc1..syntheticbootstrap", bootstrap_scim_id: "synthetic-bootstrap",
+    },
+    import_review: {
+      account_names: {[userOcid]: "Synthetic Existing"},
+      inventory_hash: "a".repeat(64), owner_person_id: id,
+      people: [{id, name: "Synthetic owner", email: "owner@example.test"}],
+      inventory: {
+        tenancy_ocid: child, domain_ocid: "synthetic-domain", complete: true,
+        users: [{
+          user_ocid: userOcid, scim_id: "hidden-synthetic-scim-id", user_name: "synthetic-owner",
+          email: "existing@example.test", administrator: true, policy_hash: "b".repeat(64),
+          scopes: [{ocid: child, name: "Synthetic child", kind: "root"}],
+        }],
+      },
+    },
+  };
+  await page.route("**/api/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    let json: unknown = {items: [], total: 0, page: 1, pages: 1};
+    if (path === "/api/session" || path === "/api/session/activity") {
+      json = {display_name: "Synthetic operator", workspace_id: "fixture", expires_at: "2099-01-01T00:00:00Z"};
+    } else if (path === "/api/branding") {
+      json = {display_name: "Synthetic application", logo_url: null, icon_url: null};
+    } else if (path === "/api/tenancies/" + id) {
+      json = {
+        tenancy: {
+          id, name: "Synthetic child", status: "pending", provider_mode: "oci",
+          origin: "import", kind: "shared", tenancy_ocid: child, created_at: time,
+        },
+        memberships: [], people: [], compartment_parents: [], onboarding_operation_id: op,
+      };
+    } else if (path === "/api/tenancy-onboarding/" + op) {
+      json = view;
+    }
+    await route.fulfill({json});
+  });
+  await page.goto("/tenancies/" + id);
+  const row = page.getByRole("row").filter({hasText: "Synthetic Existing"});
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({width, height: 850});
+    await expect(row.getByText("synthetic-owner", {exact: true})).toBeVisible();
+    await expect(row.getByText("existing@example.test")).toBeHidden();
+    await row.getByText("Identity identifiers").click();
+    await expect(row.getByText("existing@example.test")).toBeVisible();
+    await expect(row.getByText(userOcid)).toBeVisible();
+    await expect(row.getByText("hidden-synthetic-scim-id")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await row.getByText("Identity identifiers").click();
+  }
+});

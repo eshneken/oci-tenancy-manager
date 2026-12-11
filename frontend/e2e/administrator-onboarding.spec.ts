@@ -141,7 +141,7 @@ test(`recovery administrator reviews and changes Atlas access (${existingAccount
   await expect(remove.getByText("development", { exact: true })).toBeVisible();
   expect(await remove.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
   await remove.getByRole("button", { name: "Revoke access" }).click();
-  await expect(page.getByText("Atlas access is revoked. OCI group cleanup can be retried.")).toBeVisible();
+  await expect(page.getByText("Application access is revoked. OCI group cleanup can be retried.")).toBeVisible();
   await expect(page.getByRole("searchbox")).toBeFocused();
   const cleanup = page.getByRole("button", { name: "Retry OCI group cleanup for Synthetic pilot" });
   await cleanup.click();

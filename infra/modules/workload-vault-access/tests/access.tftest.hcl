@@ -86,7 +86,7 @@ run "onboarding_worker_permissions" {
   }
   assert {
     condition = (
-      length(oci_identity_policy.application.statements) == 19 &&
+      length(oci_identity_policy.application.statements) == 23 &&
       alltrue([for purpose in ["automation-key", "recovery-password"] : length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "ScheduleSecretDeletion") && strcontains(statement, "SECRET_DELETE") && strcontains(statement, "target.secret.name = /otm-${purpose}-*/")]) == 1]) &&
       alltrue([for purpose in ["automation-key", "recovery-password"] : alltrue([for permission in ["SECRET_UPDATE", "SECRET_VERSION_DELETE"] : length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "ScheduleSecretVersionDeletion") && strcontains(statement, "request.permission = '${permission}'") && strcontains(statement, "target.secret.name = /otm-${purpose}-*/")]) == 1])]) &&
       alltrue([for statement in oci_identity_policy.application.statements : !strcontains(statement, "ScheduleSecretVersionDeletion") || (
@@ -94,16 +94,21 @@ run "onboarding_worker_permissions" {
         (strcontains(statement, "manage secrets ") && strcontains(statement, "request.permission = 'SECRET_UPDATE'") ||
         strcontains(statement, "manage secret-versions ") && strcontains(statement, "request.permission = 'SECRET_VERSION_DELETE'"))
       )]) &&
-      length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "service_account = 'otm-worker'")]) == 16 &&
+      length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "service_account = 'otm-worker'")]) == 17 &&
       length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "manage organizations-tenancy") && strcontains(statement, "request.operation = 'CreateChildTenancy'") && strcontains(statement, "request.permission = 'ORGANIZATIONS_TENANCY_CREATE'")]) == 1 &&
       length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "ScheduleSecretDeletion") && strcontains(statement, "target.secret.name = /otm-bootstrap-key-*/")]) == 1 &&
-      alltrue([for statement in oci_identity_policy.application.statements : !strcontains(statement, " to manage ") || strcontains(statement, "service_account = 'otm-worker'")]) &&
+      length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "to read organizations-sender-invitation in tenancy") && strcontains(statement, "service_account = 'otm-api'")]) == 1 &&
+      length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "to manage organizations-sender-invitation in tenancy") && strcontains(statement, "service_account = 'otm-api'") && strcontains(statement, "request.operation = 'CreateSenderInvitation'") && strcontains(statement, "request.permission = 'ORGANIZATIONS_SENDER_INVITATION_CREATE'")]) == 1 &&
+      alltrue([for role in ["api", "worker"] : length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "to read organizations-tenancy in tenancy") && strcontains(statement, "service_account = 'otm-${role}'") && strcontains(statement, "request.operation = 'GetOrganizationTenancy'") && strcontains(statement, "request.permission = 'ORGANIZATIONS_TENANCY_READ'")]) == 1]) &&
+      alltrue([for statement in oci_identity_policy.application.statements : !strcontains(statement, " to manage ") || strcontains(statement, "service_account = 'otm-worker'") || (
+        strcontains(statement, "to manage organizations-sender-invitation in tenancy") && strcontains(statement, "service_account = 'otm-api'") && strcontains(statement, "request.operation = 'CreateSenderInvitation'") && strcontains(statement, "request.permission = 'ORGANIZATIONS_SENDER_INVITATION_CREATE'")
+      )]) &&
       alltrue([for statement in oci_identity_policy.application.statements : !strcontains(statement, " to use keys ") || (strcontains(statement, var.application_key_ocid) && strcontains(statement, "KEY_ENCRYPT") && strcontains(statement, "KEY_DECRYPT"))]) &&
       alltrue([for statement in oci_identity_policy.application.statements : !(strcontains(statement, "secret-family") || strcontains(statement, "manage secrets") || strcontains(statement, "manage secret-versions")) || (
         strcontains(statement, "in compartment otm-${var.environment}") && strcontains(statement, var.application_vault_ocid)
       )])
     )
-    error_message = "Only the exact worker receives onboarding and exact Vault/key writes; API discovery stays read-only."
+    error_message = "The worker retains onboarding and exact Vault/key writes. The API can only create sender invitations."
   }
 }
 run "production_onboarding_isolated" {

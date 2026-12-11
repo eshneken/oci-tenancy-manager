@@ -1,11 +1,7 @@
 import {fireEvent,render,screen,within} from "@testing-library/react";
 import {describe,expect,it,vi} from "vitest";
 import {adoptionChoice,ImportMembers} from "../src/ImportMembers";
-import {ImportedAccess} from "../src/ImportedAccess";
 import {review} from "./import-members.fixture";
-import type {ImportedAccessView} from "../src/contracts";
-
-
 
 // Full lifecycle consent and an exact eligible administrator owner are mandatory before submission.
 describe("existing user adoption",()=>{
@@ -32,6 +28,32 @@ describe("existing user adoption",()=>{
     expect(screen.getByText(/No existing accounts were verified/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox")).toBeDisabled();
   });
+  it("shows the OCI name and username and keeps only email and OCID in the disclosure",()=>{
+    render(<ImportMembers review={{...review, account_names:{"user-owner":"Sample Owner"}}} selected={{}} confirmed={false} busy={false} change={vi.fn()} confirm={vi.fn()} refresh={vi.fn()}/>);
+    const row=screen.getByText("Sample Owner").closest("tr")!;
+    const existing=within(row).getAllByRole("cell")[0];
+    expect(within(existing).getByText("Existing admin")).toBeVisible();
+    expect(within(existing).getByText("admin@example.test")).not.toBeVisible();
+    fireEvent.click(within(existing).getByText("Identity identifiers"));
+    expect(within(existing).getByText("admin@example.test")).toBeVisible();
+    expect(within(existing).getByText("user-owner")).toBeVisible();
+    expect(within(existing).queryByText(/scim-owner/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Existing member")).toBeVisible();
+  });
+  it("offers only existing administrator accounts for the individual owner",()=>{
+    const individual={...review,owner_only:true,people:review.people.filter(person=>person.id==="owner")};
+    const change=vi.fn();
+    const props={selected:{},confirmed:false,busy:false,change,confirm:vi.fn(),refresh:vi.fn()};
+    const {rerender}=render(<ImportMembers {...props} review={individual}/>);
+    const select=screen.getByRole("combobox");
+    expect(within(select).getAllByRole("option")).toHaveLength(2);
+    fireEvent.change(select,{target:{value:"owner"}});
+    expect(change).toHaveBeenCalledWith({"user-owner":"owner"});
+    expect(adoptionChoice(individual,{"user-owner":"owner"},true)?.members).toEqual([{user_ocid:"user-owner",person_id:"owner"}]);
+    expect(adoptionChoice(individual,{"user-owner":"owner","user-member":"member"},true)).toBeNull();
+    rerender(<ImportMembers {...props} review={{...individual,inventory:{...review.inventory,users:[review.inventory.users[1]]}}}/>);
+    expect(screen.getByText(/No existing OCI administrator accounts were verified/)).toBeVisible();
+  });
   it("keeps oversized adoption choices visible and blocked",()=>{
     const people=Array.from({length:51},(_,i)=>({id:String(i),name:`Person ${i}`,email:`person${i}@example.test`}));
     const users=people.map((person,i)=>({...review.inventory.users[0],user_ocid:`user-${i}`,scim_id:`scim-${i}`,email:person.email}));
@@ -41,15 +63,5 @@ describe("existing user adoption",()=>{
     render(<ImportMembers review={large} selected={selected} confirmed={true} busy={false} change={vi.fn()} confirm={vi.fn()} refresh={vi.fn()}/>);
     expect(screen.getByRole("alert")).toHaveTextContent("Select 50 or fewer");
     expect(screen.getAllByRole("combobox")).toHaveLength(51);
-  });
-  it("presents adopted access health independently with dated operation evidence",()=>{
-    const navigate=vi.fn();
-    const value:ImportedAccessView={state:"stale",checked_at:"2026-11-17T12:00:00Z",operation_id:"operation",members:[{association_id:"link",user_ocid:"user",user_name:"Existing member",state:"different"}],unmanaged_user_ocids:["outside-user"]};
-    const {rerender}=render(<ImportedAccess value={value} navigate={navigate}/>);
-    expect(screen.getByText(/Access changed \(earlier evidence\)/)).toBeInTheDocument();
-    expect(screen.getByText("outside-user")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("link",{name:"View check operation"}));expect(navigate).toHaveBeenCalled();
-    for(const state of ["matching","drifted","unavailable","not_checked"] as const){rerender(<ImportedAccess value={{state}} navigate={navigate}/>);}
-    rerender(<ImportedAccess value={{}} navigate={navigate}/>);expect(screen.getByText("Not checked")).toBeInTheDocument();
   });
 });

@@ -382,6 +382,17 @@ def test_existing_child_requalifies_without_creation_or_cleanup(oci_admission, m
     y.worker.facade.create.assert_not_called()
     vault.create.assert_not_called()
     vault.delete.assert_not_called()
+    # A setup read can time out before a write claim. Reuse the existing action and approval.
+    job.setup_runner.side_effect = TimeoutError("synthetic setup preflight timeout")
+    job.run(y.identifier)
+    held = controller.get(principal, y.identifier)
+    assert held.available_actions == ("retry_oci",)
+    retried = controller.act(
+        principal,
+        y.identifier,
+        OnboardingCommand(client_request_key=uuid4(), revision=held.revision, action="retry_oci"),
+    )
+    assert retried.operation_id == y.identifier and retried.state == "queued"
     # Persist only bounded error facts under the existing approved child; failure cannot resend.
     import oci
 

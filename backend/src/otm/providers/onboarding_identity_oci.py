@@ -120,7 +120,16 @@ class ChildUserBinding(Contract):
     scim_id: Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
     user_ocid: UserOcid
     user_name: Text
-    external_id: Text
+    external_id: Text | None
+    # Adopted human accounts may lack the marker created by onboarding.
+    adopted: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    # Keep the marker mandatory for every account created by OTM.
+    @model_validator(mode="after")
+    def require_creation_marker(self):
+        if self.external_id is None and not (self.adopted and self.purpose in {"owner", "member"}):
+            raise ValueError("CHILD_USER_MARKER_REQUIRED")
+        return self
 
 
 # Input/read failures are distinct from writes whose external effect still needs reconciliation.
@@ -434,6 +443,7 @@ def configured_child_identity_writer(
     read_guard=None,
     candidate_auth_pending=False,
     stable_scope=False,
+    bind_write_retry=True,
 ):
     try:
         scope = ChildIdentityScope.model_validate(scope)
@@ -461,7 +471,8 @@ def configured_child_identity_writer(
             "circuit_breaker_strategy": oci.circuit_breaker.NoCircuitBreakerStrategy(),
         }
         identity = configure_write_transport(
-            oci.identity.IdentityClient(config, **options), retry_guard=read_guard
+            oci.identity.IdentityClient(config, **options),
+            retry_guard=read_guard if bind_write_retry else None,
         )
 
         # The worker's read pass retries this exact lookup and shares the verified endpoint.
@@ -494,7 +505,7 @@ def configured_child_identity_writer(
             oci.identity_domains.IdentityDomainsClient(
                 config, service_endpoint=domain.url, **options
             ),
-            retry_guard=read_guard,
+            retry_guard=read_guard if bind_write_retry else None,
         )
         writer = ChildIdentityWriter(scope, identity, client, mail_policy)
         if read_guard is None:

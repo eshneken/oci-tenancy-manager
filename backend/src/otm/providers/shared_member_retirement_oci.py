@@ -2,6 +2,7 @@
 
 import oci
 
+from otm.providers.onboarding_identity_oci import ChildUserBinding
 from otm.providers.read_backoff_oci import retry_refresh_read
 from otm.providers.retirement_references_oci import REFERENCE_ATTRIBUTES, USER_EXTENSION
 
@@ -132,3 +133,82 @@ def verify_member_absent(users, binding, guard, *, purpose="member"):
 
     retry_refresh_read(native, guard)
     retry_refresh_read(directory, guard)
+
+
+# Re-read the exact adopted child account before granting rights or deleting its user record.
+def adopted_member_identity(users, access, protected, guard, *, purpose):
+    selected = access.identity
+    if (
+        access.domain_ocid != users.scope.domain_ocid
+        or selected.user_name.casefold() in {"otm-automation", "otm-recovery"}
+        or any(
+            selected.user_ocid == x.user_ocid or selected.scim_id == x.scim_id for x in protected
+        )
+    ):
+        raise ValueError("OCI_MEMBER_RETIREMENT_SCOPE_CHANGED")
+
+    # A completed GET must prove the immutable local user and a usable non-federated profile.
+    def read():
+        response = users.client.get_user(
+            selected.scim_id,
+            attributes="id,ocid,tenancyOcid,domainOcid,userName,externalId,active,deleteInProgress,"
+            + USER_EXTENSION
+            + ":isFederatedUser",
+            retry_strategy=oci.retry.NoneRetryStrategy(),
+        )
+        value = response.data
+        extension = value.urn_ietf_params_scim_schemas_oracle_idcs_extension_user_user
+        if (
+            value.id != selected.scim_id
+            or value.ocid != selected.user_ocid
+            or value.user_name != selected.user_name
+            or value.tenancy_ocid != users.scope.tenancy_ocid
+            or value.domain_ocid != access.domain_ocid
+            or value.active is not True
+            or value.delete_in_progress not in (None, False)
+            or extension is None
+            or extension.is_federated_user is not False
+        ):
+            raise ValueError("OCI_MEMBER_RETIREMENT_BINDING_CHANGED")
+        return ChildUserBinding(
+            scope=users.scope,
+            purpose=purpose,
+            scim_id=value.id,
+            user_ocid=value.ocid,
+            user_name=value.user_name,
+            external_id=value.external_id,
+            adopted=True,
+        )
+
+    return retry_refresh_read(read, guard)
+
+
+# Cascade only the confirmed user's references. OCI applies a supplied ETag to those references too.
+def retire_adopted_member(users, access, protected, receipts, guard, fence, capture, *, purpose):
+    expected = access.identity
+    if receipts is None:
+        subject = adopted_member_identity(users, access, protected, guard, purpose=purpose)
+        users.transport_guard(users.client)
+        fence()
+        result = users.client.delete_user(
+            subject.scim_id, force_delete=True, retry_strategy=oci.retry.NoneRetryStrategy()
+        )
+        if result.status not in {202, 204}:
+            raise ValueError("OCI_MEMBER_RETIREMENT_UNVERIFIED")
+        capture(subject.scim_id)
+    else:
+        if receipts.get("ack", expected.scim_id) != expected.scim_id:
+            raise ValueError("OCI_MEMBER_RETIREMENT_BINDING_CHANGED")
+        subject = ChildUserBinding(
+            scope=users.scope,
+            purpose=purpose,
+            scim_id=expected.scim_id,
+            user_ocid=expected.user_ocid,
+            user_name=expected.user_name,
+            external_id=None,
+            adopted=True,
+        )
+    verify_member_absent(users, subject, guard, purpose=purpose)
+    if receipts == {"sent": True}:
+        capture(subject.scim_id)
+    return subject

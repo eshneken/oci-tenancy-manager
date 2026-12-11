@@ -4,6 +4,7 @@ import { EmailContactSummary } from "./EmailContacts";
 import { baselineHref } from "./baselineNavigation";
 import { PublishedBaseline } from "./BaselineHistory";
 import { Select } from "./Select";
+import { ImportConnection } from "./ImportConnection";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, WorkflowError } from "./api";
@@ -15,7 +16,7 @@ import type {
 import { followLink } from "./navigation";
 
 type Action = OrganizationAction["action"];
-const ownerPromotionNotice = "The new owner receives tenancy-root resource administration and identity-domain administrator access. Atlas verifies that access before changing the former owner’s access.";
+const ownerPromotionNotice = "The new owner receives tenancy-root resource administration and identity-domain administrator access. The application verifies that access before changing the former owner’s access.";
 
 const destructiveActions = new Set<Action>(["offboard_person", "delete_tenancy", "remove_member", "transfer_owner", "merge"]);
 const labels: Record<Action, string> = {
@@ -312,6 +313,7 @@ export function PersonActions({
   );
   const removesFormerAdministrator = data?.provider_mode === "oci"
     && action === "remove_member" && target
+    && !target.imported_access
     && !target.compartment_ocid?.startsWith("ocid1.compartment.");
   const managerWarning = Boolean(
     data?.is_manager &&
@@ -351,6 +353,7 @@ export function PersonActions({
   const acknowledged = consent === consentContext;
   useEffect(() => { setConsent(null); setConfirmShared(false); }, [consentContext]);
   const provisioning = action === "create_tenancy" || action === "import_tenancy";
+  const liveImport = action === "import_tenancy" && data?.provider_mode === "oci";
   const controls = action !== "" && Boolean(data?.actions.includes(action)) && (!provisioning || Boolean(data?.current_baseline));
   const duplicateNameError = action === "create_tenancy" &&
     error === guidance.DISTINCT_TENANCY_NAME_REQUIRED;
@@ -449,7 +452,7 @@ export function PersonActions({
 
   // An accepted workflow is tracked elsewhere; only application-only receipts claim immediate completion.
   async function submit() {
-    if (!data || !controls || !validCreation || !validTransfer || !validPlan || busy || creating || preview.isError || preview.isFetching
+    if (!data || liveImport || !controls || !validCreation || !validTransfer || !validPlan || busy || creating || preview.isError || preview.isFetching
       || (destructive && !acknowledged)
       || (managerWarning && !confirmManager) || (sharedWarning && !confirmShared)
       || (action === "offboard_person" && data.associations.length === 0 && !confirmEmpty)) return;
@@ -675,8 +678,12 @@ export function PersonActions({
                         ))}
                       </Select>
                     </label>
-                    {(action === "create_tenancy" ||
-                      action === "import_tenancy") && (
+                    {liveImport && data.import_destination && (
+                      <ImportConnection key={JSON.stringify([data.context, data.import_destination, reviewId])}
+                        destination={data.import_destination} workflow={data} reviewId={reviewId} expired={expired}
+                        accepted={(saved) => { setReceipt(saved); void refreshOrganization(client).catch(() => undefined); }} />
+                    )}
+                    {provisioning && !liveImport && (
                       <div className="workflow-fields">
                         <p className="notice full-field">{data.current_baseline ? <>Selected baseline: <a ref={baselineLink} href={baselineHref(data.current_baseline.id,location.pathname)} onClick={event=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.button){event.preventDefault();history.pushState({otmBaselinePreview:personId},"",location.href);setViewBaseline(true);}}}>Version {data.current_baseline.version_number}</a>{data.current_baseline.publication_mode === "simulated" && " · simulated"}. This version stays with the operation.</> : <>No published baseline. <a href="/configuration" onClick={event=>{followLink(event,"/configuration",navigate);if(event.defaultPrevented) close();}}>Publish a baseline</a> before creating or importing a tenancy.</>}</p>
                         <EmailContactSummary contacts={data.email_contacts} activation={action==="create_tenancy"}/>
@@ -1112,7 +1119,7 @@ export function PersonActions({
                     {action === "remove_member" && (
                       <p className="notice">
                         {removesFormerAdministrator
-                          ? "Atlas removes this former owner’s OCI account and administrator grants."
+                          ? "The application removes this former owner’s OCI account and administrator grants."
                           : "OTM removes group memberships and deletes this user's account."}
                         Ask the tenancy owner to review and clean only this user's
                         resources in the assigned compartment. The compartment and
@@ -1159,7 +1166,7 @@ export function PersonActions({
                         <p id="workflow-destructive-consequences">
                           {action === "offboard_person" && <>Offboard {data.person.name} ({data.person.email}) using every association choice shown above. Kept associations remain tracked outside the organization.</>}
                           {action === "delete_tenancy" && <>Initiate termination of {target?.tenancy_name ?? "the selected tenancy"} and its resources. Remove this tenancy association for {data.person.name} ({data.person.email}); employee directory status is unchanged.</>}
-                          {action === "remove_member" && <>Remove {data.person.name} ({data.person.email}) from {target?.tenancy_name ?? "the selected tenancy"}, including {removesFormerAdministrator ? "their OCI user account and administrator grants" : data.provider_mode === "oci" ? "their OCI user account and shared-policy statement" : "their user account and group access"}. Resources and compartments remain for manual cleanup. Employee directory status is unchanged.</>}
+                          {action === "remove_member" && <>Remove {data.person.name} ({data.person.email}) from {target?.tenancy_name ?? "the selected tenancy"}, including {removesFormerAdministrator ? "their OCI user account and administrator grants" : target?.imported_access ? "their OCI user account and its access assignments" : data.provider_mode === "oci" ? "their OCI user account and shared-policy statement" : "their user account and group access"}. Resources and compartments remain for manual cleanup. Employee directory status is unchanged.</>}
                           {action === "transfer_owner" && <>Transfer {target?.tenancy_name ?? "the selected tenancy"} from {data.person.name} ({data.person.email}) to {data.transfer_recipients.find(p=>p.id===recipient)?.name ?? "the selected new owner"} ({data.transfer_recipients.find(p=>p.id===recipient)?.email ?? "choose a recipient"}). Remove the former owner's recorded user and group memberships after establishing the replacement owner. Resources, compartments and additional accounts remain for manual cleanup.</>}
                           {action === "merge" && <>Merge {data.person.name} ({data.person.email}) with {data.merge_partners.find(p=>p.id===partner)?.name ?? "the selected identity"} ({data.merge_partners.find(p=>p.id===partner)?.email ?? "choose an identity"}). This is a one-way identity remap: the absent identity survives and keeps its tenancy associations.</>}
                         </p>
@@ -1191,9 +1198,9 @@ export function PersonActions({
                         disabled={busy || Boolean(creating)}
                         onClick={close}
                       >
-                        Cancel
+                        {liveImport ? "Close" : "Cancel"}
                       </button>
-                      <button
+                      {!liveImport && <button
                         className={destructive ? "button danger" : "button primary"}
                         disabled={busy || Boolean(creating) || !controls || !validCreation || !validTransfer || !validPlan || preview.isFetching
                           || (destructive && !acknowledged)
@@ -1205,7 +1212,7 @@ export function PersonActions({
                           : action
                             ? action === "keep_without_tenancy" ? "Keep in organization" : labels[action]
                             : "Continue"}
-                      </button>
+                      </button>}
                     </div>
                   </form>
                 )}

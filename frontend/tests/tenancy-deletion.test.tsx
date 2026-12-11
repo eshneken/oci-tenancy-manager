@@ -130,8 +130,8 @@ describe("Whole-tenancy deletion preview", () => {
   // The approved OCI-only warning is visible before the form can authorize its wider effects.
   it("requires consent to remove unregistered OCI users and preserve both managed accounts", async () => {
     const c = mount("oci");
-    expect(await screen.findByText(/including users Atlas has never registered/)).toHaveTextContent(
-      "Atlas retains the automation and recovery accounts.",
+    expect(await screen.findByText(/including unregistered users/)).toHaveTextContent(
+      "The automation and recovery accounts are retained.",
     );
     expect(screen.getByRole("button", { name: "Initiate termination" })).toBeDisabled();
     expect(c.write).not.toHaveBeenCalled();
@@ -257,7 +257,8 @@ it("closes deletion on inventory navigation and does not open it for the next te
 // OCI deletion is available for idle, Atlas-created tenancies and still requires explicit consent.
 it.each([
   { origin: "create", pending: false, available: true },
-  { origin: "import", pending: false, available: false },
+  { origin: "import", pending: false, available: true },
+  { origin: "import", pending: true, available: false },
   { origin: "create", pending: true, available: false },
 ] as const)("gates OCI deletion for $origin with pending=$pending", async ({ origin, pending, available }) => {
   const tenancy = { ...preview.tenancy, provider_mode: "oci" as const, origin, has_pending_operation: pending };

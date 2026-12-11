@@ -52,7 +52,7 @@ function TenancyStatus({ tenancy }: { tenancy: TenancyView }) {
     setDismissed(false);
   }
   const tooltipId = "tenancy-created-" + tenancy.id;
-  const created = (tenancy.provider_mode === "oci" ? "Registered in Atlas " : "Created ") + new Date(tenancy.created_at).toLocaleString("en-US", {
+  const created = (tenancy.provider_mode === "oci" ? "Registered " : "Created ") + new Date(tenancy.created_at).toLocaleString("en-US", {
     timeZone: "UTC", timeZoneName: "short",
   });
   return (
@@ -192,8 +192,7 @@ export function Tenancies({
           {!identifier && (providerMode === "simulated" || (providerMode === "oci" && Boolean(data?.total_tenancies))) && <FleetRefresh expired={expired}/>}
           {identifier &&
             tenant?.status === "active" &&
-            (tenant.provider_mode !== "oci" ||
-              (tenant.origin === "create" && !tenant.has_pending_operation)) &&
+            (tenant.provider_mode !== "oci" || !tenant.has_pending_operation) &&
             detail.data &&
             !detail.data.memberships.some((m) => m.operation_id) && (
               <button
@@ -631,7 +630,7 @@ export function Tenancies({
                               key={link.id}
                               link={tenant.provider_mode === "oci" ? {
                                 ...link, actions: link.actions.filter(action =>
-                                  !link.imported_access && Boolean(link.user_ocid) && (
+                                  Boolean(link.user_ocid) && (
                                     (action === "transfer" && link.role === "owner") ||
                                     (action === "remove" && tenant.kind === "shared" && link.role === "member")
                                   )
@@ -743,7 +742,7 @@ function MembershipRow({
       </td>
       <td className="tenancy-member-role">{link.role}</td>
       <td>
-        {link.imported_access?<><span className="badge">Adopted existing identity</span><ul>{(link.imported_access.expected_owner?.identity??link.imported_access.identity).scopes.map(scope=><li key={scope.ocid}>{scope.name}{scope.kind==="root"?" · shared root":""}</li>)}</ul></>:link.compartment_name ??
+        {link.imported_access?<><span className="badge">Adopted existing identity</span><ul>{link.role==="owner"&&!link.imported_access.identity.scopes.some(scope=>scope.kind==="root")&&<li>Root compartment</li>}{(link.imported_access.expected_owner?.identity??link.imported_access.identity).scopes.map(scope=><li key={scope.ocid}>{scope.name}{scope.kind==="root"?" · shared root":""}</li>)}</ul></>:link.compartment_name ??
           (link.role === "owner" ? "Accountable owner" : "Existing access — scope not recorded")}
         <span className="technical-id cell-secondary">
           {link.compartment_ocid}

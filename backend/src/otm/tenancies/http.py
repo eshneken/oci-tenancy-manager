@@ -7,6 +7,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from otm.auth.service import SessionFailure
+from otm.providers.import_invitation_oci import ImportInvitation
+from otm.providers.import_parent_oci import ImportParentObservation
 from otm.providers.lifecycle import LifecycleBlocked
 from otm.storage.admission import RequestConflict
 from otm.storage.organization import OrganizationConflict
@@ -14,7 +16,12 @@ from otm.tenancies.automation_recovery import (
     AutomationRecoveryPreview,
     AutomationReplacementRequest,
 )
-from otm.tenancies.contracts import ActionReceipt, OrganizationAction
+from otm.tenancies.contracts import (
+    ActionReceipt,
+    ImportConnectionRequest,
+    ImportInvitationRequest,
+    OrganizationAction,
+)
 from otm.tenancies.deletion import TenancyDeletionCommand, TenancyDeletionPreview
 from otm.tenancies.onboarding_contracts import OnboardingCommand, OnboardingView
 from otm.tenancies.presence_contracts import PresenceCheckRequest
@@ -42,6 +49,14 @@ from otm.tenancies.views import (
 # text.
 PUBLIC_CONFLICTS = frozenset(
     {
+        "OCI_IMPORT_ATTACHMENT_UNVERIFIED",
+        "OCI_IMPORT_TARGET_REQUIRED",
+        "OCI_IMPORT_INVITATION_ACCESS_REQUIRED",
+        "OCI_IMPORT_INVITATION_NAME_REQUIRED",
+        "OCI_IMPORT_INVITATION_UNVERIFIED",
+        "IMPORT_INVENTORY_UNVERIFIED",
+        "IMPORT_MANIFEST_REVIEW_REQUIRED",
+        "IMPORT_MEMBER_UNVERIFIED",
         "FLEET_REFRESH_TOO_LARGE",
         "AUTOMATION_RECOVERY_UNAVAILABLE",
         "AUTOMATION_RECOVERY_CONTEXT_CHANGED",
@@ -248,6 +263,39 @@ def workflow_router(service):
     @router.get("/api/organization/people/{identifier}/workflow", response_model=PersonWorkflow)
     def preview(identifier: UUID, request: Request, review_id: UUID | None = None):
         return guarded(lambda: service.preview(request.user, identifier, review_id))
+
+    # Expose an explicit read-only OCI attachment check without creating an operation.
+    if hasattr(service, "check_import_connection"):
+        # Use the selected owner and current organization preview for this exact child lookup.
+        @router.post(
+            "/api/organization/people/{identifier}/import-connection",
+            response_model=ImportParentObservation,
+        )
+        async def import_connection(identifier: UUID, request: Request):
+            from otm.configuration.rollout_http import bounded_command
+
+            command = await bounded_command(request, ImportConnectionRequest, 4096)
+            if isinstance(command, JSONResponse):
+                return command
+            return await run_in_threadpool(
+                guarded, lambda: service.check_import_connection(request.user, identifier, command)
+            )
+
+    if hasattr(service, "import_invitation"):
+        # The source and child operators never provide their credentials to this parent action.
+        @router.post(
+            "/api/organization/people/{identifier}/import-invitation",
+            response_model=ImportInvitation,
+        )
+        async def import_invitation(identifier: UUID, request: Request):
+            from otm.configuration.rollout_http import bounded_command
+
+            command = await bounded_command(request, ImportInvitationRequest, 4096)
+            if isinstance(command, JSONResponse):
+                return command
+            return await run_in_threadpool(
+                guarded, lambda: service.import_invitation(request.user, identifier, command)
+            )
 
     # Limit the whole JSON body before parsing; clients cannot submit SDK arguments or default
     # users.

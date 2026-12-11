@@ -810,3 +810,155 @@ def test_remove_retained_owner_never_changes_shared_policy(monkeypatch, scenario
         delete.assert_not_called()
         worker._publish_removal.assert_not_called()
     identity.update_policy.assert_not_called()
+
+
+# The adopted admin lookup accepts only positively scoped native or inherited relationships.
+@pytest.mark.parametrize(
+    "mode", ["native", "direct", "inherited", "absent", "ambiguous", "bad_scope", "incomplete"]
+)
+def test_adopted_administrator_assignment_lookup(mode):
+    from otm.providers.owner_transfer_oci import existing_adopted_administrator_grant
+
+    member = subject("member", 2).model_copy(update={"adopted": True, "external_id": None})
+    targets = grants(member)[0].targets
+    writer, guard = Mock(scope=SCOPE), Mock()
+    group = NS(id="ocid1.groupmembership.oc1..synthetic")
+    writer.identity.list_user_group_memberships.return_value = NS(
+        headers={"opc-next-page": "more"} if mode == "ambiguous" else {},
+        data=[] if mode == "absent" else [group],
+    )
+    grant = NS(id="e" * 32)
+    populated = NS(data=NS(total_results=1, resources=[grant]))
+    empty = NS(data=NS(total_results=0, resources=[]))
+    writer.client.list_grants.side_effect = (
+        [populated]
+        if mode == "direct"
+        else [empty, populated]
+        if mode == "inherited"
+        else [NS(data=NS(total_results=2, resources=[grant]))]
+    )
+    if mode == "bad_scope":
+        member = member.model_copy(update={"adopted": None})
+    args = (
+        writer,
+        member,
+        targets,
+        "role" if mode in {"direct", "inherited", "incomplete"} else "group",
+        guard,
+    )
+    if mode in {"ambiguous", "bad_scope", "incomplete"}:
+        with pytest.raises(ValueError, match="OCI_OWNER_TRANSFER_"):
+            existing_adopted_administrator_grant(*args)
+    else:
+        result = existing_adopted_administrator_grant(*args)
+        if mode == "absent":
+            assert result is None
+        else:
+            assert result.subject == member
+            assert bool(result.via_administrators) == (mode == "inherited")
+
+
+# Adopted transfers prove the recipient and retire only the old user, preserving policies.
+@pytest.mark.parametrize("mode", ["keep", "remove", "new_grants", "failed_proof"])
+def test_adopted_transfer_checks_both_grants_before_retirement(monkeypatch, mode):
+    former, destination = (
+        subject("owner", 1),
+        subject("member", 2).model_copy(update={"adopted": True}),
+    )
+    plan = NS(
+        recipient_domain_ocid=SCOPE.domain_ocid,
+        imported_access=NS(identity=former),
+        recipient_imported_access=NS(),
+        former_owner_disposition="keep_member" if mode == "keep" else "remove",
+    )
+    access = grants(destination)
+    genesis = NS(
+        signer=NS(group=access[0], subject=subject("automation", 3)),
+        recovery=NS(subject=subject("recovery", 4)),
+    )
+    worker = Mock()
+    worker.runtime.source.return_value = (genesis, None)
+    worker.runtime.shared_member_clients.return_value = (Mock(), Mock(), Mock())
+    worker._ack.return_value = None
+    writer = Mock()
+    monkeypatch.setattr(transfer, "ChildAccessWriter", Mock(return_value=writer))
+    monkeypatch.setattr(transfer, "verify_root_administration_policy", Mock(return_value=POLICY))
+    monkeypatch.setattr(transfer, "verify_owner_subject", Mock())
+    monkeypatch.setattr(transfer, "adopted_member_identity", Mock(return_value=destination))
+    monkeypatch.setattr(transfer.policy, "write_policy", Mock())
+    current = Mock()
+    current_before_retirement = Mock()
+    monkeypatch.setattr(transfer, "prove_owner_access", current)
+    monkeypatch.setattr(transfer, "retire_adopted_member", current_before_retirement)
+    existing = Mock(
+        side_effect=lambda _w, _s, _t, kind, _g: (
+            None if mode == "new_grants" else access[kind == "role"]
+        )
+    )
+    monkeypatch.setattr(transfer, "existing_adopted_administrator_grant", existing)
+    writer.grant_verified_administrator.side_effect = lambda kind, *a, **kw: access[kind == "role"]
+    args = (
+        worker,
+        uuid4(),
+        NS(associations=(plan,)),
+        dict(id=uuid4(), tenancy_ocid=CHILD),
+        {},
+        None,
+        {},
+        (),
+        None,
+    )
+    if mode == "failed_proof":
+        current.side_effect = ValueError("no administrator")
+        with pytest.raises(ValueError, match="no administrator"):
+            transfer.run_owner_transfer(*args)
+        worker._publish_transfer.assert_not_called()
+    else:
+        # Observe the order at the deletion boundary, not just the final call counts.
+        def retire(*args, **kwargs):
+            assert current.call_count >= 2
+            assert args[1].identity.user_ocid == former.user_ocid
+
+        current_before_retirement.side_effect = retire
+        transfer.run_owner_transfer(*args)
+        worker._publish_transfer.assert_called_once()
+    assert current_before_retirement.call_count == int(mode in {"remove", "new_grants"})
+    assert writer.grant_verified_administrator.call_count == 2 * int(mode == "new_grants")
+    transfer.policy.write_policy.assert_not_called()
+
+
+# The current owner proof accepts both enrollment and import provenance and rejects missing grants.
+@pytest.mark.parametrize("mode", ["enrolled", "adopted", "missing", "wrong_user"])
+def test_adopted_member_removal_reproves_current_owner(monkeypatch, mode):
+    owner = subject("owner", 1).model_copy(update={"adopted": True if mode != "enrolled" else None})
+    group, role = grants(owner)
+    worker = Mock()
+    worker.engine.begin.return_value = nullcontext(Mock())
+    data = NS(
+        signer=NS(group=group, subject=subject("automation", 2)),
+        recovery=NS(subject=subject("recovery", 3)),
+    )
+    monkeypatch.setattr(transfer, "verify_root_administration_policy", Mock(return_value=POLICY))
+    monkeypatch.setattr(transfer, "ChildAccessWriter", Mock())
+    monkeypatch.setattr(transfer, "verify_owner_subject", Mock())
+    monkeypatch.setattr(transfer, "stored_import", Mock(return_value=NS()))
+    monkeypatch.setattr(transfer, "current_owner_access", Mock(return_value=(owner, group, role)))
+    monkeypatch.setattr(transfer, "adopted_member_identity", Mock(return_value=owner))
+    monkeypatch.setattr(
+        transfer,
+        "existing_adopted_administrator_grant",
+        Mock(side_effect=[group, None if mode == "missing" else role]),
+    )
+    proof = Mock()
+    monkeypatch.setattr(transfer, "prove_owner_access", proof)
+    row = dict(
+        user_ocid=owner.user_ocid if mode != "wrong_user" else "foreign",
+        imported_access=None if mode == "enrolled" else {},
+    )
+    if mode in {"missing", "wrong_user"}:
+        with pytest.raises(ValueError, match="OCI_OWNER_TRANSFER_"):
+            transfer.prove_current_oci_owner(worker, row, data, Mock(), Mock(), Mock())
+        proof.assert_not_called()
+    else:
+        assert transfer.prove_current_oci_owner(worker, row, data, Mock(), Mock(), Mock()) == owner
+        proof.assert_called_once()

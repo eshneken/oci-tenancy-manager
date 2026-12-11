@@ -137,12 +137,82 @@ reconciliation before another create. The model does not provide global name res
 [child creation](https://docs.oracle.com/en-us/iaas/Content/General/organization/child-tenancy-create.htm),
 [work-request client](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/tenant_manager_control_plane/client/oci.tenant_manager_control_plane.WorkRequestClient.html).
 
-Import starts at C02/C06 after external parent transfer, performs read-only inspection and an
-explicit preview/start, then reuses C08–C11. It does not invoke sender/recipient invitations,
-subscription remapping, link deletion or another `create_child_tenancy`. Keep OCI origin distinct
+Import setup starts at C02/C06 after invitation acceptance, performs read-only inspection and an
+explicit preview/start, then reuses C08–C11. Setup excludes subscription remapping, link deletion,
+and child creation. Keep OCI origin distinct
 from imported-via-OTM provenance. Preserve unrelated existing identities; import cleanup removes
 only the explicitly bound temporary access. A live parent's administrative scope does not prove
 its child IAM credential works. A copied source user name is insufficient to establish that access.
+
+### External import destination proof
+
+Atlas uses only its configured destination-parent signer for attachment verification. The source-parent
+administrator handles origin-side transfer approval. Atlas sends and verifies the destination
+invitation with the configured parent signer. The child operator verifies the intended sender,
+accepts the invitation and returns the child metadata and bootstrap receipt.
+See the [child operator CLI handoff](../how-to/external-tenancy-import-operator.md).
+
+The parent invitation action requests an exact recipient filter, with bounded page-level backoff.
+OCI can return other recipients, so the application checks the parent binding and selects the
+exact recipient locally before independently reading an existing or newly acknowledged sender invitation.
+An explicit send may issue one CreateSenderInvitation if there is no open invitation and the
+workspace audit transaction has reserved the exact parent/child pair. The operator's OCI tenancy
+name supplies the display label. The OCIDs and request token still establish target and request
+identity. If OCI has acknowledged the create but the recipient invitation is still pending, Atlas
+retries the exact sender read up to three times with bounded backoff. An unobserved write keeps
+its reservation. A new send requires positively observing the corresponding invitation terminal.
+Status refreshes use read-only calls. Atlas requires read access to organizations-sender-invitation
+and the operation-specific ORGANIZATIONS_SENDER_INVITATION_CREATE grant.
+[OCI Organization Management permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/organizationsreference.htm)
+
+The attachment check uses `Org.list_organizations(parent_ocid, limit=2)` to confirm the configured
+active organization and `Org.get_organization_tenancy(organization_id, child_ocid)` to verify the
+exact active child. It requires one unpaged organization, the matching parent and child OCIDs,
+the child role and no recorded departure. It returns an observation to the form without creating an
+operation or registry row. Admission repeats the two exact reads before reserving the owner,
+pinning the published baseline and queuing preparation in one transaction. An import has immutable
+destination attachment evidence and distinct `origin=import`. The worker prepares one bootstrap
+credential in parent Vault; no OCI create receipt or activation account exists.
+
+Bootstrap independently verifies attachment, Vault public/private correspondence, the child's
+requested home region, Default domain, the submitted bootstrap user, uploaded key and both
+administrative assignments. Stable scope or identity mismatches stop. Import bootstrap uses the
+existing retry kernel for its separate parent, Vault, IAM and SCIM reads. Native pages and exact
+child read groups retain previously verified results. The child operator receives only the public key.
+
+External import inventories active Default-domain identities, effective group and role identifiers,
+active compartments and attached IAM policies. One root-only pass normally takes three reads
+(compartments, policies, SCIM users). The SCIM list requests the full User extension to obtain
+effective administrator roles. OCI omits those roles when only the nested `appRoles` field is requested.
+Each policy scope is bounded to eight pages, SCIM to five
+pages and 200 users. Compartment listing uses the existing 100-page bound and rejects over 51
+active scopes. The shared 45-second inventory budget and authority guard stop further reads before
+another page or retry. Only supported unconditional group grants establish selectable resource
+scope. An owner additionally needs the exact built-in group and effective domain administrator
+role plus the observed root administrator policy. Unsupported grants do not expand the verified
+scope. The approval pins exact selected person/account pairs, preserves unselected accounts and
+reserves participants atomically with the queued setup intent. The existing provider setup skips
+human account mutation for adoption. Individual imports accept exactly one mapping for the
+accountable owner. Shared imports can also map members. Inventory is independently checked before setup and
+with the permanent signer before temporary retirement and final registry publication. Finalization
+can account for the policy installed by setup when the exact bound OCI policy is active, its
+ownership marker matches, and the listed content hashes to the verified baseline receipt. It
+computes both grant fingerprints from the same policy inventory and uses the earlier fingerprint
+only when removing those exact policy statements reproduces it. All observed identities, groups,
+roles, administrator status and scopes must still match. No extra policy lookup is required.
+
+A setup hold before the first permanent OCI claim can requeue the original approved handoff
+through **Retry current step**. Admission checks current write authority and rejects any unknown
+effect or existing setup claim. Later holds retain their existing receipt and readback rules.
+The setup worker records sanitized failure classifications without logging provider bodies or
+credential material.
+
+Finalization preserves the existing management registration and signing schedule, verifies
+permanent access using its separate signer, then retires the exact bootstrap key, user and Vault
+secret. No activation-user deletion is permissible on import. Migration 0077 authenticates the
+separate attachment and adoption provenance and requires matching worker retirement evidence before
+activating tenancy and selected memberships in one transaction. Live OCI qualification remains
+pending.
 
 ## Identity, key and grant primitives
 

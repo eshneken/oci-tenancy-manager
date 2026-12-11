@@ -110,13 +110,18 @@ class OciCreationDispatch:
             raise ChildCreationBlocked("OCI_CREATION_INTENT_CHANGED")
         frozen = IntentEventData.model_validate_json(json.dumps(event["data"]))
         intent = frozen.intent
+        request = (
+            (intent.oci_creation_request or intent.oci_import_child)
+            if isinstance(intent, OrganizationIntent)
+            else None
+        )
         if (
             not isinstance(intent, OrganizationIntent)
             or intent.onboarding_version != 5
             or intent.workspace_id != self.workspace
             or frozen.actor.key != row["initiating_actor_subject"]
-            or intent.oci_creation_request is None
-            or intent.oci_creation_request.request_key != row["id"]
+            or request is None
+            or request.request_key != row["id"]
         ):
             raise ChildCreationBlocked("OCI_CREATION_INTENT_CHANGED")
         identifier, revision, actor = execution_authority(connection, row, frozen)
@@ -224,6 +229,8 @@ class OciCreationDispatch:
         with self.engine.begin() as connection:
             row = self._locked(connection, identifier)
             intent = self._intent(connection, row)
+            if intent.oci_creation_request is None:
+                raise ChildCreationBlocked("OCI_CREATION_INTENT_CHANGED")
             if row["state"] not in {"queued", "running", "waiting", "needs_attention"}:
                 return None
             existing = (

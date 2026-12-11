@@ -1,0 +1,45 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "observed_at": {
+      "format": "date-time",
+      "title": "Observed At",
+      "type": "string"
+    },
+    "observed_name": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Observed Name",
+      "type": "string"
+    },
+    "organization_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Organization Id",
+      "type": "string"
+    },
+    "parent_tenancy_ocid": {
+      "maxLength": 256,
+      "minLength": 15,
+      "pattern": "^ocid1\\.tenancy\\.[A-Za-z0-9.]+$",
+      "title": "Parent Tenancy Ocid",
+      "type": "string"
+    },
+    "tenancy_ocid": {
+      "maxLength": 256,
+      "minLength": 15,
+      "pattern": "^ocid1\\.tenancy\\.[A-Za-z0-9.]+$",
+      "title": "Tenancy Ocid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "organization_id",
+    "parent_tenancy_ocid",
+    "tenancy_ocid",
+    "observed_name",
+    "observed_at"
+  ],
+  "title": "ImportParentObservation",
+  "type": "object"
+}
