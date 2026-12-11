@@ -69,7 +69,7 @@ is in [the engineering chapters](../engineering-design/README.md).
 - [Organization directory and CSV intake](organization-screens.md)
 - [Production organization snapshot storage](organization-storage.md)
 - [Organization reviews and tenancy workflows](organization-workflows.md), including [fresh directory return and destructive consent](organization-workflows.md#destructive-consent-and-directory-return-correction--source-checkpoint) — qualified locally; live OCI remains pending
-- [Guided onboarding responsibility takeover](responsibility.md)
+- [Guided onboarding responsibility takeover](responsibility.md) — simulator and OCI create/import.
 - [Submit and run a simulated inspection](simulation.md)
 - [Delete an individual or shared tenancy](tenancy-deletion.md)
 - [Active import lifecycle parity](tenancy-deletion.md#active-import-lifecycle-parity)

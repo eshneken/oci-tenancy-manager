@@ -79,13 +79,14 @@ test("check a qualified child through HTTPS and the separate native worker", asy
   }
   await page.setViewportSize({width:1280,height:900});await row.getByRole("link",{name,exact:true}).click();
   await expect(page.getByRole("heading",{name:"Current month costs",exact:true})).toBeVisible();
-  // Substitute OCI mode only for display while the disposable worker runs the real scoped route.
-  const detailPath=(url:URL)=>url.pathname==="/api"+new URL(page.url()).pathname;
-  await page.route(detailPath,async route=>{
-    const response=await route.fetch();
-    const body=await response.json();
-    await route.fulfill({response,json:{...body,tenancy:{...body.tenancy,provider_mode:"oci"}}});
-  });
+  // Use a single prefetched response to check the OCI label. Subsequent refreshes use the live API.
+  const detailUrl=new URL("/api"+new URL(page.url()).pathname,page.url()).href;
+  const detailFixture=await page.request.get(detailUrl);
+  expect(detailFixture.ok()).toBe(true);
+  const detailBody=await detailFixture.json();
+  await page.route(detailUrl,route=>route.fulfill({
+    json:{...detailBody,tenancy:{...detailBody.tenancy,provider_mode:"oci"}},
+  }),{times:1});
   await page.reload();await expect(page.getByRole("heading",{name:"Current month costs",exact:true})).toBeVisible();
   await expect(page.getByText("OCI Budget · USD",{exact:true})).toBeVisible();
   const refreshed=page.waitForResponse(response=>response.url().endsWith("/api/costs/refresh")&&response.request().method()==="POST");
@@ -99,8 +100,6 @@ test("check a qualified child through HTTPS and the separate native worker", asy
   await page.getByText("Source details",{exact:true}).click();await expect(page.getByText("OCI calculation time",{exact:true})).toBeVisible();
   await page.screenshot({path:resolve(".local-dev/browser","cost-detail-1280.png"),fullPage:true});
   for(const width of [390,320]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:resolve(".local-dev/browser",`cost-detail-${width}.png`),fullPage:true});}
-  // Let any in-flight detail refresh finish before leaving its mocked route.
-  await page.unrouteAll({behavior:"wait"});
   // The actual worker's audit records must load and remain searchable after a real cost refresh.
   await page.getByRole("link",{name:"Audit history",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Audit history",exact:true})).toBeVisible();

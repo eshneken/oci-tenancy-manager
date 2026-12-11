@@ -960,6 +960,7 @@ export type CompartmentName = string | null;
 export type ConfirmDestructive = boolean;
 export type ConfirmManager1 = boolean;
 export type ConfirmNoAssociations = boolean;
+export type ConfirmOciUserPurge1 = true | null;
 export type ConfirmShared1 = boolean;
 export type ExistingCompartmentOcid = string | null;
 export type FormerOwnerDisposition = ("keep_member" | "remove") | null;
@@ -2456,6 +2457,7 @@ export interface OrganizationAction {
   confirm_destructive?: ConfirmDestructive;
   confirm_manager?: ConfirmManager1;
   confirm_no_associations?: ConfirmNoAssociations;
+  confirm_oci_user_purge?: ConfirmOciUserPurge1;
   confirm_shared?: ConfirmShared1;
   context: OrganizationContext;
   existing_compartment_ocid?: ExistingCompartmentOcid;

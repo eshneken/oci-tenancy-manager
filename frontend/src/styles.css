@@ -1674,6 +1674,7 @@ dialog p {
 
 /* Shared configuration forms reuse the console's spacing, target sizes and narrow-screen wrapping. */
 .configuration-rollout { margin-top: 24px; }
+#baseline-updates { scroll-margin-top: 24px; }
 .configuration-rollout h2,.configuration-rollout h3 { margin-top: 0; }
 .configuration-progress { border-top: 1px solid #d7dfe7; padding-top: 20px; margin-top: 20px; }
 .configuration-progress ul { list-style: none; padding: 0; }

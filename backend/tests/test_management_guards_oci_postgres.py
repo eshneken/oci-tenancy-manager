@@ -16,12 +16,18 @@ from test_finalization_oci import finalization_case
 from test_local_auth_postgres import command as login_command
 from test_oci_creation_admission_postgres import oci_admission
 from test_oci_pending_registry_postgres import observed_case
+from test_operation_responsibility_postgres import colleague
 from test_organization_storage_postgres import factors, login_case, organization_case
 
 from otm.app import create_app
 from otm.auth.http import COOKIE_NAME, BrowserSettings
 from otm.local_server import development_organization
-from otm.operations.contracts import InspectionPolicy, IntentEventData, canonical_hash
+from otm.operations.contracts import (
+    InspectionPolicy,
+    IntentEventData,
+    canonical_hash,
+)
+from otm.operations.responsibility import ResponsibilityCommand, take_responsibility
 from otm.organization.web import organization_router
 from otm.providers.administrator_access import AdministratorCheck, AdministratorResult
 from otm.providers.automation_keys import AutomationKeyCheck
@@ -62,6 +68,7 @@ from otm.tenancies.presence_contracts import PresenceCheckRequest
 from otm.tenancies.presence_worker import UserPresenceWorker
 from otm.tenancies.setup_oci import OciChildSetupSteps
 from otm.tenancies.setup_oci_contracts import ChildSetupEvidence, ChildSetupPlan
+from otm.tenancies.workflows_oci import OciOrganizationWorkflows
 
 pytestmark = pytest.mark.postgres
 __all__ = ["oci_admission", "organization_case", "login_case", "factors"]
@@ -446,8 +453,9 @@ def guarded_case(w, monkeypatch, *, age_days=0, kind="individual", imported=Fals
                 y.worker.clock(),
             )
             driver.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(w.role)))
-        command = rebind(p.command.model_dump(mode="json"))
-        consent_data = p.consent["data"]
+        command = p.command.model_copy(update={"revision": row["revision"] - 1})
+        command = command.model_dump(mode="json")
+        consent_data = {**p.consent["data"], "request_hash": canonical_hash(command)}
         consent_id = uuid4()
         connection.execute(
             audit_event.insert().values(
@@ -635,11 +643,76 @@ def retirement_receipts(c):
 # Exercise the complete DB publication path as the real restricted worker, including the pending
 # owner and person reservation. An advancing clock catches accidental audit/row timestamp equality.
 def activate_guarded(
-    management_worker, monkeypatch, *, age_days=0, kind="individual", imported=False
+    management_worker, monkeypatch, *, age_days=0, kind="individual", imported=False, takeover=False
 ):
     c = guarded_case(
         management_worker, monkeypatch, age_days=age_days, kind=kind, imported=imported
     )
+    if takeover:
+        x, account = c.w.x, c.w.x.c
+        replacement = colleague(
+            NS(
+                engine=account.engine,
+                clock=account.clock,
+                policy=account.policy,
+                principal=account.principal,
+                workflow=x.service,
+                loader=None,
+                provider=x.provider,
+            ),
+            "Replacement",
+        )
+        service = OciOrganizationWorkflows(
+            replacement.store,
+            x.service.settings_loader,
+            x.service.discovery_factory,
+            x.enqueuer,
+            x.service.onboarding_service,
+        )
+        # Hold the synthetic finalization and claim through the authenticated API service.
+        with c.w.engine.begin() as connection:
+            frozen = load_intent(connection, c.row, onboarding_only=False)
+            connection.execute(
+                update(operation)
+                .where(operation.c.id == c.row["id"])
+                .values(state="needs_attention")
+            )
+        reviewed_revision = c.row["revision"]
+        command = ResponsibilityCommand(
+            client_request_key=uuid4(), expected_revision=reviewed_revision
+        )
+        receipt = take_responsibility(service, replacement.principal, c.row["id"], command)
+        assert receipt.provider_mode == "oci" and receipt.state == "needs_attention"
+        # Explicit resume has its own revision. The restricted worker must accept the new live
+        # grant and the preserved, earlier approvals when certifying this exact operation.
+        with c.w.engine.begin() as connection:
+            c.row.update(
+                revision=reviewed_revision + 2,
+                responsible_actor_subject=replacement.principal.actor.key,
+            )
+            connection.execute(
+                update(operation)
+                .where(operation.c.id == c.row["id"])
+                .values(revision=c.row["revision"], state="queued")
+            )
+        with c.w.engine.connect() as connection:
+            lookup = text("SELECT public.otm_oci_onboarding_approver(:workspace, :job, :revision)")
+            for revision, actor in (
+                (reviewed_revision, frozen.actor.key),
+                (reviewed_revision + 1, replacement.principal.actor.key),
+                (c.row["revision"], None),
+            ):
+                assert (
+                    connection.scalar(
+                        lookup,
+                        {
+                            "workspace": c.row["workspace_id"],
+                            "job": c.row["id"],
+                            "revision": str(revision),
+                        },
+                    )
+                    == actor
+                )
     proof, source = register_child_management(c.kernel, c.y.identifier, c.policy, c.enqueuer)
     assert register_child_management(c.kernel, c.y.identifier, c.policy, c.enqueuer) == (
         proof,
@@ -715,6 +788,12 @@ def activate_guarded(
 @pytest.mark.parametrize("age_days", [0, 29.5])
 def test_worker_registration_and_finalization_commit(management_worker, monkeypatch, age_days):
     activate_guarded(management_worker, monkeypatch, age_days=age_days)
+
+
+# Restricted activation still accepts prior exact consent after either create or import takeover.
+@pytest.mark.parametrize("imported", [False, True])
+def test_worker_finalizes_after_takeover(management_worker, monkeypatch, imported):
+    activate_guarded(management_worker, monkeypatch, imported=imported, takeover=True)
 
 
 # The worker can publish a real-schema import with no creation receipt or activation-user deletion.
@@ -4345,13 +4424,24 @@ def test_automation_replacement_cutover(management_worker, monkeypatch, verified
 
 # Real API reservations and restricted worker writes preserve adopted provenance for both actions.
 @pytest.mark.parametrize(
-    "action", ["remove_member", "transfer_keep", "transfer_remove", "proof_failed"]
+    "action",
+    [
+        "remove_member",
+        "transfer_keep",
+        "transfer_remove",
+        "proof_failed",
+        "offboard",
+        "offboard_failed",
+    ],
 )
 def test_oci_adopted_account_lifecycle(management_worker, monkeypatch, action):
+    from otm.email_policy import MailPolicy
+    from otm.notifications.service import LifecycleNotifier, list_for_operation
     from otm.providers.onboarding_access_oci import ChildAccessReceipt
     from otm.storage.organization import SqlOrganizationStore
     from otm.tenancies import owner_transfer_worker_oci as transfer
-    from otm.tenancies.contracts import OrganizationAction
+    from otm.tenancies.contracts import AssociationChoice, OrganizationAction
+    from otm.tenancies.offboarding_oci import OciOffboardingWorker
     from otm.tenancies.shared_member_oci import OciSharedMemberWorker
     from otm.tenancies.workflows_oci import OciOrganizationWorkflows
 
@@ -4386,6 +4476,9 @@ def test_oci_adopted_account_lifecycle(management_worker, monkeypatch, action):
             workspace=login.policy.workspace_id,
             clock=login.clock,
             _locked=c.y.worker._locked,
+            notifications=LifecycleNotifier(
+                MailPolicy(email_override="capture@example.test"), Mock()
+            ),
         ),
         NS(
             policy=lambda: NS(policy=c.policy, execution_paused=False),
@@ -4465,8 +4558,25 @@ def test_oci_adopted_account_lifecycle(management_worker, monkeypatch, action):
     monkeypatch.setattr(transfer, "existing_adopted_administrator_grant", existing)
     monkeypatch.setattr(transfer, "prove_owner_access", prove)
     remove = action == "remove_member"
+    offboard = action in {"offboard", "offboard_failed"}
+    if offboard:
+        from test_organization_fixtures import example_records
+        from test_organization_storage_postgres import intake
+
+        login.clock.return_value += timedelta(seconds=1)
+        departed = next(
+            person for person in login.store.head(principal).people if person.id == owner.person_id
+        )
+        login.store.ingest(
+            principal,
+            intake(
+                login,
+                "offboard-adopted-owner",
+                rows=tuple(row for row in example_records() if row.email != departed.email),
+            ),
+        )
     view = service.preview(principal, member.person_id if remove else owner.person_id)
-    request = "remove_member" if remove else "transfer_owner"
+    request = "offboard_person" if offboard else "remove_member" if remove else "transfer_owner"
     assert request in view.actions
     receipt = service.act(
         principal,
@@ -4476,12 +4586,22 @@ def test_oci_adopted_account_lifecycle(management_worker, monkeypatch, action):
             action=request,
             person_id=member.person_id if remove else owner.person_id,
             tenancy_id=c.genesis.tenancy_id,
-            recipient_person_id=None if remove else member.person_id,
+            recipient_person_id=None if remove or offboard else member.person_id,
             former_owner_disposition=None
-            if remove
+            if remove or offboard
             else "keep_member"
             if action == "transfer_keep"
             else "remove",
+            plan=(
+                AssociationChoice(
+                    association_id=view.associations[0].id,
+                    action="transfer",
+                    recipient_person_id=member.person_id,
+                    former_owner_disposition="remove",
+                ),
+            )
+            if offboard
+            else (),
             confirm_shared=True,
             confirm_destructive=action != "transfer_keep",
         ),
@@ -4491,7 +4611,38 @@ def test_oci_adopted_account_lifecycle(management_worker, monkeypatch, action):
             worker._run(receipt.operation_id)
         users.client.delete_user.assert_not_called()
         return
-    worker._run(receipt.operation_id)
+    child_operation = receipt.operation_id
+    if offboard:
+        with w.engine.connect() as db:
+            row = (
+                db.execute(select(operation).where(operation.c.id == receipt.operation_id))
+                .mappings()
+                .one()
+            )
+            (child_operation,) = load_intent(
+                db, row, onboarding_only=False
+            ).intent.oci_offboarding_children
+    if action == "offboard_failed":
+        # Force a definitive preflight refusal and let the native shared worker settle it.
+        with monkeypatch.context() as override:
+            override.setattr(worker, "_run", Mock(side_effect=ValueError("TEST_PREFLIGHT")))
+            worker.run(child_operation)
+        parent = OciOffboardingWorker(worker.authority, service)
+        parent.run(receipt.operation_id)
+        parent.run(receipt.operation_id)
+        with w.engine.connect() as db:
+            assert not list_for_operation(db, login.policy.workspace_id, child_operation)
+            (notice,) = list_for_operation(db, login.policy.workspace_id, receipt.operation_id)
+            assert notice.event == "terminal_failure"
+            assert notice.recipient == "capture@example.test"
+            assert notice.state == "pending"
+        users.client.delete_user.assert_not_called()
+        return
+
+    worker._run(child_operation)
+    if offboard:
+        OciOffboardingWorker(worker.authority, service).run(receipt.operation_id)
+        assert service.preview(principal, owner.person_id).directory_status == "offboarded"
     with w.engine.connect() as db:
         rows = (
             db.execute(

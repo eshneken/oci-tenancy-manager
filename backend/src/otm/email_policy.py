@@ -112,6 +112,27 @@ class MailPolicy(Contract):
             raise EmailPolicyBlocked("EMAIL_ROUTE_BLOCKED")
         return route.effective_email
 
+    # Only the lifecycle workflow supplies an authenticated initiator. All other routes retain
+    # the deployment mailbox in staging, including scheduled work and provider-generated emails.
+    def route_lifecycle(self, administrator_email, *, initiated):
+        route = self.route(administrator_email)
+        if self.environment == "staging" and initiated and route.original_email:
+            return route.model_copy(
+                update={"effective_email": route.original_email, "redirected": False}
+            )
+        return route
+
+    # Rebuild the selected path from current authority and never retarget a stored notice.
+    def guard_lifecycle(self, route, *, initiated):
+        route = EmailRoute.model_validate(route)
+        if route != self.route_lifecycle(route.original_email, initiated=initiated):
+            raise EmailPolicyBlocked("EMAIL_ROUTE_BLOCKED")
+        if route.effective_email is None or (
+            self.environment == "local" and not self.email_override
+        ):
+            raise EmailPolicyBlocked("EMAIL_ROUTE_BLOCKED")
+        return route.effective_email
+
     # Registered OCI SDK builders and SMTP envelopes may use only an already qualified destination.
     def guard_address(self, address):
         address = mailbox(address)

@@ -658,7 +658,7 @@ def person_workflow(state, identifier, *, mode, review_id=None):
                 "no_tenancy_required",
                 "keep_without_tenancy",
             }
-            or (a == "offboard_person" and not associations)
+            or (a == "offboard_person" and (mode == "oci" or not associations))
         ]
     if can_create_oci:
         actions.append("create_tenancy")

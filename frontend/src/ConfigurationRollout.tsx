@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
 import { followLink } from "./navigation";
 import { PublishedBaseline } from "./BaselineHistory";
-import { baselineHref } from "./baselineNavigation";
+import { baselineHref, baselineUpdateAnchor } from "./baselineNavigation";
 import type { ConfigurationPreview,ConfigurationPlanView,OverrideConflict,SaveConfigurationReview } from "./contracts";
 
 const blockerNames={TENANCY_BUSY:"Another operation must finish first",REGISTERED_CHILD_REQUIRED:"Registered child/parent scope needs review",PROVIDER_UNAVAILABLE:"Configuration execution is unavailable",OVERRIDE_REVIEW_REQUIRED:"An overridden statement block needs review",OVERRIDE_CONTEXT_UNAVAILABLE:"Assigned configuration needs review"};
@@ -33,6 +33,7 @@ export function ConfigurationRollout({tenancyId,selectedId,initialOperationId,ex
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
+  const updatePanel=useRef<HTMLElement>(null),updateHeading=useRef<HTMLHeadingElement>(null);
   const progressHeading=useRef<HTMLHeadingElement>(null);
   const focusProgress=useRef(false);
   const focusCompletion=useRef(false);
@@ -129,12 +130,23 @@ export function ConfigurationRollout({tenancyId,selectedId,initialOperationId,ex
     &&(tenancyId?startedOperation.current===operationId||visibleProgress:initialOperationId===operationId));
   const activeProgress=Boolean(operationId&&!progress.isError&&!terminal&&(!tenancyId||thisTarget?.state!=="verified"));
   // Completed individual work is already represented by the tenancy's selected/verified fields.
-  if(tenancyId&&!requestedPlan&&!preview.isError&&!showProgressError&&!review&&((terminal&&progress.data?.baseline.id===latest?.id)||(!hasWork&&!activeProgress&&!visibleProgress)))return null;
+  const hidePanel=Boolean(tenancyId&&!requestedPlan&&!preview.isError&&!showProgressError&&!review&&((terminal&&progress.data?.baseline.id===latest?.id)||(!hasWork&&!activeProgress&&!visibleProgress)));
+  const jumpToUpdate=Boolean(tenancyId&&location.hash==="#"+baselineUpdateAnchor);
+  // SPA navigation can render the target after the eligibility request settles.
+  useEffect(()=>{
+    if(!jumpToUpdate||hidePanel)return;
+    const frame=requestAnimationFrame(()=>{
+      updatePanel.current?.scrollIntoView?.({block:"start"});
+      updateHeading.current?.focus({preventScroll:true});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[jumpToUpdate,hidePanel,tenancyId]);
+  if(hidePanel)return null;
 
   // Acknowledgement dismisses this receipt only; durable operation/audit history remains intact.
   function acknowledge(){setOperationId(undefined);setError("");navigate("/configuration");document.querySelector<HTMLElement>("h1")?.focus();}
-  return <section className="operation-panel configuration-rollout" aria-label={tenancyId?"Tenancy baseline update":"Existing tenancy baseline updates"}>
-    <h2>{tenancyId?"Baseline updates":"Update existing tenancies"}</h2>
+  return <section ref={updatePanel} id={tenancyId?baselineUpdateAnchor:undefined} className="operation-panel configuration-rollout" aria-label={tenancyId?"Tenancy baseline update":"Existing tenancy baseline updates"}>
+    <h2 ref={updateHeading} tabIndex={tenancyId?-1:undefined}>{tenancyId?"Baseline updates":"Update existing tenancies"}</h2>
     <div className="configuration-toolbar"><p className="muted">{latest?`Latest published: v${latest.version_number}. Policy, quota, monthly budget and tag defaults.`:"Publish a baseline to enable updates."}</p>
       {latest&&hasWork?<button className="button secondary" disabled={busy||preview.isFetching} onClick={()=>void open()}>{tenancyId?`${selectedId===latest.id?"Apply":"Update to"} baseline v${latest.version_number}`:"Update existing tenancies"}</button>:latest&&!requestedPlan&&!operationId&&!preview.isError&&<span className="configuration-current" role="status">No active tenancies need updating.</span>}
     </div>

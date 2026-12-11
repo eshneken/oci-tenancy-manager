@@ -10,15 +10,15 @@
 
 ## Scope
 
-An already entitled administrator can explicitly take responsibility for an existing waiting or
-needs_attention guided create/import operation. This is a permanent application workflow, not a
-temporary simulator control. The change records real database responsibility and immutable audit;
-provider execution remains the current local simulation. No OCI tenancy access, credentials or new
-permission-handoff flow is introduced.
+An already entitled administrator can explicitly take responsibility for paused guided create or
+import. The claim records application responsibility and immutable audit evidence. The child's OCI
+users, permissions and credentials are outside the scope of the claim.
 
 The claimant takes responsibility for themself; there is no other-admin picker, Reason field,
-automatic assignment on view or grant-creation shortcut. Only organization_action create_tenancy /
-import_tenancy with accepted onboarding_version 1 or 2 is eligible. Queued, running, terminal,
+automatic assignment on view or grant-creation shortcut. Guided simulation uses onboarding versions
+1–4. OCI uses version 5 and allows claims when handoff, setup review or finalization awaits an
+administrator, or when an operation needs attention. A native OCI wait such as creation observation
+stays with its worker. Queued, running, terminal,
 inspection, configuration-check/update, member/offboarding and absent-version legacy operations
 are excluded. Already being responsible is not a new claim. In the current saved main installation there is
 only one local administrator; when that administrator already owns the work, Take responsibility
@@ -53,7 +53,7 @@ submit handoff/start-setup actions, even if another active administrator can ins
 POST /api/operations/{operation_uuid}/responsibility accepts at most 4,096 bytes of closed JSON
 ResponsibilityCommand under the existing current-session, entitlement, HTTPS/Host, Origin and
 custom-header guards. It returns HTTP 200 ActionReceipt with the operation's current state,
-simulated provider mode and acceptance time; a claim is not a queued provider action. The browser
+original provider mode and acceptance time. The browser
 supplies neither actor/workspace nor an arbitrary assignee. Missing/foreign operation IDs stay
 scoped. The server repeats state, revision, current authority and provider-policy/pause checks; an
 enabled affordance is not permission to bypass fresh admission.
@@ -89,6 +89,17 @@ A later explicit eligible claim is needed for a new authority snapshot. Existing
 source-person, baseline, target, effect and cleanup guards still apply. No provider intent rewrite
 or general execute-as-any-active-admin fallback is used.
 
+OCI setup and finalization approvals remain attached to the actor responsible at their reviewed
+operation revision. Setup approvals recorded before OCI takeover support retain the initiating
+actor as their approval authority. Both the application and PostgreSQL validate the prior authority
+before using that consent. Continuation uses the claimant's current grant and the existing
+revision-bound operator actions. Retirement still requires explicit finalization consent and
+verified permanent access. Unknown effects follow the existing reconciliation rules.
+
+An open OCI setup page checks paused authority every five seconds and updates the available actions.
+The server rejects commands from a former responsible administrator immediately after takeover.
+The operation displays the blue Take responsibility button for eligible administrators.
+
 The proof's intent_hash is the canonical typed original IntentEventData envelope, including the
 original actor; it is distinct from the original stored event's raw data_hash. Both checks have
 their own purpose. Stored provider intent/history is not normalized or overwritten by a claim.
@@ -109,6 +120,7 @@ their own purpose. Stored provider intent/history is not normalized or overwritt
 | ResponsibilityEvidence.authorization_revision | Exact captured grant revision rechecked at execution. |
 | ResponsibilityEvidence.intent_event_id | Original current intent-event pointer; not a new/amended provider intent. |
 | ResponsibilityEvidence.intent_hash | Hash of canonical typed original IntentEventData envelope; raw stored event hash is independently verified. |
+| ResponsibilityEvidence.intent_event_hash | Stored digest of the sealed OCI intent event, checked by PostgreSQL when resolving earlier consent. |
 | ResponsibilityEvidence.expected_revision | Previous operation revision reviewed by the claimant. |
 | ResponsibilityEvidence.operation_revision | expected_revision + 1 exactly; orders claim history and cannot exceed current revision at authority resolution. |
 | OperationSummary.responsible_administrator_name | Nullable computed current grant display name, with recorded authority actor fallback; separate from initiated_by. |
