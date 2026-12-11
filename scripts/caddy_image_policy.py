@@ -20,9 +20,10 @@ class NoCredentialRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-# The exception belongs to one reviewed official release, not arbitrary images or future versions.
+# The runtime and rebuilt binary must use the same exact official Caddy release.
 def caddy_version():
-    source = (ROOT / "tools/caddy/Dockerfile").read_text()
+    directory = ROOT / "tools/caddy"
+    source = (directory / "Dockerfile").read_text()
     match = re.search(
         r"^FROM caddy:([0-9]+\.[0-9]+\.[0-9]+)-alpine@sha256:[0-9a-f]{64}$",
         source,
@@ -30,6 +31,13 @@ def caddy_version():
     )
     if match is None:
         raise ValueError("CADDY_OFFICIAL_PIN_REQUIRED")
+    module = (directory / "go.mod").read_text()
+    if not re.search(
+        rf"^\s*github\.com/caddyserver/caddy/v2 v{re.escape(match[1])}$",
+        module,
+        re.M,
+    ):
+        raise ValueError("CADDY_SOURCE_PIN_MISMATCH")
     return match[1]
 
 

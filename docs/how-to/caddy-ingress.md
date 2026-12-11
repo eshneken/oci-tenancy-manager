@@ -94,7 +94,7 @@ proxies only the configured hostname. With explicit NLB SNAT, do not treat that 
 human IP. API proxy trust remains a separate exact network configuration. Private9090 liveness and
 API-backed readiness are not NLB public listeners, and TCP health alone does not qualify TLS/app health.
 
-## Automated evidence and exact accepted exceptions
+## Automated evidence and image security
 
 The isolated upstream and test-CA containers run as the invoking runner UID/GID so they can read
 its private bind-mounted fixtures on Linux. Fixture directories/keys retain `0700`/`0600` modes;
@@ -118,14 +118,16 @@ exported image archive after the scanner is removed, even if the scan failed. If
 confirm removal, the script leaves those files in place. Let's Encrypt issuance, OCI
 DNS/NLB/IAM/CSI behavior and public reachability require separate qualification.
 
+The [rebuilt Caddy image](../reference/caddy-security-exceptions.md) uses the upstream security
+dependency updates and has no vulnerability exceptions.
+
+### Historical official-image exceptions
+
 On 15 November, the owner accepted the two exact DoS findings in the latest verified official
 Caddy 2.11.9 binary: CVE-2026-116587/go-jose/v3 v3.0.5 and CVE-2026-78661/x/net v0.60.0, only at
-`usr/bin/caddy`. The [machine-scoped policy](../reference/caddy-security-exceptions.md) retains the
-findings and accepts their availability risks; it does not prove absence of an attack path. Other
-or changed HIGH/CRITICAL findings, wrong release/component versions or paths, and missing scans remain blocking. Dockerfile digests are reviewed separately; a same-release digest update may retain exact matching accepted tuples. No
-blanket ignore-unfixed or general Caddy waiver is approved. The policy-specific native rerun now
-passes with two accepted and zero blocked findings. This is not a full milestone pass, deployed
-workflow or hosted installation.
+`usr/bin/caddy`. The policy at that checkpoint retained the findings in scan evidence. Other
+HIGH/CRITICAL findings, scope changes and missing scans blocked the gate. The historical native
+rerun passed with two accepted and zero blocked findings.
 
 ## Initial source-check disposition — 15 November 2026, before exception approval
 

@@ -19,28 +19,28 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
-# Model both currently accepted findings without importing private scan artifacts into fixtures.
+# Model the regression finding and ensure the patched image policy cannot accept it.
 def report():
-    policy = json.loads((ROOT / "tools/caddy/security-exceptions.json").read_text())
     findings = [
-        dict(
-            zip(
-                ("VulnerabilityID", "PkgName", "InstalledVersion", "Severity"),
-                (item["id"], item["package"], item["version"], item["severity"]),
-                strict=True,
-            )
-        )
-        for item in policy["exceptions"]
+        {
+            "VulnerabilityID": "CVE-2026-116591",
+            "PkgName": "github.com/klauspost/compress",
+            "InstalledVersion": "v1.20.1",
+            "Severity": "HIGH",
+        }
     ]
     return {
         "Results": [{"Target": "usr/bin/caddy", "Type": "gobinary", "Vulnerabilities": findings}]
     }
 
 
-# Approved findings remain explicit and disappearing fixed findings do not require a dummy failure.
-def test_exact_acceptance_and_clean_scan():
+# The rebuilt binary starts with no risk exceptions, including for historical findings.
+def test_patched_policy_blocks_findings_and_passes_clean_scan():
+    assert (
+        json.loads((ROOT / "tools/caddy/security-exceptions.json").read_text())["exceptions"] == []
+    )
     result = MODULE.evaluate(report())
-    assert len(result["accepted"]) == 2 and result["blocked"] == []
+    assert result["accepted"] == [] and len(result["blocked"]) == 1
     clean = report()
     clean["Results"][0]["Vulnerabilities"] = []
     assert MODULE.evaluate(clean) == {"accepted": [], "blocked": []}
@@ -191,6 +191,17 @@ def test_official_image_pin_is_required(tmp_path, monkeypatch):
     (directory / "Dockerfile").write_text("FROM caddy:latest\n")
     monkeypatch.setattr(MODULE, "ROOT", tmp_path)
     with pytest.raises(ValueError, match="CADDY_OFFICIAL_PIN_REQUIRED"):
+        MODULE.caddy_version()
+
+
+# A stale rebuild of an earlier Caddy release cannot hide behind an updated runtime tag.
+def test_runtime_and_source_pins_must_match(tmp_path, monkeypatch):
+    directory = tmp_path / "tools/caddy"
+    directory.mkdir(parents=True)
+    (directory / "Dockerfile").write_text(f"FROM caddy:2.11.9-alpine@sha256:{'a' * 64}\n")
+    (directory / "go.mod").write_text("require (\n\tgithub.com/caddyserver/caddy/v2 v2.11.8\n)\n")
+    monkeypatch.setattr(MODULE, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="CADDY_SOURCE_PIN_MISMATCH"):
         MODULE.caddy_version()
 
 

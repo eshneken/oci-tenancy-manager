@@ -88,8 +88,8 @@ inspection must report `linux/arm64`.
 
 The exact local image bytes are saved to a temporary archive and scanned before that image's push.
 OS and language scan classes must both be present, malformed findings fail, and CycloneDX SBOMs
-must identify their format with a nonempty component inventory. The application has no vulnerability
-exceptions; Caddy uses only the [approved exact availability-risk policy](caddy-security-exceptions.md).
+must identify their format with a nonempty component inventory. The application and the
+[rebuilt Caddy image](caddy-security-exceptions.md) have no vulnerability exceptions.
 SBOMs are generated from those same saved image bytes. Local scan archives/logs/cache/source context
 are not publication artifacts.
 
@@ -118,6 +118,9 @@ The archive contains seven explicit public files plus generated `application-set
 - `backend/config/production.application.toml`
 - `tools/caddy/Dockerfile`
 - `tools/caddy/security-exceptions.json`
+
+The Caddy Go inputs are taken from the same committed revision as the Dockerfile and are
+available in the repository. The archive's exact member list also supports earlier releases.
 
 Sorted member order, zeroed owner/time metadata and mode 0444 make the tar deterministic for the
 same source/schema bytes. This subset is neither a standalone renderer installation nor a deployment

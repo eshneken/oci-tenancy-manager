@@ -64,24 +64,21 @@ def scan_fixture(tmp_path, monkeypatch, *, role="application", fault=None):
     elif fault == "none":
         results = [None]
     if role == "caddy":
-        policy = json.loads((ROOT / "tools/caddy/security-exceptions.json").read_text())
         results[1].update(
             {
                 "Type": "gobinary",
                 "Target": "usr/bin/caddy",
-                "Vulnerabilities": [
-                    {
-                        "VulnerabilityID": entry["id"],
-                        "PkgName": entry["package"],
-                        "InstalledVersion": entry["version"],
-                        "Severity": entry["severity"],
-                    }
-                    for entry in policy["exceptions"]
-                ],
             }
         )
         if fault == "caddy_blocked":
-            results[1]["Vulnerabilities"][0]["Severity"] = "CRITICAL"
+            results[1]["Vulnerabilities"] = [
+                {
+                    "VulnerabilityID": "CVE-2026-116591",
+                    "PkgName": "github.com/klauspost/compress",
+                    "InstalledVersion": "v1.20.1",
+                    "Severity": "HIGH",
+                }
+            ]
     (tmp_path / (role + "-scan.json")).write_text(json.dumps({"Results": results}))
     sbom = {"bomFormat": "CycloneDX", "components": [{"name": "synthetic"}]}
     if fault == "sbom":
@@ -110,15 +107,15 @@ def test_application_scanning_is_fail_closed(tmp_path, monkeypatch, fault):
         assert not any("--ignore-unfixed" in call.args[0] for call in runner.call_args_list)
 
 
-# Only the narrow owner-approved Caddy findings can pass, with their identifiers retained.
+# Caddy publication still blocks high-severity findings in the rebuilt binary.
 @pytest.mark.parametrize("fault", [None, "caddy_blocked"])
-def test_caddy_scan_exception_scope(tmp_path, monkeypatch, fault):
+def test_caddy_scan_gate(tmp_path, monkeypatch, fault):
     scan_fixture(tmp_path, monkeypatch, role="caddy", fault=fault)
     if fault:
         with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
             MODULE.scan_image("example/caddy:synthetic", tmp_path, "caddy")
     else:
-        assert len(MODULE.scan_image("example/caddy:synthetic", tmp_path, "caddy")[1]) == 2
+        assert MODULE.scan_image("example/caddy:synthetic", tmp_path, "caddy")[1] == ()
 
 
 # The helper never supplies shell=True, ignores exit status or leaks captured command output.

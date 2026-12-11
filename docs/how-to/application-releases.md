@@ -17,8 +17,8 @@ be skipped; do not remove that source check to force publication.
 
 The native ARM runner builds app and Caddy images once each from a committed Git archive. It checks
 ARM64 and the app's installed migration/settings contract, scans exact saved image bytes, generates
-CycloneDX inventories and publishes immutable GHCR digests. The app has no vulnerability exceptions;
-Caddy has only its [two exact accepted availability findings](../reference/caddy-security-exceptions.md).
+CycloneDX inventories and publishes immutable GHCR digests. The app and the
+[rebuilt Caddy image](../reference/caddy-security-exceptions.md) have no vulnerability exceptions.
 The job publishes provenance and SBOM attestations and four public files. It has no OCI/Kubernetes
 or staging/production deployment authority. Do not run the publisher from a laptop using copied
 Actions tokens.

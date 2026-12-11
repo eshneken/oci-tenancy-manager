@@ -1,4 +1,21 @@
-# Caddy image exceptions and continuous updates
+# Caddy image security and continuous updates
+
+## Current image
+
+OTM builds the Caddy 2.11.9 standard modules using the dependency updates from
+[Caddy's signed upstream security commit](https://github.com/caddyserver/caddy/commit/31f9f0cb99491fdd1a27f82793b78d216c5b2a76).
+The locked Go graph includes `klauspost/compress` v1.20.3 and `golang.org/x/net` v0.62.0,
+and the Smallstep updates remove Go JOSE v3 in favor of Go JOSE v4. The image uses a
+digest-pinned Go builder and copies only the rebuilt binary into the digest-pinned Caddy
+runtime. Go verifies module checksums before the network-isolated build.
+
+The rebuilt image has zero vulnerability exceptions. The full native ingress check and
+fresh image scans, including the ARM64 release scan, still block publication on any
+HIGH or CRITICAL finding or incomplete scan. The daily check also requires the Caddy
+runtime and source to match the latest stable upstream release. Review a subsequent
+official image and its scan before retiring the temporary rebuild.
+
+## Historical official-binary policy
 
 15 November 2026 · Explicit owner-approved availability risks · Targeted policy/native validation passes
 
@@ -7,22 +24,18 @@ exceptions**, provided the image remains current and is continuously checked for
 supersedes the earlier suggestion to wait for an official patch or choose a custom build. It is
 not a general waiver for Caddy, Go modules, future image versions or vulnerability classes.
 
-## Approved scope
+### Previously approved scope
 
 | CVE | Exact component/version | Severity | Exact binary | Official Caddy release |
 | --- | --- | --- | --- | --- |
 | CVE-2026-116587 | `github.com/go-jose/go-jose/v3` `v3.0.5` | HIGH | `usr/bin/caddy` | `2.11.9` |
 | CVE-2026-78661 | `golang.org/x/net` `v0.60.0` | HIGH | `usr/bin/caddy` | `2.11.9` |
 
-The policy binds the official release version, exact package/CVE/version/severity and binary path.
-The Dockerfile is separately digest-pinned and its changes require normal PR review; the exception
-does not bind one immutable digest. A same-release digest update may retain this acceptance if all
-reviewed finding tuples still match. Scan reports retain the accepted findings. There is
-no blanket ignore-unfixed flag or exception for the Python application image. All other/new
-HIGH/CRITICAL findings, scope mismatches and unavailable/malformed/incomplete scans remain blocking.
-A new Caddy release requires exception-policy review. A component/version/severity/path change
-does not inherit an allowance merely because the CVE identifier is unchanged. Same-release digest
-updates still require reviewed image pins and fresh native/scan evidence.
+The former policy matched the official release version, exact package/CVE/version/severity and
+binary path. Dockerfile digest changes required review and fresh native/scan evidence. An updated
+digest for the same official release could retain acceptance when every reviewed tuple matched.
+Scan reports retained accepted findings. All other HIGH/CRITICAL findings, scope mismatches and
+unavailable, malformed or incomplete scans blocked the gate.
 
 These findings concern availability. The owner accepts the residual denial-of-service risk of this
 specific official build; limited ingress, HTTP challenge handling and hardened pods are not proof
@@ -33,7 +46,7 @@ The 15-November TLS-verified GitHub API check reported [official v2.11.9](https:
 published on 5 November, as the latest official stable release. This dated observation is not a
 permanent assertion that the pinned version stays latest.
 
-## Machine-policy fields
+### Former policy fields
 
 | Field | Meaning |
 | --- | --- |
@@ -49,13 +62,11 @@ permanent assertion that the pinned version stays latest.
 The binary target restriction is in the evaluator, not configurable through a wildcard policy field.
 Missing fixed findings need no dummy exception result; they remain visible in historical evidence.
 
-## Policy and update paths
+### Official-binary policy and update paths
 
-The source implementation uses `tools/caddy/security-exceptions.json` and
-`scripts/caddy_image_policy.py`; the official version/digest remains pinned in `tools/caddy/Dockerfile`.
-The acceptance decision does not authorize replacing official artifacts with an unreviewed custom
-binary or removing findings from the retained scan. Re-evaluate exact pins and exception scope on
-each update, and complete native/configuration/proxy/certificate tests before promotion.
+The former implementation used `tools/caddy/security-exceptions.json` and
+`scripts/caddy_image_policy.py` with the official version and digest in `tools/caddy/Dockerfile`.
+That acceptance covered only the official binary and kept the findings in the retained scan.
 
 The new `.github/workflows/caddy-security.yml` source schedules daily checks at 11:20 UTC and manual
 dispatch. It performs latest-official stable checks
@@ -68,7 +79,7 @@ The daily workflow is **source only until published and enabled in GitHub**. No 
 notification delivery, automatic upgrade or completed deployment is inferred from adding YAML.
 Record hosted activation and first successful current-image run separately after publication.
 
-## Validation and remaining limits
+### Historical validation and remaining limits
 
 Before approval, the native gate passed real isolated Pebble issuance/renewal/restart/header/HTTP404
 checks but failed the image stage. That historical failure remains a failure; it is not rewritten
@@ -84,7 +95,7 @@ qualification and the normal deployment prerequisites. The sole saved Atlas 8443
 its data and all live OCI/public-CA resources remain unchanged. No app/UI/database feature or broader
 risk acceptance is added by this policy.
 
-## Authenticated upstream metadata checks — 16 November 2026
+### Authenticated upstream metadata checks — 16 November 2026
 
 CI's official-release lookups now use the existing ephemeral read-only `GH_TOKEN`, scoped to the
 specific Caddy checking commands. This addresses observed anonymous GitHub API rate-limit failures;
