@@ -52,7 +52,7 @@ from otm.tenancies.recovery_password_lifecycle import (
     retire_terminated_credentials,
 )
 from otm.tenancies.signing_keys import require_signing_admission
-from otm.tenancies.termination_source_oci import require_created_child
+from otm.tenancies.termination_source_oci import require_registered_child
 
 STEP = "oci:terminate_tenancy"
 WAIT = "oci_termination_readback"
@@ -142,7 +142,7 @@ class OciTenancyTermination:
     def plan(self, connection, state, identifier):
         policy = self.current_policy()
         plan = deletion_plan(state, identifier, policy, provider_mode="oci")
-        require_created_child(connection, state.workspace, state.tenancies[identifier], policy)
+        require_registered_child(connection, state.workspace, state.tenancies[identifier], policy)
         return plan
 
     # Reserve every current member and the child in the same commit as consent and the job.
@@ -150,7 +150,7 @@ class OciTenancyTermination:
         workspace, child_id = state.workspace, command.tenancy_id
         policy = self.current_policy()
         child = state.tenancies[child_id]
-        source = require_created_child(connection, workspace, child, policy)
+        source = require_registered_child(connection, workspace, child, policy)
         require_published_baseline(connection, workspace, mode="oci")
         require_termination_ready(connection, workspace, (child_id,), cancel_queued_oci=True)
         require_signing_admission(connection, workspace, child_id, at)
@@ -337,7 +337,7 @@ class OciTenancyTermination:
         child = state.tenancies[child_id]
         if (
             child["home_region"] != intent.home_region
-            or require_created_child(connection, self.workspace, child, policy)
+            or require_registered_child(connection, self.workspace, child, policy)
             != intent.oci_termination_source
         ):
             raise OrganizationConflict("REGISTERED_CHILD_REQUIRED")

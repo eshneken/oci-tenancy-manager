@@ -216,3 +216,68 @@ def verify_owner_assignments_absent(writer, subject, group, role, guard):
 
     retry_refresh_read(native, guard)
     retry_refresh_read(directory, guard)
+
+
+# Reuse a positively observed built-in assignment before attempting to create a duplicate grant.
+def existing_adopted_administrator_grant(writer, subject, targets, kind, guard):
+    if not subject.adopted or subject.scope != writer.scope or targets.scope != writer.scope:
+        raise ValueError("OCI_OWNER_TRANSFER_SUBJECT_CHANGED")
+    if kind == "group":
+        # One complete list scoped to both immutable targets is enough to identify membership.
+        def membership():
+            result = writer.identity.list_user_group_memberships(
+                writer.scope.tenancy_ocid,
+                user_id=subject.user_ocid,
+                group_id=targets.group_ocid,
+                limit=2,
+                retry_strategy=oci.retry.NoneRetryStrategy(),
+            )
+            if result.headers.get("opc-next-page") or len(result.data) > 1:
+                raise ValueError("OCI_OWNER_TRANSFER_ASSIGNMENT_CHANGED")
+            return result.data[0].id if result.data else None
+
+        identifier = retry_refresh_read(membership, guard)
+        return (
+            ChildAccessReceipt(kind=kind, subject=subject, targets=targets, provider_id=identifier)
+            if identifier
+            else None
+        )
+
+    # Bind the exact AppRole and grantee; unrelated application roles remain untouched.
+    def role(grantee_type, grantee_id):
+        response = writer.client.list_grants(
+            filter=(
+                f'grantee.value eq "{grantee_id}" and grantee.type eq "{grantee_type}" '
+                'and app.value eq "IDCSAppId" '
+                f'and entitlement.attributeValue eq "{targets.role_id}"'
+            ),
+            count=2,
+            attributes="id",
+            retry_strategy=oci.retry.NoneRetryStrategy(),
+        ).data
+        resources = response.resources or ()
+        if (
+            type(response.total_results) is not int
+            or response.total_results != len(resources)
+            or len(resources) > 1
+        ):
+            raise ValueError("OCI_OWNER_TRANSFER_ASSIGNMENT_CHANGED")
+        return resources[0].id if resources else None
+
+    identifier = retry_refresh_read(lambda: role("User", subject.scim_id), guard)
+    if identifier:
+        return ChildAccessReceipt(
+            kind=kind, subject=subject, targets=targets, provider_id=identifier
+        )
+    identifier = retry_refresh_read(lambda: role("Group", targets.group_id), guard)
+    return (
+        ChildAccessReceipt(
+            kind=kind,
+            subject=subject,
+            targets=targets,
+            provider_id=identifier,
+            via_administrators=True,
+        )
+        if identifier
+        else None
+    )

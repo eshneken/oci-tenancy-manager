@@ -1,8 +1,8 @@
-"""Authenticate the original OCI creation of the registered child before termination."""
+"""Authenticate OCI creation or completed import lineage before termination."""
 
 import json
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 
 from otm.operations.contracts import canonical_hash
 from otm.storage.organization import OrganizationConflict
@@ -12,18 +12,31 @@ from otm.tenancies.registry_oci import OciPendingRegistryEvidence
 
 
 # Scope derives from the recorded child and trusted Organizations policy, never a display name.
-def require_created_child(connection, workspace, child, policy):
+def require_registered_child(connection, workspace, child, policy):
     if (
         policy.workspace_id != workspace
         or child["workspace_id"] != workspace
         or child["provider_mode"] != "oci"
-        or child["origin"] != "create"
+        or child["origin"] not in {"create", "import"}
         or child["organization_id"] != policy.organization_id
         or child["parent_tenancy_ocid"] != policy.parent_tenancy_ocid
         or child["tenancy_ocid"] == policy.parent_tenancy_ocid
         or child["tenancy_ocid"].startswith("ocid1.tenancy.oc1..otmsim")
     ):
         raise OrganizationConflict("REGISTERED_CHILD_REQUIRED")
+    if child["origin"] == "import":
+        # The same sealed import evidence gates both worker dispatch and the database transition.
+        source = connection.scalar(
+            select(func.public.otm_termination_import_source(workspace, child["id"]))
+        )
+        if source is None:
+            raise OrganizationConflict("REGISTERED_CHILD_REQUIRED")
+        return source
+    return _created_source(connection, workspace, child)
+
+
+# Keep creation receipts tied to the original request and pending registry observation.
+def _created_source(connection, workspace, child):
     registry = audit_event.alias("termination_registry")
     creation = audit_event.alias("termination_creation")
     record = (

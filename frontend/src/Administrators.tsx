@@ -57,8 +57,8 @@ export function Administrators({ expired }: { expired: () => void }) {
       if (error instanceof ApiError && error.status === 401) expired();
       else setAddError(
         error instanceof ApiError && error.status === 409
-          ? "This administrator already has Atlas access."
-          : "Atlas could not prepare access for this email. Check the address and account status.",
+          ? "This administrator already has application access."
+          : "Could not prepare access for this email. Check the address and account status.",
       );
     },
   });
@@ -98,7 +98,7 @@ export function Administrators({ expired }: { expired: () => void }) {
       }));
       setMessage(result.group_cleanup === "complete"
         ? "OCI group cleanup complete."
-        : "Cleanup is still pending after the retry. Atlas access remains revoked.");
+        : "Cleanup is still pending after the retry. Application access remains revoked.");
     },
     onError: (error, row) => {
       if (error instanceof ApiError && error.status === 401) {
@@ -164,7 +164,7 @@ export function Administrators({ expired }: { expired: () => void }) {
           setCleanupResults((previous) => ({ ...previous, [row.id + revision]: state }));
         }
         if (state === "pending") {
-          setMessage("Atlas access is revoked. OCI group cleanup can be retried.");
+          setMessage("Application access is revoked. OCI group cleanup can be retried.");
           return;
         }
       }
@@ -526,9 +526,9 @@ export function Administrators({ expired }: { expired: () => void }) {
                 <dt>Access</dt><dd>{review.role}</dd>
               </dl>
               {review.existing_account
-                ? <p>Atlas will use the existing OCI account. Sign-in to Atlas requires Oracle SSO.</p>
+                ? <p>The application will use the existing OCI account. Sign-in requires Oracle SSO.</p>
                 : <>
-                  <p>Atlas will create a federated OCI account for this email. Enter the person’s name and check the address before granting access.</p>
+                  <p>The application will create a federated OCI account for this email. Enter the person’s name and check the address before granting access.</p>
                   <div className="administrator-name-fields">
                     <label className="administrator-form-field">
                       First name
@@ -579,11 +579,11 @@ export function Administrators({ expired }: { expired: () => void }) {
         {canOnboard && target && (
           <>
             <dl className="administrator-review-details">
-              <dt>{target.email ? "Work email" : "Atlas grant reference"}</dt>
+              <dt>{target.email ? "Work email" : "Application grant reference"}</dt>
               <dd>{target.email ?? target.id}</dd>
               <dt>Environment</dt><dd>{onboarding.data?.environment}</dd>
             </dl>
-            <p>Atlas will remove this environment’s app-group membership. The OCI account and other groups will remain.</p>
+            <p>This application will remove this environment’s app-group membership. The OCI account and other groups will remain.</p>
           </>
         )}
         <p>Tenancy ownership and resources are not changed.</p>

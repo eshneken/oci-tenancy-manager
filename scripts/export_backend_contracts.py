@@ -64,6 +64,8 @@ from otm.organization.persistence_contracts import (
     OrganizationOutcome,
 )
 from otm.organization.views import OrganizationDirectory, OrganizationQuery
+from otm.providers.import_invitation_oci import ImportInvitation
+from otm.providers.import_parent_oci import ImportParentObservation
 from otm.providers.inspection_contracts import RESULT_ADAPTER, InspectTenancy
 from otm.settings import ApplicationSettings, BrandingView
 from otm.tenancies.automation_recovery import (
@@ -72,7 +74,12 @@ from otm.tenancies.automation_recovery import (
     AutomationRecoveryVerification,
     AutomationReplacementRequest,
 )
-from otm.tenancies.contracts import ActionReceipt, OrganizationAction
+from otm.tenancies.contracts import (
+    ActionReceipt,
+    ImportConnectionRequest,
+    ImportInvitationRequest,
+    OrganizationAction,
+)
 from otm.tenancies.deletion import TenancyDeletionCommand, TenancyDeletionPreview
 from otm.tenancies.onboarding_contracts import OnboardingCommand, OnboardingView
 from otm.tenancies.presence_contracts import PresenceCheckRequest
@@ -163,6 +170,10 @@ def contracts() -> dict[str, dict]:
         "organization-action.schema.json": OrganizationAction.model_json_schema(),
         "organization-action-receipt.schema.json": ActionReceipt.model_json_schema(),
         "organization-person-workflow.schema.json": PersonWorkflow.model_json_schema(),
+        "import-connection-request.schema.json": ImportConnectionRequest.model_json_schema(),
+        "import-invitation-request.schema.json": ImportInvitationRequest.model_json_schema(),
+        "import-invitation.schema.json": ImportInvitation.model_json_schema(),
+        "import-parent-observation.schema.json": ImportParentObservation.model_json_schema(),
         "organization-review-directory.schema.json": ReviewDirectory.model_json_schema(),
         "organization-review-query.schema.json": ReviewQuery.model_json_schema(),
         "fleet-refresh-request.schema.json": FleetRefreshRequest.model_json_schema(),

@@ -1349,7 +1349,7 @@ class OrganizationWorkflows:
         intent = OrganizationIntent(
             member_domain_ocid=member_domain,
             import_adoption_contract="import-adoption-1"
-            if command.action == "import_tenancy" and command.tenancy_kind == "shared"
+            if command.action == "import_tenancy"
             else None,
             workspace_id=state.workspace,
             policy_revision=self.policy.policy_revision,

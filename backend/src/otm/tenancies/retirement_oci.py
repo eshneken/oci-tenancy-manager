@@ -4,9 +4,9 @@ from datetime import timedelta
 
 from otm.operations.contracts import canonical_hash
 from otm.providers.onboarding_retirement_oci import (
-    RETIREMENT_KEYS,
     ChildRetirementInput,
     ChildRetirementWriter,
+    retirement_keys,
 )
 from otm.tenancies.setup_oci_contracts import ChildSetupPlan
 
@@ -27,7 +27,8 @@ def retire_child_access(
 ):
     writer = ChildRetirementWriter(users, vault, steps.authority.clock)
     completed = {}
-    for index, key in enumerate(RETIREMENT_KEYS):
+    keys = retirement_keys(handoff)
+    for index, key in enumerate(keys):
         if verify_management() is not True:
             raise ValueError("OCI_MANAGEMENT_NOT_VERIFIED")
         with steps.engine.begin() as connection:
@@ -63,10 +64,15 @@ def retire_child_access(
                     else None,
                 )
         prerequisites = (
-            ("oci:retire:" + RETIREMENT_KEYS[index - 1],)
+            ("oci:retire:" + keys[index - 1],)
             if index
             else tuple("oci:baseline:" + canonical_hash(k) for k in baseline)
-            + ("oci:set_recovery_password", "oci:console:policy", "oci:access:owner:role")
+            + ("oci:set_recovery_password", "oci:console:policy")
+            + (
+                ("oci:access:owner:role",)
+                if any(user.purpose == "owner" for user in protected)
+                else ()
+            )
         )
         plan = ChildSetupPlan(
             step_key="oci:retire:" + key,

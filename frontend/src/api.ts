@@ -23,6 +23,10 @@ import type {
   OrganizationAction,
   ActionReceipt,
   PersonWorkflow,
+  ImportConnectionRequest,
+  ImportInvitationRequest,
+  ImportInvitation,
+  ImportParentObservation,
   ReviewDirectory,
   ReviewQuery,
   TenancyAttention,
@@ -94,7 +98,7 @@ async function request<T>(
   if (!response.ok) {
     if(response.status===409){
       const body=await response.json().catch(()=>({}));
-      if(body?.code==="RECOVERY_PASSWORD_ROTATION_REQUIRED")throw new WorkflowError(response.status,body.code);
+      if(["RECOVERY_PASSWORD_ROTATION_REQUIRED","OCI_IMPORT_INVITATION_ACCESS_REQUIRED","OCI_IMPORT_INVITATION_NAME_REQUIRED"].includes(body?.code))throw new WorkflowError(response.status,body.code);
     }
     throw new ApiError(response.status);
   }
@@ -239,6 +243,22 @@ export const api = {
       "GET",
       undefined,
       signal,
+    );
+  },
+  // Verify the entered child against the configured destination organization.
+  checkImportConnection(id: string, body: ImportConnectionRequest, signal: AbortSignal) {
+    return request<ImportParentObservation>(
+      "/api/organization/people/" + encodeURIComponent(id) + "/import-connection",
+      "POST",
+      body,
+      signal,
+    );
+  },
+  // Send or refresh only the reviewed invitation on the configured parent.
+  importInvitation(id: string, body: ImportInvitationRequest, signal: AbortSignal) {
+    return request<ImportInvitation>(
+      "/api/organization/people/" + encodeURIComponent(id) + "/import-invitation",
+      "POST", body, signal,
     );
   },
   // Whole-tenancy deletion has a distinct, bounded request contract and complete server preview.

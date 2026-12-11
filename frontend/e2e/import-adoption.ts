@@ -46,8 +46,11 @@ export async function existingUserAdoption(page:Page,memberName="New Employee"){
  await page.goto("/tenancies/"+data.tenancy_id);
  await expect(page.getByText(/Adopted existing identity/)).toHaveCount(2);
  await page.getByRole("button",{name:"Refresh user data",exact:true}).click();
- await expect(page.getByRole("heading",{name:"Adopted member access",exact:true})).toBeVisible();
- await expect(page.locator(".imported-access").getByText("Verified in simulation",{exact:true})).toBeVisible({timeout:20000});
+ await expect(page.getByRole("heading",{name:"Adopted member access",exact:true})).toHaveCount(0);
+ await expect.poll(async () => {
+  const response = await page.request.get("/api/tenancies/"+data.tenancy_id+"/required-users");
+  return (await response.json()).import_access?.state;
+ }, {timeout:20000}).toBe("matching");
  // Exercise root membership and owner promotion through the same restricted API/native worker.
  await expect(page.getByText(/Normal Atlas lifecycle|Existing scoped permissions/)).toHaveCount(0);
  const childPath=new URL(page.url()).pathname;
@@ -84,12 +87,14 @@ export async function existingUserAdoption(page:Page,memberName="New Employee"){
  expect(owner.imported_access.identity).toEqual(original.imported_access.identity);
  expect(owner.imported_access.expected_owner.identity.administrator).toBe(true);
  await page.getByRole("button",{name:"Refresh user data",exact:true}).click();
- await expect(page.locator(".imported-access").getByText("Verified in simulation",{exact:true})).toBeVisible({timeout:20000});
+ await expect.poll(async () => {
+  const response = await page.request.get("/api/tenancies/"+data.tenancy_id+"/required-users");
+  return (await response.json()).import_access?.state;
+ }, {timeout:20000}).toBe("matching");
  for(const width of [1280,390,320]){
   await page.setViewportSize({width,height:900});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.getByRole("region",{name:"Tenancy membership",exact:true}).screenshot({path:resolve(".local-dev/browser",`import-membership-${width}.png`)});
-  await page.locator(".imported-access").screenshot({path:resolve(".local-dev/browser",`import-access-${width}.png`)});
  }
  await page.setViewportSize({width:1280,height:900});
 

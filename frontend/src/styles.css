@@ -1949,6 +1949,10 @@ dialog p {
 .bootstrap-handoff { margin: 1rem 0; padding: 1rem; background: #f7faff; border: 1px solid #b7c9ef; border-radius: 3px; min-width: 0; }
 .bootstrap-handoff h3 { margin: 0 0 .5rem; }
 .bootstrap-handoff > label { display: block; margin: 1rem 0 .4rem; font-weight: 600; }
+.bootstrap-handoff > .notice > p { margin: 0; }
+.bootstrap-handoff > .notice > .button { margin-top: .75rem; max-width: 100%; white-space: normal; }
+.bootstrap-handoff > :is(.notice, .bootstrap-public-row) + p { margin-top: .5rem; }
+.bootstrap-handoff > p:last-child { margin-bottom: 0; }
 .bootstrap-copy-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .75rem; }
 .bootstrap-copy-row input, .bootstrap-copy-row textarea { width: 100%; min-width: 0; font-family: var(--font-mono, monospace); }
 .bootstrap-public-row { align-items: start; }
@@ -2021,7 +2025,7 @@ dialog p {
 .oci-parent-drift-list li { display: grid; gap: 6px; padding: 16px 0; border-top: 1px solid #dce1e7; overflow-wrap: anywhere; }
 
 /* Keep the exact verified child selectable and fully readable on narrow handoff forms. */
-.verified-tenancy-ocid { width: 100%; min-width: 0; field-sizing: content; min-height: 54px; resize: none; overflow-wrap: anywhere; padding: 12px; border: 1px solid #aab4c0; border-radius: 3px; font: inherit; font-weight: 400; line-height: 1.5; color: #5b6877; background: #f3f5f7; }
+.verified-tenancy-ocid { width: 100%; min-width: 0; field-sizing: content; resize: none; overflow-wrap: anywhere; padding: 12px; border: 1px solid #aab4c0; border-radius: 3px; font: inherit; font-weight: 400; line-height: 1.5; color: #5b6877; background: #f3f5f7; }
 
 /* Give the exact tenancy ID most of the three-column review row, without truncation. */
 .onboarding-panel .onboarding-review-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1fr); margin: 16px 0; }
@@ -2037,3 +2041,18 @@ dialog p {
 .required-users .automation-access-alert { margin: 12px 0 0; }
 .automation-recovery-key { width: 100%; resize: vertical; font-family: var(--font-mono, monospace); font-size: .875rem; }
 .automation-recovery-ocid { overflow-wrap: anywhere; }
+
+.import-connection details { margin: 1rem 0; }
+.copy-command textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: .5rem 0;
+  font-family: var(--font-mono, monospace);
+}
+.import-connection li + li { margin-top: 1rem; }
+.import-invitation button + p { margin-top: .75rem; }
+.import-connection .import-connection-status { margin: .75rem 0; }
+.import-connection .copy-command > .button { max-width: 100%; white-space: normal; }
+
+.copy-command { max-width: 100%; margin: .5rem 0; }

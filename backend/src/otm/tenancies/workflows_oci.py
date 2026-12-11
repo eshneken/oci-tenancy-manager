@@ -1,9 +1,12 @@
 """OCI admission over the existing organization locks, review and operation history."""
 
 import re
+from datetime import timedelta
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import oci
+from oci.regions import REGIONS
 from sqlalchemy import select, update
 
 from otm.auth.service import SessionFailure
@@ -11,8 +14,14 @@ from otm.configuration.service import current_baseline, require_published_baseli
 from otm.operations.contracts import IntentEventData, canonical_hash
 from otm.organization.review_rules import has_valid_accountability
 from otm.providers.baseline_oci import OciBaselineQualifier
-from otm.providers.creation_contracts import ChildCreationRequest
+from otm.providers.creation_contracts import ChildCreationRequest, ImportedChildBinding
 from otm.providers.discovery_oci import DiscoverySnapshot
+from otm.providers.import_invitation_oci import (
+    ImportInvitationAccessRequired,
+    ensure_import_invitation,
+)
+from otm.providers.import_parent_oci import observe_import_parent
+from otm.providers.inspection_contracts import InspectionTarget
 from otm.providers.name_availability_oci import NameAvailabilityUnavailable
 from otm.secrets.names import TENANCY_NAME_PATTERN
 from otm.storage.organization import OrganizationConflict
@@ -29,6 +38,8 @@ from otm.storage.tables import (
 from otm.tenancies.contracts import (
     ActionReceipt,
     FrozenAssociation,
+    ImportConnectionRequest,
+    ImportDestination,
     LifecycleTarget,
     OrganizationIntent,
 )
@@ -42,8 +53,7 @@ from otm.tenancies.workflows import OrganizationWorkflows, require_context
 SHARED_MEMBER_PROFILE = "consolidated-admin-3"
 
 
-# Existing organization/feed decisions remain shared; OCI import, deletion and other writes stay
-# unmounted.
+# Share organization decisions while selecting explicit OCI lifecycle handlers.
 class OciOrganizationWorkflows(OrganizationWorkflows):
     # Configuration and discovery are server-owned; queue messages contain only the operation UUID.
     def __init__(
@@ -55,10 +65,12 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
         self.onboarding_service, self.mode = onboarding, "oci"
         self.facade = self
         self.name_check = name_check
+        self.import_organizations = None
+        self.import_invitations = None
         self.shared_member_clients = None
         self.termination = None
 
-    # Expose the existing confirmation only for a parent-created child with sealed OCI lineage.
+    # Expose the existing confirmation only for a managed child with sealed OCI lineage.
     def _deletion_plan(self, connection, state, identifier):
         if self.termination is None:
             raise OrganizationConflict("LIFECYCLE_PROVIDER_UNAVAILABLE")
@@ -104,16 +116,205 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
         settings, profile = self.profile()
         snapshot = self.snapshot(settings, profile)
         result = super().preview(principal, identifier, review_id)
+        actions = result.actions
+        changes = {}
         if (
             not profile.enabled
             or not profile.allow_oracle_security_notices
             or settings.recovery_console is None
             or profile.billing_currency is None
         ):
-            return result.model_copy(
-                update={"actions": tuple(x for x in result.actions if x != "create_tenancy")}
+            actions = tuple(
+                action for action in actions if action not in {"create_tenancy", "import_tenancy"}
             )
-        return result.model_copy(update={"creation_regions": snapshot.regions})
+        else:
+            changes["creation_regions"] = snapshot.regions
+        if "import_tenancy" in actions:
+            if self.import_organizations is None:
+                actions = tuple(action for action in actions if action != "import_tenancy")
+            else:
+                changes["import_destination"] = ImportDestination(
+                    parent_tenancy_ocid=settings.oci.tenancy_ocid,
+                    region=settings.oci.region,
+                )
+        if actions != result.actions:
+            changes["actions"] = actions
+        return result.model_copy(update=changes)
+
+    # Check the selected owner and exact child locally before each read or final dispatch.
+    def _import_review(self, connection, workspace, identifier, command):
+        state = registry_state(connection, workspace)
+        require_context(state, command.context)
+        view = person_workflow(state, identifier, mode="oci", review_id=command.review_id)
+        require_published_baseline(connection, workspace, mode="oci")
+        if "import_tenancy" not in view.actions or any(
+            child["tenancy_ocid"] == command.tenancy_ocid for child in state.tenancies.values()
+        ):
+            raise OrganizationConflict("ORGANIZATION_ACTION_UNAVAILABLE")
+        return state
+
+    # Use only the configured parent signer, with an immutable audit reservation before egress.
+    def import_invitation(self, principal, identifier, command):
+        if self.import_invitations is None:
+            raise OrganizationConflict("LIFECYCLE_PROVIDER_UNAVAILABLE")
+        settings, profile = self.profile(writing=True)
+        target = InspectionTarget(
+            organization_id=profile.organization_id,
+            parent_tenancy_ocid=settings.oci.tenancy_ocid,
+            tenancy_ocid=command.tenancy_ocid,
+        )
+        if target.tenancy_ocid == target.parent_tenancy_ocid:
+            raise OrganizationConflict("OCI_IMPORT_TARGET_REQUIRED")
+        scope = target.model_dump(mode="json")
+
+        # Recheck the write switch and current reviewed context before every provider attempt.
+        def guard():
+            workspace = self.store._principal(principal)
+            if self.profile(writing=True) != (settings, profile):
+                raise OrganizationConflict("OCI_PARENT_CONTEXT_CHANGED")
+            with read_snapshot(self.store.engine) as connection:
+                self._import_review(connection, workspace, identifier, command)
+
+        # Correlate an immutable sender acknowledgement without putting provider IDs in audit.
+        def receipt_digest(workspace, key, sender_id):
+            return canonical_hash(
+                dict(workspace=workspace, target=scope, key=str(key), sender_id=sender_id)
+            )
+
+        # Serialize one outstanding invitation per exact parent and child, across operators.
+        def reserve(terminal_ids):
+            with self.store._write(principal) as (connection, workspace, at):
+                self.store._workspace(connection, workspace, lock=True)
+                if self.profile(writing=True) != (settings, profile):
+                    raise OrganizationConflict("OCI_PARENT_CONTEXT_CHANGED")
+                state = self._import_review(connection, workspace, identifier, command)
+                digest = canonical_hash(dict(workspace=workspace, target=scope))
+                existing = (
+                    connection.execute(
+                        select(audit_event.c.data, audit_event.c.data_hash, audit_event.c.at)
+                        .where(
+                            audit_event.c.workspace_id == workspace,
+                            audit_event.c.kind == "organization_review_decided",
+                            audit_event.c.data["request_digest"].astext == digest,
+                            audit_event.c.data["action"].astext == "send_import_invitation",
+                        )
+                        .order_by(audit_event.c.at.desc(), audit_event.c.id.desc())
+                        .limit(1)
+                    )
+                    .mappings()
+                    .one_or_none()
+                )
+                if existing is not None:
+                    if existing["data_hash"] != canonical_hash(existing["data"]):
+                        raise OrganizationConflict("OCI_IMPORT_INVITATION_UNVERIFIED")
+                    previous = UUID(existing["data"]["request_key"])
+                    if not terminal_ids:
+                        return None
+                    acknowledged = (
+                        connection.execute(
+                            select(audit_event.c.data, audit_event.c.data_hash)
+                            .where(
+                                audit_event.c.workspace_id == workspace,
+                                audit_event.c.kind == "organization_review_decided",
+                                audit_event.c.data["action"].astext
+                                == "acknowledge_import_invitation",
+                                audit_event.c.data["request_digest"].astext.in_(
+                                    receipt_digest(workspace, previous, sender_id)
+                                    for sender_id in terminal_ids
+                                ),
+                            )
+                            .limit(1)
+                        )
+                        .mappings()
+                        .one_or_none()
+                    )
+                    if acknowledged is None:
+                        return None
+                    if acknowledged["data_hash"] != canonical_hash(acknowledged["data"]):
+                        raise OrganizationConflict("OCI_IMPORT_INVITATION_UNVERIFIED")
+                    at = max(at, existing["at"] + timedelta(microseconds=1))
+                key = uuid4()
+                self.store._audit(
+                    connection,
+                    workspace,
+                    principal.actor,
+                    "organization_review_decided",
+                    at,
+                    state.config,
+                    action="send_import_invitation",
+                    person_id=identifier,
+                    review_id=command.review_id,
+                    request_key=key,
+                    request_digest=digest,
+                    applied_version_id=command.context.applied_version_id,
+                )
+                return key
+
+        # Save the exact accepted sender ID correlation before asking OCI for independent readback.
+        def acknowledge(key, sender_id):
+            with self.store._write(principal) as (connection, workspace, at):
+                state = self._import_review(connection, workspace, identifier, command)
+                self.store._audit(
+                    connection,
+                    workspace,
+                    principal.actor,
+                    "organization_review_decided",
+                    at,
+                    state.config,
+                    action="acknowledge_import_invitation",
+                    person_id=identifier,
+                    review_id=command.review_id,
+                    request_key=uuid4(),
+                    request_digest=receipt_digest(workspace, key, sender_id),
+                    applied_version_id=command.context.applied_version_id,
+                )
+
+        guard()
+        try:
+            return ensure_import_invitation(
+                self.import_invitations,
+                target,
+                guard,
+                None if command.observe_only else reserve,
+                acknowledge,
+                tenancy_name=command.tenancy_name,
+            )
+        except ImportInvitationAccessRequired:
+            raise OrganizationConflict("OCI_IMPORT_INVITATION_ACCESS_REQUIRED") from None
+        except ValueError as error:
+            code = str(error)
+            if code == "OCI_IMPORT_INVITATION_NAME_REQUIRED":
+                raise OrganizationConflict(code) from None
+            raise OrganizationConflict("OCI_IMPORT_INVITATION_UNVERIFIED") from None
+        except oci.exceptions.ServiceError:
+            raise OrganizationConflict("OCI_IMPORT_INVITATION_UNVERIFIED") from None
+
+    # Check membership using only the configured parent signer and a current eligible owner.
+    def check_import_connection(self, principal, identifier, command):
+        if self.import_organizations is None:
+            raise OrganizationConflict("LIFECYCLE_PROVIDER_UNAVAILABLE")
+        settings, profile = self.profile()
+        target = InspectionTarget(
+            organization_id=profile.organization_id,
+            parent_tenancy_ocid=settings.oci.tenancy_ocid,
+            tenancy_ocid=command.tenancy_ocid,
+        )
+
+        # Release the database snapshot before OCI I/O and repeat local authorization on retry.
+        def authorize():
+            workspace = self.store._principal(principal)
+            if self.profile() != (settings, profile):
+                raise OrganizationConflict("OCI_PARENT_CONTEXT_CHANGED")
+            with read_snapshot(self.store.engine) as connection:
+                self._import_review(connection, workspace, identifier, command)
+
+        authorize()
+        try:
+            return observe_import_parent(
+                self.import_organizations, target, authorize, self.store.clock
+            )
+        except ValueError:
+            raise OrganizationConflict("OCI_IMPORT_ATTACHMENT_UNVERIFIED") from None
 
     # Separate the approved Oracle activation/account-contact exception from ordinary Atlas mail.
     def _email_contacts(self, connection, principal, owner_email, people=None):
@@ -130,6 +331,8 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
     # An accepted request replays locally before discovery; new creation rechecks all
     # authority in SQL.
     def act(self, principal, command):
+        if command.action == "import_tenancy":
+            return self._admit_import(principal, command)
         if command.action != "create_tenancy":
             return super().act(principal, command)
         workspace = self.store._principal(principal)
@@ -299,67 +502,193 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
                 tenancy_kind=command.tenancy_kind,
                 recovery_console_fingerprint=current.recovery_console.fingerprint,
             )
-            data = IntentEventData(intent=intent, actor=principal.actor).model_dump(mode="json")
-            connection.execute(
-                operation.insert().values(
-                    id=identifier,
-                    workspace_id=workspace,
-                    kind="organization_action",
-                    initiating_actor_subject=principal.actor.key,
-                    initiating_actor_snapshot=principal.actor.model_dump(mode="json"),
-                    responsible_actor_subject=principal.actor.key,
-                    client_request_key=command.client_request_key,
-                    request_digest=canonical_hash(command.model_dump(mode="json")),
-                    current_intent_revision=1,
-                    current_intent_event_id=event_id,
-                    state="queued",
-                    stage="Prepare OCI bootstrap credential",
-                    effect_knowledge="none",
-                    revision=1,
-                    accepted_at=at,
-                    created_at=at,
-                    updated_at=at,
+            return self._record_onboarding(
+                connection, state, principal, command, intent, identifier, event_id, at
+            )
+
+    # Freeze a fresh destination observation under the workspace lock without creating an OCI child.
+    def _admit_import(self, principal, command):
+        workspace = self.store._principal(principal)
+        with read_snapshot(self.store.engine) as connection:
+            prior = self._replay(connection, workspace, principal.actor, command)
+            if prior:
+                return prior
+        settings, profile = self.profile(writing=True)
+        if (
+            command.import_ocid is None
+            or command.home_region not in REGIONS
+            or command.name is not None
+        ):
+            raise OrganizationConflict("OCI_IMPORT_TARGET_REQUIRED")
+        observed = self.check_import_connection(
+            principal,
+            command.person_id,
+            ImportConnectionRequest(
+                context=command.context,
+                tenancy_ocid=command.import_ocid,
+                review_id=command.review_id,
+            ),
+        )
+        with self.store._write(principal) as (connection, workspace, at):
+            self.store._workspace(connection, workspace, lock=True)
+            prior = self._replay(connection, workspace, principal.actor, command)
+            if prior:
+                return prior
+            if self.profile(writing=True) != (settings, profile) or (
+                observed.parent_tenancy_ocid != settings.oci.tenancy_ocid
+                or observed.organization_id != profile.organization_id
+                or observed.tenancy_ocid != command.import_ocid
+            ):
+                raise OrganizationConflict("OCI_PARENT_CONTEXT_CHANGED")
+            state = registry_state(connection, workspace)
+            require_context(state, command.context)
+            if "import_tenancy" not in person_workflow(
+                state, command.person_id, mode="oci", review_id=command.review_id
+            ).actions or any(
+                t["tenancy_ocid"] == observed.tenancy_ocid for t in state.tenancies.values()
+            ):
+                raise OrganizationConflict("ORGANIZATION_ACTION_UNAVAILABLE")
+            pending = connection.scalar(
+                select(operation.c.id)
+                .join(audit_event, audit_event.c.id == operation.c.current_intent_event_id)
+                .where(
+                    operation.c.workspace_id == workspace,
+                    operation.c.state.not_in(("failed", "cancelled", "succeeded")),
+                    audit_event.c.data["intent"]["oci_import_child"]["tenancy_ocid"].astext
+                    == observed.tenancy_ocid,
                 )
+                .limit(1)
             )
-            connection.execute(
-                audit_event.insert().values(
-                    id=event_id,
-                    workspace_id=workspace,
-                    operation_id=identifier,
-                    intent_revision=1,
-                    actor=principal.actor.key,
-                    actor_subject=principal.actor.key,
-                    actor_snapshot=principal.actor.model_dump(mode="json"),
-                    kind="operation_intent",
-                    at=at,
-                    contract_version="organization-action-1",
-                    data=data,
-                    data_hash=canonical_hash(data),
+            if pending is not None:
+                raise OrganizationConflict("ORGANIZATION_ACTION_UNAVAILABLE")
+            require_published_baseline(connection, workspace, mode="oci")
+            baseline = current_baseline(connection, workspace)
+            try:
+                OciBaselineQualifier().qualify(baseline.content)
+            except ValueError:
+                raise OrganizationConflict("BASELINE_OCI_UNSUPPORTED") from None
+            if baseline.content.budget_currency != profile.billing_currency:
+                raise OrganizationConflict("BASELINE_BILLING_CURRENCY_MISMATCH")
+            person = state.people[command.person_id]
+            contacts = self._email_contacts(connection, principal, person.email)
+            settings.activation_mail_policy().guard(contacts.activation)
+            settings.mail_policy().guard(contacts.owner)
+            grant = (
+                connection.execute(
+                    select(administrator).where(
+                        administrator.c.workspace_id == workspace,
+                        administrator.c.issuer == principal.session.issuer,
+                        administrator.c.subject == principal.session.subject,
+                    )
                 )
+                .mappings()
+                .one()
             )
-            connection.execute(
-                update(org_person)
-                .where(org_person.c.workspace_id == workspace, org_person.c.id == person.id)
-                .values(pending_operation_id=identifier, setup_required=False)
+            identifier, event_id = uuid4(), uuid4()
+            intent = OrganizationIntent(
+                action="import_tenancy",
+                workspace_id=workspace,
+                policy_revision=profile.policy_revision,
+                organization_id=profile.organization_id,
+                parent_tenancy_ocid=settings.oci.tenancy_ocid,
+                administrator_id=grant["id"],
+                authorization_revision=grant["authorization_revision"],
+                target=LifecycleTarget(
+                    person_id=person.id,
+                    tenancy_ocid=observed.tenancy_ocid,
+                    display_name=person.full_name or person.email,
+                ),
+                name=observed.observed_name,
+                home_region=command.home_region,
+                tenancy_kind=command.tenancy_kind,
+                pending_tenancy_id=uuid4(),
+                pending_association_id=uuid4(),
+                onboarding_version=5,
+                person_was_absent=person.absence_review,
+                person_was_manager=person.known_manager,
+                oci_import_child=ImportedChildBinding(
+                    **observed.model_dump(exclude={"observed_at"}),
+                    request_key=identifier,
+                    requested_home_region=command.home_region,
+                ),
+                oci_billing_currency=profile.billing_currency,
+                oci_resource_environment=profile.resource_environment,
+                import_adoption_contract="import-adoption-1",
+                baseline=baseline,
+                email_contacts=contacts,
+                recovery_console_fingerprint=settings.recovery_console.fingerprint,
             )
-            self._close_related(
-                connection, state, (person.id,), "create_tenancy", at, operation_id=identifier
+            return self._record_onboarding(
+                connection, state, principal, command, intent, identifier, event_id, at
             )
-            connection.execute(
-                update(org_workspace)
-                .where(org_workspace.c.id == workspace)
-                .values(registry_revision=org_workspace.c.registry_revision + 1)
-            )
-            self.enqueuer.enqueue(connection, identifier)
-            receipt = ActionReceipt(
-                operation_id=identifier,
+
+    # Reserve the owner and queue the lifecycle through the same atomic acceptance transaction.
+    def _record_onboarding(
+        self, connection, state, principal, command, intent, identifier, event_id, at
+    ):
+        workspace = state.workspace
+        person = state.people[intent.target.person_id]
+        data = IntentEventData(intent=intent, actor=principal.actor).model_dump(mode="json")
+        connection.execute(
+            operation.insert().values(
+                id=identifier,
+                workspace_id=workspace,
+                kind="organization_action",
+                initiating_actor_subject=principal.actor.key,
+                initiating_actor_snapshot=principal.actor.model_dump(mode="json"),
+                responsible_actor_subject=principal.actor.key,
+                client_request_key=command.client_request_key,
+                request_digest=canonical_hash(command.model_dump(mode="json")),
+                current_intent_revision=1,
+                current_intent_event_id=event_id,
                 state="queued",
-                provider_mode="oci",
+                stage="Prepare OCI bootstrap credential",
+                effect_knowledge="none",
+                revision=1,
                 accepted_at=at,
-                name_availability_checked=True,
+                created_at=at,
+                updated_at=at,
             )
-            self._audit_decision(connection, state, command, principal.actor, at, person, receipt)
-            return receipt
+        )
+        connection.execute(
+            audit_event.insert().values(
+                id=event_id,
+                workspace_id=workspace,
+                operation_id=identifier,
+                intent_revision=1,
+                actor=principal.actor.key,
+                actor_subject=principal.actor.key,
+                actor_snapshot=principal.actor.model_dump(mode="json"),
+                kind="operation_intent",
+                at=at,
+                contract_version="organization-action-1",
+                data=data,
+                data_hash=canonical_hash(data),
+            )
+        )
+        connection.execute(
+            update(org_person)
+            .where(org_person.c.workspace_id == workspace, org_person.c.id == person.id)
+            .values(pending_operation_id=identifier, setup_required=False)
+        )
+        self._close_related(
+            connection, state, (person.id,), command.action, at, operation_id=identifier
+        )
+        connection.execute(
+            update(org_workspace)
+            .where(org_workspace.c.id == workspace)
+            .values(registry_revision=org_workspace.c.registry_revision + 1)
+        )
+        self.enqueuer.enqueue(connection, identifier)
+        receipt = ActionReceipt(
+            operation_id=identifier,
+            state="queued",
+            provider_mode="oci",
+            accepted_at=at,
+            name_availability_checked=intent.name_availability_checked,
+        )
+        self._audit_decision(connection, state, command, principal.actor, at, person, receipt)
+        return receipt
 
     # Ordinary details stay local; only the explicit picker loads the signed inventory.
     def tenancy_detail(self, principal, identifier, *, include_compartments=False):
@@ -491,11 +820,18 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
             ):
                 raise OrganizationConflict("EXACT_PERSONAL_IDENTITY_REQUIRED")
             (link,) = links
-            if link["compartment_ocid"] in (None, child["tenancy_ocid"]):
+            from otm.tenancies.import_contracts import AdoptedIdentity, stored_import
+
+            imported = (
+                stored_import(AdoptedIdentity, link["imported_access"])
+                if link.get("imported_access") is not None
+                else None
+            )
+            if imported is None and link["compartment_ocid"] in (None, child["tenancy_ocid"]):
                 retained_removal = (
                     retained_owner_access(connection, state.workspace, child, link) is not None
                 )
-            if not retained_removal:
+            if imported is None and not retained_removal:
                 enrollment, _ = member_enrollment(connection, state.workspace, child, link)
             associations = (
                 FrozenAssociation(
@@ -504,6 +840,7 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
                     tenancy_revision=child["revision"],
                     role="member",
                     action="remove",
+                    imported_access=imported,
                     person_id=person.id,
                     tenancy_ocid=child["tenancy_ocid"],
                     parent_tenancy_ocid=child["parent_tenancy_ocid"],

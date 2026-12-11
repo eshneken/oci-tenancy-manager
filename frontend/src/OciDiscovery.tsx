@@ -23,14 +23,14 @@ export function OciParentDriftCount({ expired }: { expired: () => void }) {
   const inventory = useParentInformation(expired);
   const count = inventory.data?.tenancies.length;
   const verified = !inventory.isFetching && !inventory.isError && count !== undefined;
-  const description = verified ? `${count} OCI child tenancies not registered in Atlas` : "OCI parent drift count unavailable";
+  const description = verified ? `${count} unregistered OCI child tenancies` : "OCI parent drift count unavailable";
   return <>
     <span id="navigation-oci-parent-count" className="sr-only">{description}</span>
     {verified && count > 0 && <span className="nav-count" aria-hidden="true" title={description}>{count}</span>}
   </>;
 }
 
-// Keep Atlas-owned tenancies in their registry and page only unmatched provider observations here.
+// Keep registered tenancies in their registry and page only unmatched provider observations here.
 export function OciDiscovery({ expired, providerMode = "oci" }: { expired: () => void; providerMode?: "oci" | "simulated" }) {
   const [page, setPage] = useState(1);
   const [driftPage, setDriftPage] = useState(1);
@@ -58,7 +58,7 @@ export function OciDiscovery({ expired, providerMode = "oci" }: { expired: () =>
       </section>
       <section className="table-panel oci-discovery-panel" aria-labelledby="oci-drift-title">
         <div className="table-toolbar"><h2 id="oci-drift-title">Unregistered child tenancies</h2></div>
-        <p className="oci-discovery-explanation">These OCI children are absent from the Atlas tenancy registry. Discovery does not import them or assign an owner.</p>
+        <p className="oci-discovery-explanation">These OCI child tenancies are absent from the tenancy registry. Discovery does not import them or assign an owner.</p>
         {children.length ? <>
           <ul className="oci-parent-drift-list">{children.slice((currentDriftPage - 1) * pageSize, currentDriftPage * pageSize).map(child => <li key={child.tenancy_ocid}><strong>{child.name}</strong><code>{child.tenancy_ocid}</code><span>{child.lifecycle_state}</span></li>)}</ul>
           <div className="table-footer"><p role="status">{children.length} unregistered · Page {currentDriftPage} of {driftPages}</p><div className="pagination" role="group" aria-label="Unregistered child tenancies pagination">

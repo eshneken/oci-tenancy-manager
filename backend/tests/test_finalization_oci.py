@@ -858,3 +858,56 @@ def test_final_readbacks_use_uncached_retirement_clients(monkeypatch, mode):
         c.finalizer.finish_reads(c.identifier)
         assert refresh.call_count == int(mode != "direct")
         assert writer.absent.call_count == (0 if mode == "expired" else 3)
+
+
+# Permanent sign-in proves exact human inventory again before import publication.
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("existing_client", [False, True])
+def test_shared_import_checks_human_inventory_before_final_publication(
+    monkeypatch, changed, existing_client
+):
+    c = finalization_case(monkeypatch)
+    c.facts.update(
+        {
+            "import_manifest": NS(inventory=("expected",)),
+            "oci:user:automation": NS(receipt=c.genesis.signer.subject),
+            "oci:user:recovery": NS(receipt=c.genesis.recovery.subject),
+        }
+    )
+    policy = Mock()
+    c.facts["oci:baseline:" + canonical_hash("policy")] = NS(receipt=policy)
+    c.finalizer.registered = Mock(
+        return_value=(c.intent, c.handoff, c.facts, c.genesis, c.registration_event, c.key)
+    )
+    c.finalizer.readiness = Mock(
+        return_value=NS(
+            retirement_checks=RETIREMENT_KEYS,
+            operation_revision=c.row["revision"],
+            checked_at=c.worker.clock() - timedelta(seconds=31),
+            consent_event_id=c.consent["id"],
+        )
+    )
+    c.finalizer.fresh = Mock()
+    guard = Mock()
+    c.finalizer.read_guard = Mock(return_value=guard)
+    inspect = Mock(return_value=("changed",) if changed else ("expected",))
+    monkeypatch.setattr("otm.tenancies.finalization_oci.observe_import_access", inspect)
+    if changed:
+        with pytest.raises(ValueError, match="IMPORT_INVENTORY_CHANGED"):
+            c.finalizer.finish_reads(c.identifier, c.users if existing_client else None)
+        c.finalizer.fresh.assert_not_called()
+    else:
+        c.finalizer.finish_reads(c.identifier, c.users if existing_client else None)
+        c.finalizer.fresh.assert_called_once_with(c.identifier)
+    inspect.assert_called_once_with(
+        c.users,
+        c.handoff,
+        guard,
+        protected=(
+            c.genesis.signer.subject.user_ocid,
+            c.genesis.recovery.subject.user_ocid,
+        ),
+        baseline_policy=(policy, c.finalizer.baseline_factory.return_value.marker.return_value),
+        reviewed=c.facts["import_manifest"].inventory,
+    )
+    assert c.runtime.clients.call_count == int(not existing_client)

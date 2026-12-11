@@ -29,7 +29,7 @@ class OciFinalizationEvidence(Contract):
     baseline_checked_at: UtcInstant | None = Field(default=None, exclude_if=lambda v: v is None)
     baseline_event_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
-    # Completion requires all four individually verified cleanup events, distinct from readiness.
+    # Completion requires individually verified cleanup events in the exact authorized order.
     @model_validator(mode="after")
     def qualified_state(self):
         complete = self.safe_code == "OCI_SETUP_COMPLETED"
@@ -46,10 +46,13 @@ class OciFinalizationEvidence(Contract):
             )
             or complete
             and (
-                len(self.retirement_event_ids) != 4
-                or len(set(self.retirement_event_ids)) != 4
+                len(self.retirement_event_ids) != len(self.retirement_checks)
+                or len(set(self.retirement_event_ids)) != len(self.retirement_checks)
                 or self.retirement_checks
-                != ("bootstrap_key", "bootstrap_user", "activation_user", "bootstrap_secret")
+                not in (
+                    ("bootstrap_key", "bootstrap_user", "activation_user", "bootstrap_secret"),
+                    ("bootstrap_key", "bootstrap_user", "bootstrap_secret"),
+                )
             )
             or not complete
             and self.retirement_event_ids

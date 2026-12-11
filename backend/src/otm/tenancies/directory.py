@@ -625,13 +625,13 @@ def person_workflow(state, identifier, *, mode, review_id=None):
         and "transfer_owner" in actions
         and any(
             association.role == "owner"
-            and association.imported_access is None
             and association.user_ocid
             and "transfer" in association.actions
             for association in associations
         )
     )
     can_create_oci = mode == "oci" and "create_tenancy" in actions
+    can_import_oci = mode == "oci" and "import_tenancy" in actions
     can_join_oci = mode == "oci" and "join_shared" in actions
     can_remove_oci = (
         mode == "oci"
@@ -639,7 +639,6 @@ def person_workflow(state, identifier, *, mode, review_id=None):
         and any(
             association.role == "member"
             and association.tenancy_kind == "shared"
-            and association.imported_access is None
             and association.user_ocid
             and "remove" in association.actions
             for association in associations
@@ -663,6 +662,8 @@ def person_workflow(state, identifier, *, mode, review_id=None):
         ]
     if can_create_oci:
         actions.append("create_tenancy")
+    if can_import_oci:
+        actions.append("import_tenancy")
     if can_join_oci:
         actions.append("join_shared")
     if can_remove_oci:

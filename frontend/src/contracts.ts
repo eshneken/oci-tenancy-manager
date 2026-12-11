@@ -887,7 +887,7 @@ export type Complete = boolean;
 export type DomainOcid2 = string;
 export type TenancyOcid3 = string;
 export type Administrator = boolean;
-export type Email3 = string;
+export type Email3 = string | null;
 /**
  * @maxItems 100
  */
@@ -898,14 +898,13 @@ export type PolicyHash2 = string;
  */
 export type Roles2 = string[];
 export type ScimId = string;
-/**
- * @minItems 1
- * @maxItems 50
- */
-export type Scopes = [ExistingScope, ...ExistingScope[]];
 export type Kind2 = "root" | "compartment";
 export type Name6 = string;
 export type Ocid = string;
+/**
+ * @maxItems 50
+ */
+export type Scopes = ExistingScope[];
 export type UserName4 = string;
 export type UserOcid3 = string;
 /**
@@ -913,6 +912,7 @@ export type UserOcid3 = string;
  */
 export type Users1 = ExistingIdentity[];
 export type InventoryHash1 = string;
+export type OwnerOnly = boolean;
 export type OwnerPersonId1 = string;
 export type Email4 = string;
 export type Id8 = string;
@@ -1037,6 +1037,8 @@ export type Identifier = string;
 export type Name9 = string;
 export type CreationRegions = CreationRegion[];
 export type DirectoryStatus = string;
+export type ParentTenancyOcid2 = string;
+export type Region = string;
 export type IsManager1 = boolean;
 export type MappingRequired = boolean;
 export type Email5 = string;
@@ -1496,6 +1498,19 @@ export type Acknowledged3 = true;
 export type ClientRequestKey14 = string;
 export type PreviewHash11 = string;
 export type UserOcid6 = string;
+export type ReviewId1 = string | null;
+export type TenancyOcid6 = string;
+export type ObservedAt = string;
+export type ObservedName = string;
+export type OrganizationId1 = string;
+export type ParentTenancyOcid3 = string;
+export type TenancyOcid7 = string;
+export type ObserveOnly = boolean;
+export type ReviewId2 = string | null;
+export type TenancyName9 = string | null;
+export type TenancyOcid8 = string;
+export type RecipientInvitationId = string | null;
+export type State30 = "pending" | "sent" | "accepted" | "needs_attention";
 
 export interface ApiContracts {
   FleetRefreshRequest: FleetRefreshRequest;
@@ -1575,6 +1590,10 @@ export interface ApiContracts {
   AutomationRecoveryResult: AutomationRecoveryResult;
   AutomationRecoveryVerification: AutomationRecoveryVerification;
   AutomationReplacementRequest: AutomationReplacementRequest;
+  ImportConnectionRequest: ImportConnectionRequest;
+  ImportParentObservation: ImportParentObservation;
+  ImportInvitationRequest: ImportInvitationRequest;
+  ImportInvitation: ImportInvitation;
 }
 export interface FleetRefreshRequest {
   client_request_key: ClientRequestKey;
@@ -2393,10 +2412,15 @@ export interface People2 {
   [k: string]: EmailRoute;
 }
 export interface ImportReview {
+  account_names?: AccountNames;
   inventory: ExistingAccessInventory;
   inventory_hash: InventoryHash1;
+  owner_only?: OwnerOnly;
   owner_person_id: OwnerPersonId1;
   people: People3;
+}
+export interface AccountNames {
+  [k: string]: string;
 }
 export interface ExistingAccessInventory {
   complete: Complete;
@@ -2470,6 +2494,7 @@ export interface PersonWorkflow {
   current_baseline?: BaselineVersion | null;
   directory_status: DirectoryStatus;
   email_contacts?: EmailContacts1 | null;
+  import_destination?: ImportDestination | null;
   is_manager: IsManager1;
   mapping_required?: MappingRequired;
   merge_partners: MergePartners;
@@ -2512,6 +2537,10 @@ export interface OwnerExpectation {
 export interface CreationRegion {
   identifier: Identifier;
   name: Name9;
+}
+export interface ImportDestination {
+  parent_tenancy_ocid: ParentTenancyOcid2;
+  region: Region;
 }
 export interface PersonOption {
   email: Email5;
@@ -2893,4 +2922,27 @@ export interface AutomationReplacementRequest {
   client_request_key: ClientRequestKey14;
   preview_hash: PreviewHash11;
   user_ocid: UserOcid6;
+}
+export interface ImportConnectionRequest {
+  context: OrganizationContext;
+  review_id?: ReviewId1;
+  tenancy_ocid: TenancyOcid6;
+}
+export interface ImportParentObservation {
+  observed_at: ObservedAt;
+  observed_name: ObservedName;
+  organization_id: OrganizationId1;
+  parent_tenancy_ocid: ParentTenancyOcid3;
+  tenancy_ocid: TenancyOcid7;
+}
+export interface ImportInvitationRequest {
+  context: OrganizationContext;
+  observe_only?: ObserveOnly;
+  review_id?: ReviewId2;
+  tenancy_name?: TenancyName9;
+  tenancy_ocid: TenancyOcid8;
+}
+export interface ImportInvitation {
+  recipient_invitation_id?: RecipientInvitationId;
+  state: State30;
 }

@@ -8,7 +8,6 @@ import {AutomationAccessRepair,automationAccessIssue} from "./AutomationAccessRe
 import {AutomationKeys} from "./AutomationKeys";
 import {RecoveryAccess} from "./RecoveryAccess";
 import {RecoveryNetworkRepair} from "./RecoveryNetworkRepair";
-import {ImportedAccess} from "./ImportedAccess";
 
 const purposes = { automation: "Automation user", recovery: "Recovery user" };
 const presenceNames = {not_checked:"Not checked", present:"Present", missing:"Missing", unknown:"Unable to verify"};
@@ -220,5 +219,6 @@ export function RequiredUsers({ tenancyId, providerMode = "simulated", expired, 
         </li>;})}
       </ul>
     </>}
-  </section>{data?.import_access&&<ImportedAccess value={data.import_access} navigate={navigate}/>} {data && (simulated || showRefresh || data.automation_keys?.operation_id) && <AutomationKeys inventory={data.automation_keys} providerMode={data.provider_mode} refreshAvailable={simulated || Boolean(data.check_available)} navigate={navigate} tenancyId={data.signing_rotation_available?tenancyId:undefined} expired={expired}/>}</>;
+  </section>
+  {data && (simulated || showRefresh || data.automation_keys?.operation_id) && <AutomationKeys inventory={data.automation_keys} providerMode={data.provider_mode} refreshAvailable={simulated || Boolean(data.check_available)} navigate={navigate} tenancyId={data.signing_rotation_available?tenancyId:undefined} expired={expired}/>}</>;
 }

@@ -36,3 +36,17 @@ class CreatedChildBinding(Contract):
     observed_name: Text
     # Home region remains a request until child-bootstrap inspection independently verifies it.
     requested_home_region: Text
+
+
+# Bind a transferred child to its reviewed destination and operation without creation lineage.
+class ImportedChildBinding(Contract):
+    request_key: UUID
+    parent_tenancy_ocid: TenancyOcid
+    organization_id: Text
+    tenancy_ocid: TenancyOcid
+    observed_name: Text
+    # This operator-supplied region becomes authoritative only after signed child readback.
+    requested_home_region: Text
+
+
+ChildBinding = CreatedChildBinding | ImportedChildBinding

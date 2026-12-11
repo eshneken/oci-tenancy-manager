@@ -2130,3 +2130,14 @@ expiry preservation. 8443 remained untouched.
 | Original OCI automation user already deleted | The same dialog and verification work after the recovery operator creates the new account. OCI signing and the scheduled rotation use the new OCID, with the previous key version and due date preserved. | Pending |
 | Automation account replaced during an open recovery window | The existing password job uses the original deadline and verifies the active automation replacement against its sealed onboarding-linked evidence. The waiting signing-key job proceeds after closure. | Passed for the resumed 8445 case, 9 December 2026. The original password delivery was retried after confirming it had stopped before OCI egress. The recovery window closed, and the original signing-key job then ran automatically. Independent Vault and OCI inventory reads confirmed CURRENT 4, an active generation-4 public key, and absence of generation 3 on the replacement account. |
 | Wrong OCID, missing grant, or uncertain verification | No new binding or schedule is published. Correct the OCI configuration and verify again. | Pending |
+
+
+## Transferred child tenancy deletion
+
+Live qualification **Pending**. Use an approved, disposable transferred OCI child in
+development. Confirm the exact tenancy and all-user purge in Tenancy Details. Verify
+the acknowledged OCI work request or positive parent lifecycle change, the remaining
+automation and recovery accounts, and both delayed Vault cleanup targets. Check that the
+membership history and the employee records remain available. If OCI refuses deletion,
+verify the child returns to Active and no user removal or Vault cleanup starts. See the
+[deletion reference](../reference/tenancy-deletion.md#active-import-lifecycle-parity).

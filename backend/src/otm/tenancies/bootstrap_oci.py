@@ -225,7 +225,7 @@ class OciBootstrapPreparation:
             # steps return above and retain their original binding/name, even after a code update.
             binding = SecretBinding(
                 **prepared.binding.model_dump(),
-                tenancy_name=intent.oci_creation_request.name,
+                tenancy_name=intent.name,
                 name_version=2 if self.purpose == "bootstrap-key" else None,
             )
             prepared = prepared.model_copy(update={"binding": binding})

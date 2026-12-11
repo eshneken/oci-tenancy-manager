@@ -2,10 +2,13 @@
 
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from otm.organization.review_rules import has_valid_accountability
 from otm.storage.organization import OrganizationConflict
 from otm.tenancies import owner_access
 from otm.tenancies.contracts import FrozenAssociation
+from otm.tenancies.import_contracts import AdoptedIdentity, stored_import
 from otm.tenancies.member_enrollment_oci import member_enrollment
 from otm.tenancies.owner_transfer_source_oci import retained_owner_access
 
@@ -31,7 +34,6 @@ def freeze_owner_transfer(connection, state, command, person, child, links):
         len(links) != 1
         or links[0]["role"] != "owner"
         or links[0]["status"] != "active"
-        or links[0].get("imported_access") is not None
         or not links[0]["user_ocid"]
     ):
         raise OrganizationConflict("EXACT_PERSONAL_IDENTITY_REQUIRED")
@@ -47,7 +49,22 @@ def freeze_owner_transfer(connection, state, command, person, child, links):
         raise OrganizationConflict("RECIPIENT_IDENTITY_UNVERIFIED")
     domain = owner_access.domain(connection, state.workspace, child["id"])
     scim_id, retained = None, None
-    if recipient:
+    try:
+        former_import = (
+            stored_import(AdoptedIdentity, former["imported_access"])
+            if former.get("imported_access") is not None
+            else None
+        )
+        imported = (
+            stored_import(AdoptedIdentity, recipient["imported_access"])
+            if recipient and recipient.get("imported_access") is not None
+            else None
+        )
+    except ValidationError:
+        raise OrganizationConflict("EXACT_PERSONAL_IDENTITY_REQUIRED") from None
+    if imported is not None:
+        scim_id = imported.identity.scim_id
+    elif recipient:
         if not (recipient["compartment_ocid"] or "").startswith("ocid1.compartment."):
             retained = retained_owner_access(connection, state.workspace, child, recipient)
         if retained:
@@ -70,6 +87,8 @@ def freeze_owner_transfer(connection, state, command, person, child, links):
         parent_tenancy_ocid=child["parent_tenancy_ocid"],
         recipient_person_id=recipient_id,
         recipient_retained_owner=retained is not None,
+        imported_access=former_import,
+        recipient_imported_access=imported,
         recipient_display_name=candidate.full_name or candidate.email,
         recipient_association_id=recipient["id"] if recipient else None,
         recipient_user_ocid=recipient["user_ocid"] if recipient else None,

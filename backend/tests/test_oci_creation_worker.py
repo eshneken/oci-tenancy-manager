@@ -341,7 +341,9 @@ def test_onboarding_rejects_cross_workspace_before_operation_access():
 
 
 # Human commands commit audit/revision/enqueue together and transport replay cannot queue twice.
-@pytest.mark.parametrize("action", ["retry_oci", "verify_handoff", "start_setup"])
+@pytest.mark.parametrize(
+    "action", ["retry_oci", "retry_first_setup", "verify_handoff", "start_setup"]
+)
 @pytest.mark.parametrize("cleanup", [False, True])
 def test_onboarding_commands_are_audited_revision_fenced_and_reference_only(
     monkeypatch, action, cleanup
@@ -352,6 +354,13 @@ def test_onboarding_commands_are_audited_revision_fenced_and_reference_only(
     from otm.tenancies.onboarding_contracts import OnboardingCommand
 
     c = handoff_submission_case()
+    first_setup_retry = action == "retry_first_setup"
+    if first_setup_retry:
+        action = "retry_oci"
+        c.row.update(
+            state="needs_attention", wait_reason="oci_setup", stage="Establish permanent OCI access"
+        )
+        c.service.setup_preflight_retry = Mock(return_value=True)
     desired = RecoveryConsoleSettings(allowed_cidrs=["192.0.2.0/24"])
     c.intent = c.intent.model_copy(update={"recovery_console_fingerprint": desired.fingerprint})
     c.authority._intent.return_value = c.intent
@@ -386,7 +395,9 @@ def test_onboarding_commands_are_audited_revision_fenced_and_reference_only(
         confirm_cleanup=action == "start_setup" and cleanup,
     )
     receipt = c.service.act(NS(actor=c.actor), c.identifier, command)
-    assert receipt.state == ("waiting" if action == "retry_oci" else "queued")
+    assert receipt.state == (
+        "waiting" if action == "retry_oci" and not first_setup_retry else "queued"
+    )
     c.queue.enqueue.assert_called_once_with(c.connection, c.identifier, deduplicate=True)
     events = [
         x.args[0].compile().params
@@ -590,6 +601,37 @@ def test_setup_retry_requires_reconcilable_receipt(monkeypatch, code, allowed):
     kernel.evidence.assert_called_once_with(c.connection, step)
 
 
+# Initial setup can requeue only with a current approved child and no setup claim.
+@pytest.mark.parametrize("defect", [None, "unknown", "claim", "approval", "foreign_child"])
+def test_first_setup_retry_requires_approved_no_claim_boundary(monkeypatch, defect):
+    c = worker_case()
+    c.row.update(
+        state="needs_attention",
+        stage="Establish permanent OCI access",
+        wait_reason="oci_setup",
+        effect_knowledge="known",
+    )
+    service = OciOnboarding(Mock(), c.authority, c.preparer, c.queue, Mock())
+    child = NS(
+        request_key=uuid4() if defect == "foreign_child" else c.row["id"],
+        tenancy_ocid="ocid1.tenancy.oc1..syntheticchild",
+        parent_tenancy_ocid="ocid1.tenancy.oc1..syntheticparent",
+    )
+    approved = Mock(return_value=(Mock(), NS(child=child)))
+    if defect == "approval":
+        approved.side_effect = ValueError("OCI_SETUP_APPROVAL_CHANGED")
+    monkeypatch.setattr("otm.tenancies.onboarding_oci.approved_context", approved)
+    steps = {
+        "handoff": {
+            "effect_knowledge": "unknown" if defect == "unknown" else "known",
+            "contract_version": "oci-setup-1" if defect == "claim" else "oci-approval-1",
+        }
+    }
+    assert service.reconciliation_available(c.connection, c.row, steps) is (defect is None)
+    if defect in {"unknown", "claim"}:
+        approved.assert_not_called()
+
+
 # Vault request/commitment reconciliation remains distinct from sending another secret creation.
 @pytest.mark.parametrize("purpose", ["automation", "recovery"])
 @pytest.mark.parametrize(
@@ -672,7 +714,7 @@ def test_worker_holds_incomplete_setup_for_explicit_read_retry(failure):
 @pytest.mark.parametrize(
     "state,outcome", [("queued", "verified"), ("running", "verified"), ("queued", "error")]
 )
-def test_worker_holds_after_setup_or_unexpected_phase_error(state, outcome):
+def test_worker_holds_after_setup_or_unexpected_phase_error(state, outcome, caplog):
     c = worker_case()
     c.row.update(state=state, stage="oci:user:recovery", wait_reason="oci_setup")
     steps = {"oci:create_child": {}, "handoff": {}}
@@ -698,6 +740,9 @@ def test_worker_holds_after_setup_or_unexpected_phase_error(state, outcome):
     )
     assert not any(p.get("state") == "succeeded" for p in updates)
     assert "synthetic-private-provider-detail" not in str(updates)
+    if outcome == "error":
+        assert "exception_type=RuntimeError" in caplog.text
+        assert "synthetic-private-provider-detail" not in caplog.text
     c.authority.run.assert_not_called()
 
 
@@ -744,7 +789,8 @@ def test_registry_integrity_hold_never_exposes_handoff(monkeypatch, registered):
 
 
 # Verified operation-bound handoff exposes setup without per-child laptop configuration.
-def test_verified_child_review_exposes_setup_without_qualification(monkeypatch):
+@pytest.mark.parametrize("imported", ["complete", "incomplete", "legacy", None])
+def test_verified_child_review_exposes_setup_without_qualification(monkeypatch, imported):
     from test_onboarding_password_oci import password_case
 
     c = handoff_submission_case()
@@ -773,10 +819,59 @@ def test_verified_child_review_exposes_setup_without_qualification(monkeypatch):
     monkeypatch.setattr(
         "otm.tenancies.onboarding_oci.load_intent", Mock(return_value=NS(intent=c.intent))
     )
+    if imported is not None:
+        from otm.tenancies.import_contracts import ExistingAccessInventory, ImportReview
+
+        inventory = ExistingAccessInventory(
+            tenancy_ocid=p.scope.tenancy_ocid,
+            domain_ocid=p.scope.domain_ocid,
+            complete=True,
+            users=(),
+        )
+        c.intent = c.intent.model_copy(
+            update={
+                "oci_import_child": child,
+                "import_adoption_contract": None if imported == "legacy" else "import-adoption-1",
+            }
+        )
+        proof.activation_user_ocid = proof.activation_scim_id = None
+        monkeypatch.setattr(
+            "otm.tenancies.onboarding_oci.load_intent", Mock(return_value=NS(intent=c.intent))
+        )
+        c.service.handoff_proof.return_value = (
+            Mock(),
+            NS(
+                proof=proof,
+                import_inventory=inventory if imported == "complete" else None,
+                import_account_names={},
+            ),
+        )
+        c.service._steps.return_value = {}
+        review = ImportReview(
+            inventory=inventory,
+            inventory_hash="a" * 64,
+            owner_person_id=c.intent.target.person_id,
+            people=(),
+        )
+        monkeypatch.setattr("otm.tenancies.onboarding_oci.registry_state", Mock())
+        monkeypatch.setattr(
+            "otm.tenancies.onboarding_oci.import_adoption.review", Mock(return_value=review)
+        )
+        if imported == "incomplete":
+            with pytest.raises(OrganizationConflict, match="IMPORT_INVENTORY_UNVERIFIED"):
+                c.service.view(c.connection, c.row, NS(actor=c.actor))
+            return
     view = c.service.view(c.connection, c.row, NS(actor=c.actor))
     assert view.phase == "review"
     assert ("start_setup" in view.available_actions) is True
     assert view.issue_code is None
+    keys = {check.key for check in view.checks}
+    assert ("oci:access:owner:role" in keys) is (imported != "complete")
+    if imported is not None:
+        assert view.origin == "import"
+        assert view.import_review == (review if imported == "complete" else None)
+        assert ("refresh_import_inventory" in view.available_actions) is (imported == "complete")
+        assert "oci:retire:activation_user" not in keys
 
 
 # Only a verified never-dispatched creation may be projected from stale Queued to a durable hold.
@@ -998,3 +1093,152 @@ def test_observation_error_retry_classification_is_read_only(status, reason, pen
     )
     c.authority.run.assert_not_called()
     c.setup.assert_not_called()
+
+
+# Imported delivery prepares custody and registers Pending without dispatching creation.
+@pytest.mark.parametrize("prepared", [False, True])
+def test_import_worker_prepares_and_registers_without_creation(prepared):
+    from otm.providers.creation_contracts import ImportedChildBinding
+
+    c = worker_case()
+    child = ImportedChildBinding(
+        request_key=c.identifier,
+        parent_tenancy_ocid=c.intent.parent_tenancy_ocid,
+        organization_id=c.intent.organization_id,
+        tenancy_ocid="ocid1.tenancy.oc1..external",
+        observed_name="external",
+        requested_home_region="us-ashburn-1",
+    )
+    intent = c.intent.model_copy(update={"oci_import_child": child})
+    initial = {
+        **c.row,
+        "state": "queued",
+        "stage": "Prepare OCI bootstrap credential",
+        "wait_reason": None,
+    }
+    ready = {**initial, "stage": "OCI credential custody verified"}
+    c.worker.current = Mock(
+        side_effect=[
+            (initial, intent, {}),
+            (ready, intent, {"oci:prepare_bootstrap": {}}),
+        ]
+    )
+    c.worker.prepare_bootstrap = Mock(return_value=prepared)
+    c.worker.pending_registry = Mock()
+    c.worker.run(c.identifier)
+    c.worker.prepare_bootstrap.assert_called_once_with(c.identifier)
+    c.authority.run.assert_not_called()
+    assert c.worker.pending_registry.run.call_count == int(prepared)
+    c.setup.assert_not_called()
+
+
+# Start setup reserves reviewed participants and persists consent in the same enqueue transaction.
+@pytest.mark.parametrize("changed", [False, True])
+def test_live_shared_import_approval_is_atomic_and_fenced(monkeypatch, changed):
+    from contextlib import contextmanager
+
+    from otm.recovery_console import RecoveryConsoleSettings
+    from otm.tenancies.import_contracts import (
+        AdoptedIdentity,
+        AdoptedMember,
+        ExistingAccessInventory,
+        ExistingIdentity,
+        ExistingScope,
+        ImportAdoption,
+        ImportManifest,
+        ImportMemberChoice,
+        import_hash,
+    )
+    from otm.tenancies.onboarding_contracts import OnboardingCommand
+
+    c = handoff_submission_case()
+    desired = RecoveryConsoleSettings(allowed_cidrs=["192.0.2.0/24"])
+    target = "ocid1.tenancy.oc1..syntheticchild"
+    domain = "ocid1.domain.oc1..syntheticdefault"
+    c.intent = c.intent.model_copy(
+        update={
+            "recovery_console_fingerprint": desired.fingerprint,
+            "import_adoption_contract": "import-adoption-1",
+        }
+    )
+    identity = ExistingIdentity(
+        user_ocid="ocid1.user.oc1..syntheticowner",
+        scim_id="f" * 32,
+        user_name="owner",
+        email=None,
+        administrator=True,
+        policy_hash="a" * 64,
+        scopes=(ExistingScope(ocid=target, name="Root", kind="root"),),
+    )
+    inventory = ExistingAccessInventory(
+        tenancy_ocid=target, domain_ocid=domain, complete=True, users=(identity,)
+    )
+    manifest = ImportManifest(
+        inventory=inventory,
+        members=(
+            AdoptedMember(
+                association_id=c.intent.pending_association_id,
+                person_id=c.intent.target.person_id,
+                access=AdoptedIdentity(domain_ocid=domain, identity=identity),
+            ),
+        ),
+    )
+    c.authority._intent.return_value = c.intent
+    c.service.settings_loader.return_value = NS(recovery_console=desired)
+    c.connection.execute.return_value = result(None)
+    c.service.view = Mock(return_value=NS(available_actions=("start_setup",)))
+    c.service.handoff_proof = Mock(
+        return_value=(
+            {"id": uuid4(), "data_hash": "a" * 64},
+            NS(import_inventory=inventory),
+        )
+    )
+    c.service._steps = Mock(return_value={})
+    monkeypatch.setattr("otm.tenancies.onboarding_oci.require_published_baseline", Mock())
+    monkeypatch.setattr("otm.tenancies.onboarding_oci.registry_state", Mock())
+    plan = Mock(
+        return_value=manifest,
+        side_effect=OrganizationConflict("IMPORT_MANIFEST_REVIEW_REQUIRED") if changed else None,
+    )
+    reserve = Mock()
+    monkeypatch.setattr("otm.tenancies.onboarding_oci.import_adoption.plan", plan)
+    monkeypatch.setattr("otm.tenancies.onboarding_oci.import_adoption.reserve", reserve)
+
+    # Keep the store transaction boundary while provider credentials remain unconstructed.
+    @contextmanager
+    def write(principal):
+        with c.engine.begin() as connection:
+            yield connection, c.authority.workspace, c.authority.clock()
+
+    c.service.store._write.side_effect = write
+    command = OnboardingCommand(
+        action="start_setup",
+        client_request_key=uuid4(),
+        revision=c.row["revision"],
+        confirm_cleanup=True,
+        import_adoption=ImportAdoption(
+            inventory_hash=import_hash(inventory),
+            lifecycle_confirmed=True,
+            members=(
+                ImportMemberChoice(
+                    person_id=c.intent.target.person_id, user_ocid=identity.user_ocid
+                ),
+            ),
+        ),
+    )
+    if changed:
+        with pytest.raises(OrganizationConflict, match="IMPORT_MANIFEST_REVIEW_REQUIRED"):
+            c.service.act(NS(actor=c.actor), c.identifier, command)
+        c.queue.enqueue.assert_not_called()
+        reserve.assert_not_called()
+        return
+    assert c.service.act(NS(actor=c.actor), c.identifier, command).state == "queued"
+    assert reserve.call_args.args[0] is c.connection
+    assert reserve.call_args.args[-2] is manifest
+    c.queue.enqueue.assert_called_once_with(c.connection, c.identifier, deduplicate=True)
+    rows = [
+        call.args[0].compile().params
+        for call in c.connection.execute.call_args_list
+        if getattr(call.args[0], "is_insert", False)
+    ]
+    assert rows[0]["data"]["import_manifest"] == manifest.model_dump(mode="json")

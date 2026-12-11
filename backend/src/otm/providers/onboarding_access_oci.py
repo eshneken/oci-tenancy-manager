@@ -46,7 +46,8 @@ class ChildAccessReceipt(Contract):
         ):
             raise ValueError("CHILD_ACCESS_RECEIPT_CHANGED")
         if self.via_administrators and (
-            self.kind != "role" or self.subject.purpose != "automation"
+            self.kind != "role"
+            or (self.subject.purpose != "automation" and not self.subject.adopted)
         ):
             raise ValueError("CHILD_ACCESS_RECEIPT_CHANGED")
         if self.kind != "key" and self.uploaded_at is not None:
@@ -137,30 +138,36 @@ class ChildAccessWriter:
     # Resolve only the built-in child group and the IDCS administrative app's exact role.
     def discover(self):
         try:
-            self.users.verify_scope()
+            if self.read_guard is None:
+                self.users.verify_scope()
+            else:
+                self.users.verify_scope(read_guard=self.read_guard)
             group = self._single(
-                self.client.list_groups(
+                self._provider_read(
+                    self.client.list_groups,
                     filter='displayName eq "Administrators"',
                     count=2,
                     attributes="id,ocid,displayName,domainOcid,tenancyOcid,deleteInProgress",
-                    retry_strategy=oci.retry.NoneRetryStrategy(),
                 ).data
             )
             role = self._single(
-                self.client.list_app_roles(
+                self._provider_read(
+                    self.client.list_app_roles,
                     filter=(
                         'app.value eq "IDCSAppId" and '
                         'displayName eq "Identity Domain Administrator"'
                     ),
                     count=2,
                     attributes="id,app,displayName,adminRole,domainOcid,tenancyOcid,deleteInProgress",
-                    retry_strategy=oci.retry.NoneRetryStrategy(),
                 ).data
             )
             targets = ChildAdministratorTargets(
                 scope=self.scope, group_id=group.id, group_ocid=group.ocid, role_id=role.id
             )
-            self.verify_targets(targets)
+            if self.read_guard is None:
+                self.verify_targets(targets)
+            else:
+                self.verify_targets(targets, scope_verified=True)
             return targets
         except Exception:
             raise ChildAccessBlocked("CHILD_ADMINISTRATOR_TARGET_UNVERIFIED") from None

@@ -95,6 +95,22 @@ def action(c, person, action_name, *, review_id=None, **fields):
     return command, c.workflow.act(c.principal, command)
 
 
+# Map the independently discovered simulator administrator when the intent requires adoption.
+def individual_adoption(view):
+    from otm.tenancies.import_contracts import ImportAdoption
+
+    review = view.import_review
+    if review is None:
+        return None
+    assert review.owner_only
+    owner = next(user for user in review.inventory.users if user.administrator)
+    return ImportAdoption(
+        inventory_hash=review.inventory_hash,
+        lifecycle_confirmed=True,
+        members=({"user_ocid": owner.user_ocid, "person_id": review.owner_person_id},),
+    )
+
+
 # Drive the real persisted handoff and explicit cleanup preview rather than bypassing guided setup.
 def complete_setup(c, identifier, *, expected_phase="complete"):
     from otm.tenancies.onboarding_contracts import OnboardingCommand
@@ -125,6 +141,7 @@ def complete_setup(c, identifier, *, expected_phase="complete"):
             revision=preview.revision,
             action="start_setup",
             confirm_cleanup=True,
+            import_adoption=individual_adoption(preview),
         ),
     )
     c.worker.run(identifier)

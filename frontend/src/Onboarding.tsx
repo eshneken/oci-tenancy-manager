@@ -69,7 +69,7 @@ export function Onboarding({
     if (!data) return;
     setHandoff(
       data.submitted_handoff ?? {
-        tenancy_ocid: data.origin === "import" ? data.suggested_handoff?.tenancy_ocid ?? "" : data.created_tenancy_ocid ?? "",
+        tenancy_ocid: data.origin === "import" ? data.created_tenancy_ocid ?? data.suggested_handoff?.tenancy_ocid ?? "" : data.created_tenancy_ocid ?? "",
         bootstrap_user_ocid: "",
         activation_user_ocid: null,
       },
@@ -125,7 +125,7 @@ export function Onboarding({
           action,
           ...(action === "verify_handoff"
             ? { handoff: data.origin === "import"
-                ? { ...handoff, tenancy_ocid: data.suggested_handoff?.tenancy_ocid ?? "", activation_user_ocid: null }
+                ? { ...handoff, tenancy_ocid: data.created_tenancy_ocid ?? data.suggested_handoff?.tenancy_ocid ?? "", activation_user_ocid: null }
                 : handoff }
             : ["start_setup","finalize_setup"].includes(action) ? {confirm_cleanup: confirmed,
                 ...(data.import_review?{import_adoption:adoptionChoice(data.import_review,importMembers,importConfirmed)!}:{})
@@ -169,7 +169,7 @@ export function Onboarding({
       </section>
     );
   const simulated = data.provider_mode !== "oci";
-  const targetTenancy = data.origin === "import" ? data.suggested_handoff?.tenancy_ocid ?? ""
+  const targetTenancy = data.origin === "import" ? data.created_tenancy_ocid ?? data.suggested_handoff?.tenancy_ocid ?? ""
     : !simulated ? data.created_tenancy_ocid ?? "" : handoff.tenancy_ocid;
   const fixedTenancy = data.origin === "import" || !simulated;
   const verifying = data.available_actions.includes("verify_handoff");
@@ -212,7 +212,7 @@ export function Onboarding({
       <p className="notice">{data.baseline ? <>Selected baseline: <a href={baselineHref(data.baseline.id,location.pathname+(location.pathname.startsWith("/operations/")?location.search:""))} onClick={event=>followLink(event,baselineHref(data.baseline!.id,location.pathname+(location.pathname.startsWith("/operations/")?location.search:"")),navigate)}>Version {data.baseline.version_number}</a> · {simulated ? "simulated" : "OCI baseline"}. Retained through activation and retries.</> : "This older operation has no selected baseline. No version has been attached retroactively."}</p>
       {simulated && <p className="notice"><strong>Local simulation.</strong> Bootstrap keys are prepared locally. OCI activation,
         accounts and configuration changes are simulated. Use simulated handoff for this local review.</p>}
-      {data.machine_wait && <p role="status">Waiting for OCI creation and Atlas registration. This page refreshes automatically. Do not submit another creation request.</p>}
+      {data.machine_wait && <p role="status">Waiting for OCI tenancy setup and registration. This page refreshes automatically. Do not submit another creation request.</p>}
       {!preflightHeld && data.available_actions.includes("retry_oci") && <button className="button secondary" disabled={busy}
         onClick={() => void submit("retry_oci")}>{busy ? "Submitting…" : "Retry current step"}</button>}
       <details className="operator-instructions onboarding-contacts">
@@ -273,7 +273,7 @@ export function Onboarding({
                       supplied with this request; do not create another tenancy.{" "}
                       <a href="https://docs.oracle.com/en-us/iaas/Content/General/organization/child-tenancy-create.htm" target="_blank" rel="noopener noreferrer">Oracle activation guide</a>.
                     </>
-                  ) : (
+                  ) : !simulated ? <strong>Sign in to the connected tenancy.</strong> : (
                     <>
                       <strong>Confirm the manual transfer is complete.</strong>{" "}
                       In the configured parent, open Governance &amp; Administration
@@ -325,12 +325,10 @@ export function Onboarding({
                   a public key, paste the public PEM supplied by the app, and add
                   it. Do not generate a different key pair or upload a private key.{" "}
                   <a href="https://docs.oracle.com/en-us/iaas/Content/API/Concepts/apisigningkey.htm" target="_blank" rel="noopener noreferrer">Upload an API public key</a>.{" "}
-
                 </li>
                 <li>
                   <strong>Return here and verify.</strong> Paste the matching OCIDs
-                  below and select Verify handoff. {!simulated && <>The child tenancy is fixed by this request; paste only the two user OCIDs. </>}For import, the tenancy OCID is
-                  carried over from your original selection and cannot be edited here.
+                  below and select Verify handoff. {!simulated && data.origin === "create" && <>The child tenancy is fixed by this request; paste only the two user OCIDs. </>}
                   Keep the temporary accounts until
                   setup verifies replacement access and presents the cleanup review.
                   Do not paste passwords, MFA codes or private keys into this form.
@@ -364,7 +362,7 @@ export function Onboarding({
                   aria-label="Tenancy OCID"
                   value={targetTenancy}
                   readOnly
-                  rows={2}
+                  rows={1}
                   aria-describedby="fixed-target-help"
                 /> : <input
                   required

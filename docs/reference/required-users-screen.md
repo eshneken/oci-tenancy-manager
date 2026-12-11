@@ -17,10 +17,17 @@ No daily scheduler, repair or password action is added. The
 assignment health does not introduce another email incident or action badge.
 The original presence checkpoint passed local qualification and its main-preview upgrade; this historical receipt does not qualify later extensions. See the [original receipt](../history/manual-presence-checkpoint-2026-11-06.md).
 
+## Adopted members
+
+Manage adopted accounts from **Current members** on Tenancy Details. The Required users section
+covers the automation and recovery accounts. The separate **Adopted member access** panel was
+removed from the current UI source. Historical check records retain their existing evidence
+and API fields. See [adopted-account lifecycle](../engineering-design/24-imported-membership-adoption.md#oci-removal-and-ownership-transfer-for-adopted-accounts).
+
 ## Adopted member access source candidate — 17 November 2026
 
-For newly adopted shared-import memberships, **Refresh user data** also acquires independently
-read-only existing-account access evidence. **Adopted member access** shows per-account matching,
+For newly adopted shared-import memberships, **Refresh user data** also acquired independently
+read-only existing-account access evidence. The panel at this checkpoint showed per-account matching,
 missing or changed evidence, newly discovered unmanaged account IDs and the recorded check time.
 Incomplete/denied reads are Unable to verify; context changes and the existing 24-hour freshness
 limit prevent stale Matching labels. The initial unselected accounts are known unmanaged accounts,

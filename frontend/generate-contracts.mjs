@@ -35,6 +35,7 @@ const names = [
   "audit-query",
   "audit-export-query",
   "automation-recovery-preview", "automation-recovery-result", "automation-recovery-verification", "automation-replacement-request",
+  "import-connection-request", "import-parent-observation", "import-invitation-request", "import-invitation",
 ];
 const properties = {},
   definitions = {};

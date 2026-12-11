@@ -9,7 +9,7 @@ from otm.configuration.contracts import BaselineVersion
 from otm.contracts import Contract, UtcInstant
 from otm.email_policy import EmailContacts
 from otm.financial.contracts import CostView
-from otm.tenancies.contracts import Action, OrganizationContext
+from otm.tenancies.contracts import Action, ImportDestination, OrganizationContext
 from otm.tenancies.import_contracts import AdoptedIdentity
 from otm.tenancies.presence_contracts import RequiredUsersSummary
 
@@ -132,6 +132,9 @@ class CreationRegion(Contract):
 
 # The same exact server context accompanies every dialog, independent of browser-supplied labels.
 class PersonWorkflow(Contract):
+    import_destination: ImportDestination | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     email_contacts: EmailContacts | None = None
     current_baseline: BaselineVersion | None = None
     # True blocks provisioning only; existing-tenancy cleanup and decisions remain independent.

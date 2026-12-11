@@ -22,7 +22,7 @@ from otm.tenancies.import_contracts import (
 )
 
 
-# Only explicitly opted-in new shared imports can enter the adoption path.
+# Only explicitly opted-in imports can enter the adoption path.
 def enabled(intent):
     return intent.import_adoption_contract == "import-adoption-1"
 
@@ -65,15 +65,19 @@ def eligible(state, person_id, operation_id, owner_id, *, reserved=False):
 
 # Suggestions and observed scopes stay read-only until a complete owner-inclusive manifest is
 # accepted.
-def review(state, row, intent, inventory):
+def review(state, row, intent, inventory, *, account_names=None):
+    owner_only = intent.tenancy_kind == "individual"
     return ImportReview(
         inventory=inventory,
+        account_names=account_names or {},
         inventory_hash=import_hash(inventory),
         owner_person_id=intent.target.person_id,
+        owner_only=owner_only,
         people=tuple(
             ImportPerson(id=p.id, name=p.full_name or p.email, email=p.email)
             for p in state.people.values()
-            if eligible(state, p.id, row["id"], intent.target.person_id)
+            if (not owner_only or p.id == intent.target.person_id)
+            and eligible(state, p.id, row["id"], intent.target.person_id)
         ),
     )
 
@@ -112,12 +116,15 @@ def plan(state, row, intent, inventory, choice):
     owner = intent.target.person_id
     if sum(member.person_id == owner for member in choice.members) != 1:
         raise OrganizationConflict("IMPORT_EXISTING_OWNER_REQUIRED")
+    if intent.tenancy_kind == "individual" and len(choice.members) != 1:
+        raise OrganizationConflict("IMPORT_INDIVIDUAL_OWNER_ONLY")
     outside = tuple(sorted(set(users) - selected))
     members = []
     for member in choice.members:
         identity = users.get(member.user_ocid)
         if (
             identity is None
+            or not identity.scopes
             or not eligible(state, member.person_id, row["id"], owner)
             or (member.person_id == owner and not identity.administrator)
         ):

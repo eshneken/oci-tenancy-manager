@@ -54,7 +54,7 @@ export function AutomationAccessRepair({tenancyId,disabled,expired,recheck}:{
       document.getElementById("required-users-title")?.focus();
       recheck(operationId);
     }else{
-      setFeedback("Atlas could not verify the replacement. Check the new OCID, key fingerprint, and administrator assignments in OCI, then try again.");
+      setFeedback("Could not verify the replacement. Check the new OCID, key fingerprint, and administrator assignments in OCI, then try again.");
     }
   },[operationId,progress.data,recheck]);
 
@@ -132,7 +132,7 @@ export function AutomationAccessRepair({tenancyId,disabled,expired,recheck}:{
           <li>After creating the user, open <strong>Edit user capabilities</strong>, leave <strong>API keys</strong> enabled, and clear the other capabilities.</li>
           <li>Add the new user to <strong>Administrators</strong> and directly assign <strong>Identity Domain Administrator</strong>. Check that the root <strong>Tenant Admin Policy</strong> grants <code>Allow group Administrators to manage all-resources in tenancy</code>.</li>
           <li>In the new account’s API keys, choose <strong>Add API key</strong>, then <strong>Paste a public key</strong>, and paste the key below. Compare the fingerprint.</li>
-          <li>Enter the new user OCID and select <strong>Verify replacement</strong>. After Atlas refreshes the user checks, use <strong>Rotate key</strong> under Automation signing keys.</li>
+          <li>Enter the new user OCID and select <strong>Verify replacement</strong>. After the user checks refresh, use <strong>Rotate key</strong> under Automation signing keys.</li>
         </ol>
         <label htmlFor={title+"-key"}>Existing public key</label>
         <textarea id={title+"-key"} className="automation-recovery-key" rows={6} readOnly value={preview.public_key}/>

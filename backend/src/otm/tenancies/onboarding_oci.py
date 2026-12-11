@@ -1,4 +1,4 @@
-"""Authenticated local-evidence progress and human commands for create-only OCI onboarding."""
+"""Authenticated local-evidence progress and human commands for OCI onboarding."""
 
 import json
 from uuid import uuid4
@@ -13,7 +13,9 @@ from otm.storage.admission import RequestConflict
 from otm.storage.organization import OrganizationConflict
 from otm.storage.read_snapshot import read_snapshot
 from otm.storage.tables import audit_event, operation, operation_step, tenancy
+from otm.tenancies import import_adoption
 from otm.tenancies.contracts import ActionReceipt
+from otm.tenancies.directory import registry_state
 from otm.tenancies.handoff_oci_contracts import OciHandoffEvidence, OciSetupApproval
 from otm.tenancies.onboarding import evidence, load_intent, save_step, transition
 from otm.tenancies.onboarding_contracts import (
@@ -91,7 +93,9 @@ class OciOnboarding:
             intent = load_intent(connection, row, onboarding_only=False).intent
             steps = self._steps(connection, row)
             created = steps.get("oci:create_child")
-            child = self.authority.step_evidence(connection, created).child if created else None
+            child = intent.oci_import_child or (
+                self.authority.step_evidence(connection, created).child if created else None
+            )
             registered = bool(
                 child
                 and connection.scalar(
@@ -211,6 +215,26 @@ class OciOnboarding:
             raise OrganizationConflict("OCI_HANDOFF_EVIDENCE_CHANGED")
         return event, result
 
+    # First setup may restart from the approved handoff only before a setup dispatch claim.
+    def setup_preflight_retry(self, connection, row, steps):
+        if (
+            row["state"] != "needs_attention"
+            or row["wait_reason"] != "oci_setup"
+            or row["stage"] != "Establish permanent OCI access"
+            or row["effect_knowledge"] not in {"none", "known"}
+            or any(
+                step["effect_knowledge"] == "unknown" or step["contract_version"] == "oci-setup-1"
+                for step in steps.values()
+            )
+        ):
+            return False
+        try:
+            intent = self.authority._intent(connection, row, writing=False)
+            _, handoff = approved_context(connection, self.authority.workspace, row, intent)
+        except (ValueError, ChildCreationBlocked):
+            return False
+        return self.setup_eligible(row, handoff.child)
+
     # Receipted IDs permit reads; authentic no-claim holds permit the original first dispatch.
     # Unknown external effects never authorize resending a write.
     def reconciliation_available(self, connection, row, steps):
@@ -253,6 +277,8 @@ class OciOnboarding:
             return bool(self.settings_loader().oci_creation.enabled)
         if row["wait_reason"] not in {"oci_setup", "oci_finalize"}:
             return False
+        if self.setup_preflight_retry(connection, row, steps):
+            return True
         current = steps.get(row["stage"])
         if current and current["contract_version"] == "oci-setup-1":
             from otm.tenancies.setup_oci import OciChildSetupSteps
@@ -290,7 +316,7 @@ class OciOnboarding:
         steps = self._steps(connection, row)
         create = steps.get("oci:create_child")
         created = self.authority.step_evidence(connection, create) if create else None
-        child = created.child if created else None
+        child = intent.oci_import_child or (created.child if created else None)
         eligible = self.setup_eligible(row, child)
         requalify = eligible and row["wait_reason"] == "oci_qualification"
         inspected = self.handoff_proof(connection, row, steps)
@@ -323,7 +349,7 @@ class OciOnboarding:
             else "configuring"
             if row["wait_reason"] == "oci_setup" or row["stage"].startswith("oci:")
             else "handoff"
-            if created
+            if created or (child and public)
             else "preparing"
         )
         registered = bool(
@@ -350,6 +376,19 @@ class OciOnboarding:
                 else ()
             )
         )
+        import_review = None
+        if import_adoption.enabled(intent) and "start_setup" in actions:
+            inventory = inspected[1].import_inventory if inspected else None
+            if inventory is None:
+                raise OrganizationConflict("IMPORT_INVENTORY_UNVERIFIED")
+            import_review = import_adoption.review(
+                registry_state(connection, row["workspace_id"]),
+                row,
+                intent,
+                inventory,
+                account_names=inspected[1].import_account_names,
+            )
+            actions += ("refresh_import_inventory",)
         observation_blocked = steps.get("oci:observe_child", {}).get("state") == "needs_attention"
         if (
             observation_blocked
@@ -407,13 +446,18 @@ class OciOnboarding:
                 ("oci:retire:activation_user", "Remove temporary activation administrator"),
                 ("oci:retire:bootstrap_secret", "Schedule bootstrap secret deletion"),
             )
+            if (
+                intent.oci_import_child is None
+                or key not in {"oci:create_child", "oci:retire:activation_user"}
+            )
+            and (key != "oci:access:owner:role" or not import_adoption.enabled(intent))
         )
         from otm.tenancies.setup_oci_policy import identity_contact
 
         return OnboardingView(
             oracle_account_contact=identity_contact(intent.email_contacts).effective_email,
             machine_wait=bool(
-                created
+                (created or child)
                 and (
                     child is None
                     and row["state"] == "waiting"
@@ -431,7 +475,8 @@ class OciOnboarding:
             revision=row["revision"],
             state=row["state"],
             phase=phase,
-            origin="create",
+            origin="import" if intent.oci_import_child else "create",
+            import_review=import_review,
             requested_name=intent.name,
             requested_home_region=intent.home_region,
             can_act=responsible,
@@ -544,7 +589,10 @@ class OciOnboarding:
                 # Preflight retry starts the original never-dispatched request; other retries read
                 # retained receipts. A fresh write must obey the current pause/grant guards.
                 resumes_creation = command.action == "retry_creation"
-                self.authority._intent(connection, row, writing=resumes_creation)
+                setup_preflight = not resumes_creation and self.setup_preflight_retry(
+                    connection, row, self._steps(connection, row)
+                )
+                self.authority._intent(connection, row, writing=resumes_creation or setup_preflight)
                 evidence(
                     connection,
                     row,
@@ -561,7 +609,7 @@ class OciOnboarding:
                 if resumes_creation:
                     transition(connection, row, at, "queued", "Prepare OCI bootstrap credential")
                 elif row["wait_reason"] in {"oci_setup", "oci_finalize"}:
-                    if not self.reconciliation_available(
+                    if not setup_preflight and not self.reconciliation_available(
                         connection, row, self._steps(connection, row)
                     ):
                         raise OrganizationConflict("OCI_READ_RECONCILIATION_REQUIRED")
@@ -569,7 +617,7 @@ class OciOnboarding:
                     current_step = retained_steps.get(row["stage"])
                     # A fully verified known-effect prefix can admit the next new phase. Accepted
                     # writes stay in read-only reconciliation and retain their unknown effect.
-                    resumable = bool(
+                    resumable = setup_preflight or bool(
                         current_step
                         and current_step["state"] == "verified"
                         and current_step["effect_knowledge"] == "known"
@@ -598,7 +646,7 @@ class OciOnboarding:
                 self.enqueuer.enqueue(connection, identifier, deduplicate=True)
                 return ActionReceipt(
                     operation_id=identifier,
-                    state="queued" if resumes_creation else "waiting",
+                    state="queued" if resumes_creation or setup_preflight else "waiting",
                     provider_mode="oci",
                     accepted_at=at,
                 )
@@ -635,9 +683,14 @@ class OciOnboarding:
                     "Verify finalization prerequisites",
                     "oci_finalize",
                 )
-            elif command.action == "verify_handoff":
-                supplied = ChildBootstrapHandoff.model_validate(command.handoff.model_dump())
-                if supplied.tenancy_ocid != view.created_tenancy_ocid:
+            elif command.action in {"verify_handoff", "refresh_import_inventory"}:
+                intent = self.authority._intent(connection, row, writing=False)
+                supplied = ChildBootstrapHandoff.model_validate(
+                    (command.handoff or view.submitted_handoff).model_dump()
+                )
+                if supplied.tenancy_ocid != view.created_tenancy_ocid or (
+                    supplied.activation_user_ocid is None
+                ) != (intent.oci_import_child is not None):
                     raise OrganizationConflict("ONBOARDING_TARGET_CHANGED")
                 previous = self.handoff_proof(connection, row, self._steps(connection, row))
                 if previous is not None and supplied != previous[1].handoff:
@@ -654,7 +707,7 @@ class OciOnboarding:
                         safe_code="ONBOARDING_ACCEPTED",
                         client_request_key=command.client_request_key,
                         request_hash=digest,
-                        handoff=command.handoff,
+                        handoff=OnboardingHandoff.model_validate(supplied.model_dump()),
                     ),
                     actor=principal.actor,
                 )
@@ -670,7 +723,16 @@ class OciOnboarding:
                     or settings.recovery_console.fingerprint != intent.recovery_console_fingerprint
                 ):
                     raise OrganizationConflict("RECOVERY_POLICY_CHANGED")
+                manifest = None
+                if import_adoption.enabled(intent):
+                    state = registry_state(connection, workspace)
+                    manifest = import_adoption.plan(
+                        state, row, intent, result.import_inventory, command.import_adoption
+                    )
+                elif command.import_adoption is not None:
+                    raise OrganizationConflict("IMPORT_MANIFEST_REVIEW_REQUIRED")
                 payload = OciSetupApproval(
+                    import_manifest=manifest,
                     cleanup_confirmed=command.confirm_cleanup,
                     operation_id=identifier,
                     intent_event_id=row["current_intent_event_id"],
@@ -697,6 +759,8 @@ class OciOnboarding:
                         data_hash=canonical_hash(data),
                     )
                 )
+                if manifest is not None:
+                    import_adoption.reserve(connection, state, row, intent, manifest, at)
                 transition(
                     connection, row, at, "queued", "Establish permanent OCI access", "oci_setup"
                 )

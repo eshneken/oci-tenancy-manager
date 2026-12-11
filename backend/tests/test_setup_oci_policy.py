@@ -502,3 +502,11 @@ def test_console_recipe_downgrade_is_rejected_before_provider_access(monkeypatch
             console_desired=p.console.desired,
             console_recipe=lambda: True,
         )
+
+
+# Ordinary setup consent cannot stand in for an explicit, owner-inclusive shared-import approval.
+def test_shared_import_requires_manifest_before_any_setup(monkeypatch):
+    c = approval_case(monkeypatch)
+    intent = c.intent.model_copy(update={"import_adoption_contract": "import-adoption-1"})
+    with pytest.raises(ValueError, match="IMPORT_MANIFEST_EVIDENCE_INVALID"):
+        approved_context(c.connection, c.intent.workspace_id, c.row, intent)

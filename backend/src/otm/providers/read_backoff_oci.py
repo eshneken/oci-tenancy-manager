@@ -70,6 +70,7 @@ PENDING_CODES = {
     "OCI_SHARED_MEMBER_ABSENCE_PENDING": "user_pending",
     "OCI_OWNER_TRANSFER_REVOCATION_PENDING": OBJECT_PENDING,
     "OCI_OWNER_TRANSFER_GRANT_PENDING": OBJECT_PENDING,
+    "OCI_IMPORT_RECIPIENT_INVITATION_PENDING": OBJECT_PENDING,
 }
 
 
@@ -164,7 +165,9 @@ def retry_read(check, *, pause=None, guard=None, on_retry=None, delays=READ_DELA
 
 
 # Stable reads stop on denial. Exact acknowledged creates may need time to become visible.
-def retry_refresh_read(check, guard, *, candidate_auth_pending=False, acknowledged_create=False):
+def retry_refresh_read(
+    check, guard, *, candidate_auth_pending=False, acknowledged_create=False, delays=None
+):
     if candidate_auth_pending and guard is None:
         raise ValueError("OCI_CANDIDATE_READ_GUARD_REQUIRED")
     if acknowledged_create and guard is None:
@@ -183,7 +186,9 @@ def retry_refresh_read(check, guard, *, candidate_auth_pending=False, acknowledg
             raise
 
     return retry_read(
-        attempt, guard=guard, delays=READ_DELAYS if acknowledged_create else (1, 2, 4)
+        attempt,
+        guard=guard,
+        delays=delays if delays is not None else READ_DELAYS if acknowledged_create else (1, 2, 4),
     )
 
 

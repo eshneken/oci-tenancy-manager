@@ -6,11 +6,16 @@ from datetime import timedelta
 from sqlalchemy import select, text, update
 
 from otm.operations.contracts import ActorIdentity, canonical_hash
+from otm.providers.import_access_oci import observe_import_access
 from otm.providers.onboarding_access_oci import ChildAccessWriter
 from otm.providers.onboarding_baseline_oci import ChildBaselineScope
 from otm.providers.onboarding_console_oci import ChildConsoleWriter
 from otm.providers.onboarding_password_oci import read_accepted_recovery_installation
-from otm.providers.onboarding_retirement_oci import RETIREMENT_KEYS, ChildRetirementWriter
+from otm.providers.onboarding_retirement_oci import (
+    RETIREMENT_KEYS,
+    ChildRetirementWriter,
+    retirement_keys,
+)
 from otm.providers.onboarding_signer_oci import inspect_automation_signer
 from otm.providers.read_backoff_oci import retry_read
 from otm.providers.verification_reads_oci import invalidate_verification, verification_users
@@ -28,6 +33,7 @@ from otm.storage.tables import (
     tenancy_membership,
     user_presence_connection,
 )
+from otm.tenancies import import_adoption
 from otm.tenancies.finalization_oci_contracts import OciFinalizationEvidence
 from otm.tenancies.management_registration_oci import (
     existing_management,
@@ -100,7 +106,14 @@ def completed_finalization(steps, connection, row, intent):
         or registered[0].intent_event_id != proof.intent_event_id
     ):
         raise ValueError("OCI_COMPLETION_EVIDENCE_CHANGED")
-    for name, identifier in zip(RETIREMENT_KEYS, proof.retirement_event_ids, strict=True):
+    keys = (
+        RETIREMENT_KEYS
+        if intent.oci_import_child is None
+        else ("bootstrap_key", "bootstrap_user", "bootstrap_secret")
+    )
+    if proof.retirement_checks != keys:
+        raise ValueError("OCI_COMPLETION_RETIREMENT_CHANGED")
+    for name, identifier in zip(keys, proof.retirement_event_ids, strict=True):
         retired = historical_step("oci:retire:" + name)
         if (
             retired is None
@@ -206,6 +219,9 @@ class OciChildFinalization:
                 raise ValueError("OCI_FINALIZATION_SETUP_INCOMPLETE")
             self.steps.authorize(connection, row, proof.plan, writing=False)
             facts[step["step_key"]] = proof
+        if import_adoption.enabled(intent):
+            approval, _ = approved_context(connection, self.steps.workspace, row, intent)
+            facts["import_manifest"] = approval.import_manifest
         return intent, handoff, facts
 
     # Pin the caller's original locked selection, never a second independently selected signer.
@@ -293,7 +309,12 @@ class OciChildFinalization:
             )
 
         users = verification_users(users)
-        for purpose in ("automation", "recovery", "owner"):
+        purposes = (
+            ("automation", "recovery")
+            if "import_manifest" in facts
+            else ("automation", "recovery", "owner")
+        )
+        for purpose in purposes:
             proof = facts["oci:user:" + purpose]
             read(lambda proof=proof: users.inspect(proof.receipt, proof.plan.inputs.request))
             access = ChildAccessWriter(users)
@@ -366,6 +387,28 @@ class OciChildFinalization:
             # Access refresh always rechecks the actual IAM policy and child linkage.
             read(lambda: baseline.read(facts["oci:baseline:" + canonical_hash("policy")].receipt))
         return baseline.keys()
+
+    # Recheck all frozen human grants independently with the permanent signer.
+    def verify_import_accounts(self, users, intent, handoff, facts, guard):
+        manifest = facts.get("import_manifest")
+        if manifest is not None:
+            protected = tuple(
+                facts["oci:user:" + p].receipt.user_ocid for p in ("automation", "recovery")
+            )
+            baseline = self.baseline_writer(users, intent, handoff)
+            policy = facts["oci:baseline:" + canonical_hash("policy")].receipt
+            if (
+                observe_import_access(
+                    users,
+                    handoff,
+                    guard,
+                    protected=protected,
+                    baseline_policy=(policy, baseline.marker("policy")),
+                    reviewed=manifest.inventory,
+                )
+                != manifest.inventory
+            ):
+                raise ValueError("IMPORT_INVENTORY_CHANGED")
 
     # Both observation phases use the same frozen recipe, child, environment and billing scope.
     def baseline_writer(self, users, intent, handoff):
@@ -541,7 +584,7 @@ class OciChildFinalization:
             or member["tenancy_id"] != child["id"]
             or member["person_id"] != intent.target.person_id
             or member["operation_id"] != row["id"]
-            or member["user_ocid"] is not None
+            or ("import_manifest" not in facts and member["user_ocid"] is not None)
             or member["role"] != "owner"
             or person["pending_operation_id"] != row["id"]
             or proof.intent_event_id != row["current_intent_event_id"]
@@ -617,7 +660,7 @@ class OciChildFinalization:
                 bootstrap_user_step is not None
                 and bootstrap_user_step["effect_knowledge"] != "none"
             )
-            for name in RETIREMENT_KEYS:
+            for name in retirement_keys(handoff):
                 step = self.steps._step(connection, identifier, "oci:retire:" + name)
                 if step and step["state"] == "verified" and step["effect_knowledge"] == "known":
                     accepted = self.steps.evidence(connection, step)
@@ -635,6 +678,7 @@ class OciChildFinalization:
             raise ValueError("OCI_FINALIZATION_CONTEXT_CHANGED")
         if self.baseline_anchor is None:
             self.observe_baseline(users, intent, handoff, facts, guard)
+            self.verify_import_accounts(users, intent, handoff, facts, guard)
             guard()
         # The access clock starts before access reads, never at their completion. Baseline age
         # remains explicit and cannot consume or extend the short destructive-access window.
@@ -652,7 +696,7 @@ class OciChildFinalization:
         )
         checks = []
         writer = ChildRetirementWriter(users, self.runtime.vault, self.authority.clock)
-        for name in RETIREMENT_KEYS:
+        for name in retirement_keys(handoff):
             accepted = retirement.get(name)
             if accepted is None:
                 continue
@@ -785,7 +829,10 @@ class OciChildFinalization:
                 row["revision"] != ready.operation_revision + 2
                 or evidence.operation_revision != ready.operation_revision + 1
                 or row["stage"] != plan.step_key
-                or tuple(ready.retirement_checks) != RETIREMENT_KEYS[: RETIREMENT_KEYS.index(name)]
+                or tuple(ready.retirement_checks)
+                != retirement_keys(plan.inputs.handoff)[
+                    : retirement_keys(plan.inputs.handoff).index(name)
+                ]
             ):
                 raise ValueError("OCI_FINALIZATION_CONTEXT_CHANGED")
             if not reconcile:
@@ -810,10 +857,26 @@ class OciChildFinalization:
             values = self.registered(connection, row)
             ready = self.readiness(connection, row, values[3], values[4], values[5])
             if (
-                ready.retirement_checks != RETIREMENT_KEYS
+                ready.retirement_checks != retirement_keys(values[1])
                 or ready.operation_revision != row["revision"]
             ):
                 raise ValueError("OCI_TEMPORARY_RETIREMENT_UNVERIFIED")
+        if "import_manifest" in values[2]:
+            # The human inventory has its own read budget. Refresh the short readiness proof
+            # afterward if this independent final check consumed its remaining window.
+            guard = self.read_guard(
+                row,
+                values[5],
+                ready.consent_event_id,
+                deadline=self.authority.clock() + timedelta(seconds=60),
+            )
+            if users is None:
+                material = retry_read(
+                    lambda: self.runtime.signing.material(values[5].version), guard=guard
+                )
+                users = retry_read(lambda: self.runtime.clients(material, values[3]), guard=guard)
+            self.verify_import_accounts(users, values[0], values[1], values[2], guard)
+            guard()
         if self.authority.clock() > ready.checked_at + timedelta(seconds=30):
             self.fresh(identifier)
             return
@@ -829,7 +892,7 @@ class OciChildFinalization:
             )
             users = retry_read(lambda: self.runtime.clients(material, values[3]), guard=guard)
         writer = ChildRetirementWriter(users, self.runtime.vault, self.authority.clock)
-        for name in RETIREMENT_KEYS[1:]:
+        for name in retirement_keys(values[1])[1:]:
             with self.engine.begin() as connection:
                 step = self.steps._step(connection, identifier, "oci:retire:" + name)
                 if (
@@ -924,9 +987,12 @@ class OciChildFinalization:
                 expected_context=(row["revision"], selection, consent),
             )
         users, handoff, facts, baseline = self.fresh(identifier)
-        protected = tuple(
-            facts["oci:user:" + p].receipt for p in ("automation", "recovery", "owner")
+        purposes = (
+            ("automation", "recovery")
+            if "import_manifest" in facts
+            else ("automation", "recovery", "owner")
         )
+        protected = tuple(facts["oci:user:" + p].receipt for p in purposes)
 
         # The callback refreshes only readiness; it cannot issue a setup or credential mutation.
         def verify_management():
@@ -963,11 +1029,12 @@ class OciChildFinalization:
     def activate(self, identifier):
         with self.engine.begin() as connection:
             row = self.authority._locked(connection, identifier)
-            intent, _, facts, proof, event, key = self.registered(connection, row)
+            intent, handoff, facts, proof, event, key = self.registered(connection, row)
             if row["state"] != "queued" or row["wait_reason"] != "oci_finalize":
                 raise ValueError("OCI_FINALIZATION_CONTEXT_CHANGED")
             events = []
-            for name in RETIREMENT_KEYS:
+            keys = retirement_keys(handoff)
+            for name in keys:
                 step = self.steps._step(connection, identifier, "oci:retire:" + name)
                 if (
                     step is None
@@ -991,7 +1058,7 @@ class OciChildFinalization:
             ).scalar_one()
             if (
                 OciFinalizationEvidence.model_validate_json(json.dumps(ready)).retirement_checks
-                != RETIREMENT_KEYS
+                != keys
                 or OciFinalizationEvidence.model_validate_json(json.dumps(ready)).operation_revision
                 != row["revision"]
             ):
@@ -1013,25 +1080,43 @@ class OciChildFinalization:
                 consent_event_id=self.steps._step(connection, identifier, "retire_temporary")[
                     "evidence_event_id"
                 ],
-                retirement_checks=RETIREMENT_KEYS,
+                retirement_checks=keys,
                 baseline_checked_at=self.baseline_checked_at,
                 baseline_event_id=self.baseline_event_id,
             )
             outcome = self.authority._audit(connection, row, completion)
-            connection.execute(
-                update(tenancy_membership)
-                .where(
-                    tenancy_membership.c.workspace_id == self.steps.workspace,
-                    tenancy_membership.c.id == intent.pending_association_id,
+            manifest = facts.get("import_manifest")
+            if manifest is None:
+                connection.execute(
+                    update(tenancy_membership)
+                    .where(
+                        tenancy_membership.c.workspace_id == self.steps.workspace,
+                        tenancy_membership.c.id == intent.pending_association_id,
+                    )
+                    .values(
+                        status="active",
+                        user_ocid=facts["oci:user:owner"].receipt.user_ocid,
+                        operation_id=None,
+                        updated_at=at,
+                        revision=tenancy_membership.c.revision + 1,
+                    )
                 )
-                .values(
-                    status="active",
-                    user_ocid=facts["oci:user:owner"].receipt.user_ocid,
-                    operation_id=None,
-                    updated_at=at,
-                    revision=tenancy_membership.c.revision + 1,
-                )
-            )
+            else:
+                for member in manifest.members:
+                    connection.execute(
+                        update(tenancy_membership)
+                        .where(
+                            tenancy_membership.c.workspace_id == self.steps.workspace,
+                            tenancy_membership.c.id == member.association_id,
+                            tenancy_membership.c.operation_id == identifier,
+                        )
+                        .values(
+                            status="active",
+                            operation_id=None,
+                            updated_at=at,
+                            revision=tenancy_membership.c.revision + 1,
+                        )
+                    )
             connection.execute(
                 update(tenancy)
                 .where(
@@ -1046,14 +1131,21 @@ class OciChildFinalization:
                     revision=tenancy.c.revision + 1,
                 )
             )
-            connection.execute(
-                update(org_person)
-                .where(
-                    org_person.c.workspace_id == self.steps.workspace,
-                    org_person.c.id == intent.target.person_id,
-                )
-                .values(pending_operation_id=None)
+            people = (
+                (intent.target.person_id,)
+                if manifest is None
+                else tuple(m.person_id for m in manifest.members)
             )
+            for person_id in people:
+                connection.execute(
+                    update(org_person)
+                    .where(
+                        org_person.c.workspace_id == self.steps.workspace,
+                        org_person.c.id == person_id,
+                        org_person.c.pending_operation_id == identifier,
+                    )
+                    .values(pending_operation_id=None)
+                )
             connection.execute(
                 update(org_workspace)
                 .where(org_workspace.c.id == self.steps.workspace)

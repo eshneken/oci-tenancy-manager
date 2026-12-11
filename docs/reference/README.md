@@ -41,7 +41,7 @@ is in [the engineering chapters](../engineering-design/README.md).
 
 
 - [Application administrator grants and revocation](administrators.md)
-- [Shared-import identity adoption](tenancy-onboarding.md#shared-import-adoption-source-candidate--17-november-2026) — local simulator extension and saved8443 publication PASS under scoped risk acceptance; hosted checks require the [exact approved audit policy](../reference/frontend-security-exception.md)/live OCI Pending
+- [Existing-account adoption for imports](tenancy-onboarding.md#existing-account-adoption-for-imports) — map a verified administrator to the accountable owner and optionally adopt additional accounts for shared tenancies.
 - [Shared-root and verified owner-promotion source follow-up](../engineering-design/24-imported-membership-adoption.md#transfer-privilege-evidence-local-source-follow-up-and-real-adapter-gate) — [targeted local checkpoint and saved8443 publication](../engineering-design/24-imported-membership-adoption.md#root-membership-and-owner-promotion-follow-up--17-november-2026); focused retry passed after initial full-run failures; fresh app1564f8c integration481 PASS, hosted checks require the [exact approved audit policy](../reference/frontend-security-exception.md)
 - [Internal operation admission](admission.md)
 - [Application settings and session cleanup](application-settings.md)
@@ -54,7 +54,7 @@ is in [the engineering chapters](../engineering-design/README.md).
   [all-category/override qualification](configuration-repair.md#all-category-repair-qualification--6-november-2026)
 - [Baseline updates for existing tenancies](configuration-updates.md)
 - [Provider contracts and simulator layout](provider-layout.md)
-- [Required users: identities and manual simulated presence](required-users-screen.md), including [OCI tenancy detail](required-users-screen.md#oci-tenancy-detail)
+- [Required users: identities and manual simulated presence](required-users-screen.md), including [OCI tenancy detail](required-users-screen.md#oci-tenancy-detail) and [adopted members](required-users-screen.md#adopted-members)
 - [Required users summary in Tenancies Status](required-users-summary.md) — locally qualified, main preview updated
 - [Manual presence check API, storage and authority](user-presence-checks.md)
 - [Canonical managed identity bindings](managed-object-bindings.md)
@@ -72,6 +72,7 @@ is in [the engineering chapters](../engineering-design/README.md).
 - [Guided onboarding responsibility takeover](responsibility.md)
 - [Submit and run a simulated inspection](simulation.md)
 - [Delete an individual or shared tenancy](tenancy-deletion.md)
+- [Active import lifecycle parity](tenancy-deletion.md#active-import-lifecycle-parity)
 - [Parent Vault cleanup after OCI termination](tenancy-deletion.md#parent-vault-cleanup)
 - [Guided tenancy onboarding](tenancy-onboarding.md), including [permanent-user capture](tenancy-onboarding.md#permanent-user-capture--6-november-2026)
 - [Tenancy overrides and staged baseline reviews](tenancy-overrides.md)

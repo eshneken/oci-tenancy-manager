@@ -634,8 +634,10 @@ and [Vault/key policy reference](https://docs.oracle.com/en-us/iaas/Content/Iden
 Staging and production support the same onboarding workflow with narrower grants tied to the exact
 OKE worker tuple: cluster OCID, namespace `otm-<environment>`, and service account `otm-worker`.
 Organizations writes are scoped to `CreateChildTenancy`. Vault writes are scoped by operation and,
-where applicable, by secret name. The hosted API remains read-only. Each root binds the grants to
-its own application Vault and software key.
+where applicable, by secret name. The hosted API retains read-only Vault access. For enabled
+onboarding, the exact API workload can also read and create sender invitations. The API and
+worker both verify attachment with `GetOrganizationTenancy`. Each root binds the Vault grants to its own
+application Vault and software key.
 No hosted environment is authorized for application or Terraform writes by this proposal.
 
 Keep the IaC and protected GitHub inputs consistent. Qualify `GetTenancy`, subscribed-region lookup,
@@ -703,7 +705,8 @@ the OCI retention period. The qualification left live IAM and existing credentia
 3. Before enabling hosted tenancy management, qualify the operation-specific staging and
    production worker grants with disposable secrets and the exact environment worker signer.
    Verify both whole-secret schedules and both deprecated-version scheduling paths against the
-   appropriate environment Vault. Preserve the hosted API's read-only role.
+   appropriate environment Vault. Preserve read-only API Vault access and the exact invitation grant.
+   Hosted external attachment readback and end-to-end import remain pending qualification.
 
 [Development infrastructure workflow](../../.github/workflows/infra-development.yml) ·
 [Oracle Vault policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/keypolicyreference.htm)

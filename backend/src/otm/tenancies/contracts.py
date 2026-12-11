@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 from otm.configuration.contracts import BaselineVersion
 from otm.contracts import Contract, Text, UtcInstant
 from otm.email_policy import EmailContacts
-from otm.providers.creation_contracts import ChildCreationRequest
+from otm.providers.creation_contracts import ChildCreationRequest, ImportedChildBinding
 from otm.providers.inspection_contracts import TenancyOcid
 from otm.tenancies.import_contracts import AdoptedIdentity
 from otm.tenancies.owner_access_contracts import OwnerAdministration
@@ -50,6 +50,27 @@ class OrganizationContext(Contract):
     proposed_version_id: UUID
     configuration_id: UUID
     registry_revision: Annotated[int, Field(ge=1)]
+
+
+# Bind a destination membership check to the displayed owner and organization context.
+class ImportConnectionRequest(Contract):
+    context: OrganizationContext
+    tenancy_ocid: TenancyOcid
+    review_id: UUID | None = None
+
+
+# Bind sending and refreshing to the same reviewed owner and destination scope.
+class ImportInvitationRequest(ImportConnectionRequest):
+    # True makes the action read-only. False permits a send after a durable reservation.
+    observe_only: bool = False
+    # Operator-supplied OCI tenancy name for a new invitation's display label.
+    tenancy_name: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,24}$")] | None = None
+
+
+# Provide the destination coordinates needed by the operators accepting the invitation.
+class ImportDestination(Contract):
+    parent_tenancy_ocid: TenancyOcid
+    region: Text
 
 
 # One offboarding choice describes every active obligation, including explicit retained access.
@@ -227,6 +248,10 @@ class OrganizationIntent(Contract):
     oci_creation_request: ChildCreationRequest | None = Field(
         default=None, exclude_if=lambda value: value is None, repr=False
     )
+    # Destination evidence is independent of a creation request and omitted from legacy hashes.
+    oci_import_child: ImportedChildBinding | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # New creation consent includes retiring its unused bootstrap secret after a proven rejection.
     oci_cleanup_rejected_bootstrap: Literal[True] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -338,8 +363,6 @@ class OrganizationIntent(Contract):
         if removing:
             if (
                 self.action != "remove_member"
-                or (self.oci_member_enrollment_operation is None)
-                != self.oci_retained_member_removal
                 or self.pending_tenancy_id is None
                 or self.pending_association_id is None
                 or self.target.tenancy_ocid is None
@@ -351,7 +374,14 @@ class OrganizationIntent(Contract):
                 raise ValueError("INVALID_OCI_SHARED_MEMBER_INTENT")
             (member,) = self.associations
             if (
-                member.action != "remove"
+                (self.oci_member_enrollment_operation is None)
+                != (self.oci_retained_member_removal or member.imported_access is not None)
+                or (self.oci_retained_member_removal and member.imported_access is not None)
+                or (
+                    member.imported_access is not None
+                    and member.imported_access.identity.user_ocid != member.user_ocid
+                )
+                or member.action != "remove"
                 or member.role != "member"
                 or member.id != self.pending_association_id
                 or member.tenancy_id != self.pending_tenancy_id
@@ -387,10 +417,31 @@ class OrganizationIntent(Contract):
             raise ValueError("INVALID_OCI_SHARED_MEMBER_INTENT")
         if self.onboarding_version == 5:
             request = self.oci_creation_request
+            imported = self.oci_import_child
             if (
-                self.action != "create_tenancy"
-                or request is None
-                or self.target.tenancy_ocid is not None
+                (request is None) == (imported is None)
+                or request is not None
+                and (
+                    self.action != "create_tenancy"
+                    or self.target.tenancy_ocid is not None
+                    or self.name != request.name
+                    or self.home_region != request.home_region
+                    or self.import_adoption_contract is not None
+                    or self.email_contacts is None
+                    or self.email_contacts.activation != request.activation
+                )
+                or imported is not None
+                and (
+                    self.action != "import_tenancy"
+                    or self.target.tenancy_ocid != imported.tenancy_ocid
+                    or self.name != imported.observed_name
+                    or self.home_region != imported.requested_home_region
+                    or self.parent_tenancy_ocid != imported.parent_tenancy_ocid
+                    or self.organization_id != imported.organization_id
+                    or imported.tenancy_ocid == imported.parent_tenancy_ocid
+                    or (self.tenancy_kind == "shared" and self.import_adoption_contract is None)
+                    or self.oci_cleanup_rejected_bootstrap is not None
+                )
                 or self.pending_tenancy_id is None
                 or self.pending_association_id is None
                 or self.baseline is None
@@ -398,10 +449,7 @@ class OrganizationIntent(Contract):
                 or self.oci_resource_environment is None
                 or self.oci_billing_currency is None
                 or self.baseline.content.budget_currency != self.oci_billing_currency
-                or self.name != request.name
-                or self.home_region != request.home_region
                 or self.email_contacts is None
-                or self.email_contacts.activation != request.activation
                 or any(
                     value is not None
                     for value in (
@@ -423,6 +471,7 @@ class OrganizationIntent(Contract):
             return self
         if (
             self.oci_creation_request is not None
+            or self.oci_import_child is not None
             or self.oci_billing_currency is not None
             or self.oci_resource_environment is not None
             or self.oci_owner_profile is not None
@@ -430,10 +479,10 @@ class OrganizationIntent(Contract):
             raise ValueError("OCI_CREATION_DISPATCH_REQUIRED")
         if self.import_adoption_contract is not None and (
             self.action != "import_tenancy"
-            or self.tenancy_kind != "shared"
+            or self.tenancy_kind not in {"individual", "shared"}
             or self.onboarding_version not in {3, 4}
         ):
-            raise ValueError("SHARED_IMPORT_ADOPTION_REQUIRED")
+            raise ValueError("IMPORT_ADOPTION_INTENT_REQUIRED")
         if self.onboarding_version in {2, 3, 4} and (
             self.action not in {"create_tenancy", "import_tenancy"}
             or self.baseline is None
@@ -482,8 +531,23 @@ class OrganizationIntent(Contract):
             or plan.tenancy_ocid != self.target.tenancy_ocid
             or plan.parent_tenancy_ocid != self.parent_tenancy_ocid
             or not plan.user_ocid
-            or plan.imported_access is not None
-            or plan.recipient_imported_access is not None
+            or (
+                plan.imported_access is not None
+                and (
+                    plan.imported_access.identity.user_ocid != plan.user_ocid
+                    or plan.imported_access.domain_ocid != plan.recipient_domain_ocid
+                )
+            )
+            or (
+                plan.recipient_imported_access is not None
+                and (
+                    not plan.recipient_association_id
+                    or plan.recipient_retained_owner
+                    or plan.recipient_imported_access.domain_ocid != plan.recipient_domain_ocid
+                    or plan.recipient_imported_access.identity.user_ocid != plan.recipient_user_ocid
+                    or plan.recipient_imported_access.identity.scim_id != plan.recipient_scim_id
+                )
+            )
             or plan.recipient_person_id in {None, plan.person_id}
             or plan.recipient_user_ocid == plan.user_ocid
             or (plan.recipient_retained_owner and not plan.recipient_association_id)

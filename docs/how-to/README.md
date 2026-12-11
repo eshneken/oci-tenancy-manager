@@ -1,5 +1,7 @@
 # How-to and review procedures
 
+- [External OCI tenancy import operator handoff](external-tenancy-import-operator.md) — invitation verification, bootstrap handoff and individual or shared owner mapping.
+
 - [OCI recovery repair qualification](real-oci-test-manifest.md#full-oci-recovery-replacement-qualification) — account replacement, canonical Console names and detached Console cleanup and recovery write backoff.
 
 [Shared OCI write backoff qualification](real-oci-test-manifest.md#shared-oci-write-backoff-qualification) tracks live results for the newly connected writes.
@@ -39,6 +41,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Stakeholder demo script](stakeholder-demo.md) — natural 30-minute flow, 12-minute route, presenter cues and three synthetic CSVs; preserve saved data and rehearse installed capabilities
 
 - [Real OCI manual test manifest](real-oci-test-manifest.md) — maintain pending live-only cases for every slice
+- [Transferred child tenancy deletion qualification](real-oci-test-manifest.md#transferred-child-tenancy-deletion)
 - [Full OCI recovery replacement qualification](real-oci-test-manifest.md#full-oci-recovery-replacement-qualification) — managed policy, missing grants, missing account and Vault CURRENT cases.
 - [Pending shared-import adoption qualification](real-oci-test-manifest.md#shared-import-existing-user-adoption) — exact existing users, multiple/shared scopes, full lifecycle and read-only drift
 - [Hosted administrator runbooks](hosted-administration.md) — design-stage application, infrastructure, combined/settings updates and backup/restore procedures; implementation and staging walkthrough required before live use

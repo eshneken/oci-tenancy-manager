@@ -552,10 +552,17 @@
           "type": "boolean"
         },
         "email": {
-          "maxLength": 256,
-          "minLength": 1,
-          "title": "Email",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Email"
         },
         "groups": {
           "default": [],
@@ -595,7 +602,6 @@
             "$ref": "#/$defs/ExistingScope"
           },
           "maxItems": 50,
-          "minItems": 1,
           "title": "Scopes",
           "type": "array"
         },

@@ -280,6 +280,12 @@ def compose_laptop_creation(store, settings_loader, clock, enqueuer, *, expected
         name_check=OracleSignupNameAvailability().available,
     )
     workflows.shared_member_clients = management.shared_member_clients
+    workflows.import_organizations = organizations
+    workflows.import_invitations = configure_write_transport(
+        oci.tenant_manager_control_plane.SenderInvitationClient(
+            dict(identity.client_config), **options
+        )
+    )
     termination = OciTenancyTermination(
         authority, management, OciChildTermination(organizations), enqueuer, users_enabled=True
     )

@@ -46,6 +46,14 @@ packages = ["src/otm"]
 
 # Deploy the frozen migration assets alongside the package; never bundle local environments.
 [tool.hatch.build.targets.wheel.force-include]
+"migrations/versions/0077_oci_external_import.py" = "otm_migrations/migrations/versions/0077_oci_external_import.py"
+"migrations/versions/0078_oci_individual_import_adoption.py" = "otm_migrations/migrations/versions/0078_oci_individual_import_adoption.py"
+"migrations/sql/0077-oci-external-import.sql" = "otm_migrations/migrations/sql/0077-oci-external-import.sql"
+"migrations/sql/0078-oci-individual-import-adoption.sql" = "otm_migrations/migrations/sql/0078-oci-individual-import-adoption.sql"
+"migrations/versions/0079_oci_adopted_member.py" = "otm_migrations/migrations/versions/0079_oci_adopted_member.py"
+"migrations/sql/0079-oci-adopted-member-lifecycle.sql" = "otm_migrations/migrations/sql/0079-oci-adopted-member-lifecycle.sql"
+"migrations/versions/0080_oci_import_termination.py" = "otm_migrations/migrations/versions/0080_oci_import_termination.py"
+"migrations/sql/0080-oci-import-termination.sql" = "otm_migrations/migrations/sql/0080-oci-import-termination.sql"
 "migrations/versions/0076_oci_automation_replacement.py" = "otm_migrations/migrations/versions/0076_oci_automation_replacement.py"
 "migrations/sql/0076-oci-automation-replacement.sql" = "otm_migrations/migrations/sql/0076-oci-automation-replacement.sql"
 "migrations/versions/0075_oci_canonical_names.py" = "otm_migrations/migrations/versions/0075_oci_canonical_names.py"

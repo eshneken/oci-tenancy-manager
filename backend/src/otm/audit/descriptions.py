@@ -2,6 +2,8 @@
 
 # Names are allowlisted rather than displaying an arbitrary stored action as a successful workflow.
 ACTIONS = {
+    "send_import_invitation": "Requested an external tenancy invitation",
+    "acknowledge_import_invitation": "OCI acknowledged an external tenancy invitation",
     "create_tenancy": "Requested tenancy creation",
     "import_tenancy": "Requested tenancy import",
     "join_shared": "Requested shared tenancy membership",

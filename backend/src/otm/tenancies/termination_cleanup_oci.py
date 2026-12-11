@@ -153,7 +153,6 @@ class OciTerminationCleanup:
                     tenancy.c.workspace_id == self.workspace,
                     tenancy.c.id == intent.pending_tenancy_id,
                     tenancy.c.provider_mode == "oci",
-                    tenancy.c.origin == "create",
                     tenancy.c.status == "terminated",
                     tenancy.c.operation_id.is_(None),
                     tenancy.c.last_operation_id == identifier,

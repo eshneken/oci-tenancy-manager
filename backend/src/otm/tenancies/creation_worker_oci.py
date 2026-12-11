@@ -1,6 +1,7 @@
 """Native OCI creation deliveries; only explicit operator commands can initiate a child request."""
 
 from datetime import timedelta
+from logging import getLogger
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -14,6 +15,8 @@ from otm.tenancies.handoff_oci_contracts import OciHandoffEvidence
 from otm.tenancies.onboarding import load_intent, transition
 from otm.tenancies.read_oci_contracts import OciReadEvidence
 from otm.tenancies.setup_oci_policy import approved_context
+
+logger = getLogger(__name__)
 
 
 # One native delivery executes a durable phase; every SDK call occurs outside SQL transactions.
@@ -138,45 +141,49 @@ class OciCreationWorker:
         if row["wait_reason"] == "oci_preflight":
             # Native redelivery cannot stand in for the responsible operator's creation retry.
             return
-        if "oci:create_child" not in steps:
-            try:
-                prepared = self.preparation.run(identifier)
-            except BootstrapPreparationBlocked as failure:
-                if str(failure) == "BOOTSTRAP_ATTEMPT_CHANGED":
+        if intent.oci_import_child is not None:
+            if (
+                "oci:prepare_bootstrap" not in steps
+                or row["stage"] == "Prepare OCI bootstrap credential"
+            ):
+                if not self.prepare_bootstrap(identifier):
                     return
-                raise
-            if prepared is None:
-                self.again(identifier)
+                row, intent, steps = self.current(identifier)
+                if intent is None:
+                    return
+        else:
+            if "oci:create_child" not in steps:
+                if not self.prepare_bootstrap(identifier):
+                    return
+                self.authority.run(identifier)
+                row, intent, steps = self.current(identifier)
+            created = steps.get("oci:create_child")
+            if created is None:
                 return
-            if prepared.safe_code != "OCI_BOOTSTRAP_VERIFIED":
+            with self.authority.engine.begin() as connection:
+                proof = self.authority.step_evidence(connection, created)
+            if proof.safe_code == "OCI_CREATE_ACCEPTED":
+                if row["state"] != "waiting" or row["stage"] != "Observe OCI creation":
+                    return
+                try:
+                    child = self.authority.observe_and_record(identifier)
+                except Exception as failure:
+                    self.read_failure(identifier, failure)
+                    return
+                if child is None:
+                    self.observation(identifier, pending=True)
+                    return
+                self.observation(identifier, verified=True)
+                row, intent, steps = self.current(identifier)
+            elif proof.safe_code != "OCI_CREATE_VERIFIED":
                 return
-            self.authority.run(identifier)
-            row, intent, steps = self.current(identifier)
-        created = steps.get("oci:create_child")
-        if created is None:
-            return
-        with self.authority.engine.begin() as connection:
-            proof = self.authority.step_evidence(connection, created)
-        if proof.safe_code == "OCI_CREATE_ACCEPTED":
-            if row["state"] != "waiting" or row["stage"] != "Observe OCI creation":
-                return
-            try:
-                child = self.authority.observe_and_record(identifier)
-            except Exception as failure:
-                self.read_failure(identifier, failure)
-                return
-            if child is None:
-                self.observation(identifier, pending=True)
-                return
-            self.observation(identifier, verified=True)
-            row, intent, steps = self.current(identifier)
-        elif proof.safe_code != "OCI_CREATE_VERIFIED":
-            return
-        if self.pending_registry is not None and row.get("wait_reason") in {
-            "oci_creation",
-            "oci_registry",
-            "onboarding_handoff",
-        }:
+        if self.pending_registry is not None and (
+            row.get("wait_reason") in {"oci_creation", "oci_registry", "onboarding_handoff"}
+            or (
+                intent.oci_import_child is not None
+                and row["stage"] == "OCI credential custody verified"
+            )
+        ):
             try:
                 self.pending_registry.run(identifier)
             except Exception:
@@ -217,17 +224,23 @@ class OciCreationWorker:
             return
         try:
             result = self.setup_runner(identifier, inspected[1].proof)
-        except BootstrapPreparationBlocked as failure:
-            if str(failure) == "BOOTSTRAP_ATTEMPT_CHANGED":
+        except Exception as failure:
+            if (
+                isinstance(failure, BootstrapPreparationBlocked)
+                and str(failure) == "BOOTSTRAP_ATTEMPT_CHANGED"
+            ):
                 return
-            result = None
-        except Exception:
-            # A phase may already have recorded an uncertain write; never infer it was not sent.
-            # Hold the existing stage and effect, without retrying a mutation or exposing SDK data.
+            # Log only sanitized failure classification. The claimed step owns write evidence.
+            logger.warning(
+                "OCI setup held (operation_id=%s, exception_type=%s, failure=%s)",
+                identifier,
+                type(failure).__name__,
+                read_failure_details(failure),
+            )
             result = None
         if result is not None:
             # Setup receipts do not prove interactive Console access or enroll rotation workers.
-            # Preserve both temporary accounts until the actual child pilot closes those checks.
+            # Keep the temporary accounts until the child pilot closes those checks.
             with self.authority.engine.begin() as connection:
                 current = self.authority._locked(connection, identifier)
                 self.authority._intent(connection, current, writing=False)
@@ -261,6 +274,19 @@ class OciCreationWorker:
                         "oci_setup",
                     )
 
+    # Share the exact Vault claim and readback path before either onboarding entry continues.
+    def prepare_bootstrap(self, identifier):
+        try:
+            prepared = self.preparation.run(identifier)
+        except BootstrapPreparationBlocked as failure:
+            if str(failure) == "BOOTSTRAP_ATTEMPT_CHANGED":
+                return False
+            raise
+        if prepared is None:
+            self.again(identifier)
+            return False
+        return prepared.safe_code == "OCI_BOOTSTRAP_VERIFIED"
+
     # Before any dispatch claim, a failed validation becomes a durable hold instead of stale Queued.
     # This path never reclassifies a claimed/uncertain effect or queues another external request.
     def preflight_failure(self, identifier):
@@ -269,7 +295,7 @@ class OciCreationWorker:
             intent = load_intent(connection, row, onboarding_only=False).intent
             if (
                 intent.onboarding_version != 5
-                or intent.action != "create_tenancy"
+                or intent.action not in {"create_tenancy", "import_tenancy"}
                 or row["state"] != "queued"
                 or row["stage"] != "Prepare OCI bootstrap credential"
                 or row["effect_knowledge"] != "none"
@@ -311,6 +337,7 @@ class OciCreationWorker:
                 row["state"] in {"succeeded", "cancelled", "failed"}
                 or row.get("wait_reason")
                 not in {"oci_creation", "oci_registry", "onboarding_handoff"}
+                and row["stage"] != "OCI credential custody verified"
                 or expected is not None
                 and row["revision"] != expected["revision"]
             ):
@@ -442,12 +469,16 @@ class OciCreationWorker:
     def inspect_handoff(self, identifier, expected, handoff):
         with self.authority.engine.begin() as connection:
             row = self.authority._locked(connection, identifier)
-            self.authority._intent(connection, row, writing=False)
+            intent = self.authority._intent(connection, row, writing=False)
             supplied = self.controller.submitted_handoff(connection, row, handoff)
             steps = self.controller._steps(connection, row)
-            created = self.authority.step_evidence(connection, steps["oci:create_child"]).child
+            created = (
+                intent.oci_import_child
+                or self.authority.step_evidence(connection, steps["oci:create_child"]).child
+            )
             prepared = self.preparation._evidence(connection, steps["oci:prepare_bootstrap"])
-        observed, diagnostic = None, {}
+        observed, inventory, diagnostic = None, None, {}
+        account_names = {}
 
         # Retry only the exact submitted handoff's read-only probe, outside SQL transactions.
         # A changed handoff, authority or revision stops the next read before using its signer.
@@ -466,18 +497,30 @@ class OciCreationWorker:
                     raise ValueError("OCI_SETUP_HANDOFF_CHANGED")
 
         try:
-            observed, _ = retry_read(
-                lambda: inspect_child_bootstrap(
-                    created,
-                    supplied,
-                    prepared,
-                    self.vault,
-                    self.mail_policy,
-                    self.authority.discovery,
-                ),
-                guard=inspect_current,
+            args = (
+                created,
+                supplied,
+                prepared,
+                self.vault,
+                self.mail_policy,
+                self.authority.discovery,
             )
+            if intent.oci_import_child is not None:
+                observed, users = inspect_child_bootstrap(*args, read_guard=inspect_current)
+            else:
+                observed, users = retry_read(
+                    lambda: inspect_child_bootstrap(*args), guard=inspect_current
+                )
+            if intent.import_adoption_contract:
+                from otm.providers.import_access_oci import observe_import_access
+
+                names = {}
+                inventory = observe_import_access(
+                    users, observed, inspect_current, account_names=names
+                )
+                account_names = names
         except Exception as failure:
+            observed = None
             diagnostic = read_failure_details(failure)
         with self.authority.engine.begin() as connection:
             row = self.authority._locked(connection, identifier)
@@ -496,6 +539,8 @@ class OciCreationWorker:
                 operation_id=identifier,
                 handoff=supplied,
                 proof=observed,
+                import_inventory=inventory,
+                import_account_names=account_names,
                 safe_code="OCI_HANDOFF_VERIFIED" if observed else "OCI_HANDOFF_BLOCKED",
                 **diagnostic,
             )

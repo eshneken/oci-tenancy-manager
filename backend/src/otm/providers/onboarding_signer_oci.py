@@ -12,7 +12,7 @@ from pydantic import Field, model_validator
 from otm.contracts import Contract, UtcInstant
 from otm.operations.contracts import canonical_hash
 from otm.providers.automation_keys import MAXIMUM_AGE
-from otm.providers.creation_contracts import CreatedChildBinding
+from otm.providers.creation_contracts import ChildBinding
 from otm.providers.onboarding_access_oci import (
     ChildAccessReceipt,
     ChildAccessWriter,
@@ -32,7 +32,7 @@ from otm.secrets.vault_writer_oci import SecretReference
 # Structural consistency only: the caller authenticates receipts and exact Vault preparation.
 # Private bytes are resolved only after this operation-derived public selection is checked.
 class ChildSignerCandidate(Contract):
-    child: CreatedChildBinding
+    child: ChildBinding
     subject: ChildUserBinding
     request: ChildUserRequest
     credential: SecretReference

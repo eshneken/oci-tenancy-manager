@@ -52,8 +52,11 @@ __all__ = ["factors", "login_case", "management_worker", "oci_admission", "organ
 
 # Exercise the deployed API and worker role grants instead of a database-owner substitute.
 @pytest.fixture
-def termination_case(management_worker, monkeypatch):
-    fixture = activate_guarded(management_worker, monkeypatch)
+def termination_case(management_worker, monkeypatch, request):
+    origin = getattr(request, "param", None)
+    fixture = activate_guarded(
+        management_worker, monkeypatch, kind=origin or "individual", imported=origin is not None
+    )
     x = management_worker.x
     c = x.c
     role = "otm_termination_api_" + uuid4().hex[:12]
@@ -602,6 +605,11 @@ def test_restore_expired_oci_recovery_preflight(termination_case, phase):
     "result", ["success", "lost_user_write", "accepted_no_consent", "preflight_denied"]
 )
 def test_termination_removes_exact_users_before_vault_followup(termination_case, result):
+    exercise_termination_cleanup(termination_case, result)
+
+
+# Exercise the complete case with either verified onboarding lineage.
+def exercise_termination_cleanup(termination_case, result):
     from otm.providers.read_backoff_oci import SigningPropagationPending
     from otm.providers.termination_users_oci import TerminationUser
     from otm.secrets.vault_writer_oci import VaultMutationUncertain
@@ -735,3 +743,51 @@ def test_termination_removes_exact_users_before_vault_followup(termination_case,
         for reference in scheduled:
             assert all((code, reference) in journal for code in (SENT, SCHEDULED, DELETED))
         assert journal[QUEUED, None].due == due
+
+
+# Imports must pass the same restricted roles, user purge and Vault cleanup.
+@pytest.mark.parametrize("termination_case", ["individual", "shared"], indirect=True)
+def test_verified_import_uses_full_termination_workflow(termination_case):
+    exercise_termination_cleanup(termination_case, "success")
+
+
+# A provider refusal leaves the verified import managed and prevents user or Vault deletion.
+@pytest.mark.parametrize("termination_case", ["shared"], indirect=True)
+def test_import_termination_refusal_preserves_access(termination_case):
+    from otm.tenancies.termination_cleanup_oci import OciTerminationCleanup
+
+    case = termination_case
+    users, vault = Mock(), Mock()
+    users.inventory.return_value = {}
+    case.ending.users_enabled = True
+    case.ending.runtime.termination_users = Mock(return_value=users)
+    case.ending.cleanup = OciTerminationCleanup(case.ending, vault)
+    request = command(case).model_copy(update={"confirm_oci_user_purge": True})
+    case.writer.delete_organization_tenancy.side_effect = oci.exceptions.ServiceError(
+        400, "InvalidParameter", {"opc-request-id": "mock-refusal"}, "refused in test"
+    )
+    accepted = case.service.delete_tenancy(case.c.principal, request)
+    case.ending.run(accepted.operation_id)
+    case.ending.run(accepted.operation_id)
+    case.writer.delete_organization_tenancy.assert_called_once()
+    users.inventory.assert_called_once()
+    users.delete.assert_not_called()
+    assert not vault.mock_calls
+    with case.ending.engine.connect() as connection:
+        assert not case.ending.cleanup.events(connection, accepted.operation_id)
+        assert connection.execute(
+            select(tenancy.c.status, tenancy.c.operation_id).where(tenancy.c.id == case.child_id)
+        ).one() == ("active", None)
+        assert set(
+            connection.scalars(
+                select(tenancy_membership.c.status).where(
+                    tenancy_membership.c.tenancy_id == case.child_id
+                )
+            )
+        ) == {"active"}
+        assert (
+            connection.scalar(
+                select(operation.c.state).where(operation.c.id == accepted.operation_id)
+            )
+            == "failed"
+        )

@@ -247,13 +247,12 @@ def management_setup_sources(steps, connection, row):
         None,
     )
     source_ids, receipts = [], {}
+    purposes = ("automation", "recovery")
+    if intent.import_adoption_contract is None:
+        purposes += ("owner",)
     for key in (
-        *("oci:user:" + p for p in ("automation", "recovery", "owner")),
-        *(
-            "oci:access:" + p + ":" + k
-            for p in ("automation", "recovery", "owner")
-            for k in ("group", "role")
-        ),
+        *("oci:user:" + p for p in purposes),
+        *("oci:access:" + p + ":" + k for p in purposes for k in ("group", "role")),
         "oci:access:automation:key",
         "oci:set_recovery_password",
         "oci:console:policy",

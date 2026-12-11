@@ -368,3 +368,52 @@ def test_handoff_missing_operator_steps_never_write_or_fall_back(monkeypatch, da
     c.identity.upload_api_key.assert_not_called()
     c.client.delete_user.assert_not_called()
     c.vault.create.assert_not_called()
+
+
+# Imports use exact parent evidence and authenticate only the submitted bootstrap identity.
+def test_external_bootstrap_never_reads_an_activation_account(monkeypatch):
+    from otm.providers.creation_contracts import ImportedChildBinding
+
+    c = handoff_case(monkeypatch)
+    child = ImportedChildBinding.model_validate(c.child.model_dump(exclude={"work_request_id"}))
+    handoff = c.handoff.model_copy(update={"activation_user_ocid": None})
+    c.discovery.parent = child.parent_tenancy_ocid
+    c.discovery.clock.return_value = c.prepared.preparation.material_created_at
+    org = c.discovery.organizations
+    org.list_organizations.return_value = NS(
+        headers={},
+        data=NS(
+            items=[
+                NS(
+                    id=child.organization_id,
+                    compartment_id=child.parent_tenancy_ocid,
+                    lifecycle_state="ACTIVE",
+                )
+            ]
+        ),
+    )
+    org.get_organization_tenancy.return_value = NS(
+        data=NS(
+            tenancy_id=child.tenancy_ocid,
+            role="CHILD",
+            lifecycle_state="ACTIVE",
+            time_left=None,
+            name=child.observed_name,
+        )
+    )
+    guard = Mock()
+    proof, _ = inspect_child_bootstrap(
+        child, handoff, c.prepared, c.vault, lambda: c.mail, c.discovery, read_guard=guard
+    )
+    assert proof.child == child and proof.activation_user_ocid is None
+    assert proof.activation_scim_id is None
+    assert c.identity.get_user.call_count == 1
+    assert c.identity.get_user.call_args.args == (handoff.bootstrap_user_ocid,)
+    c.discovery.discover.assert_not_called()
+    org.get_organization_tenancy.assert_called_once()
+    c.vault.material.assert_called_once_with(c.prepared.reference, read_guard=guard)
+    with pytest.raises(ChildBootstrapBlocked):
+        inspect_child_bootstrap(
+            child, c.handoff, c.prepared, c.vault, lambda: c.mail, c.discovery, read_guard=guard
+        )
+    assert c.identity.get_user.call_count == 1

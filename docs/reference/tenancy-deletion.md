@@ -74,9 +74,12 @@ publish retirement. Neither path requires access to authentication secrets.
 ## OCI initiation and verification
 
 The OCI path uses the same tenancy-level consent and complete frozen membership plan. The source
-must be an active registered child whose exact OCID, parent and organization match the sealed
-successful OCI creation and registration evidence. An invited/imported tenancy needs a separate
-provider workflow. Active or uncertain password changes and active or unresolved signing maintenance
+must be an active registered child whose exact OCID, parent, organization and home region match
+its verified lineage. Created tenancies use the original OCI creation and registry receipts.
+Migration `0080_oci_import_termination` allows finalized imports to use the frozen import intent,
+pending registry receipt, verified handoff and immutable finalization that installed the active
+managed connection. The preview, admission, worker and PostgreSQL transition guards all require
+the exact source. Active or uncertain password changes and active or unresolved signing maintenance
 exclude termination. For a disclosed recovery password whose rotation is still queued and unsent,
 the worker cancels the exact native rotation job in the same transaction as the termination send
 fence. The first live test requires a designated disposable development child.
@@ -112,13 +115,33 @@ immediately if overdue. Unknown results keep reservations and suspend the cancel
 reconciliation. Neither result triggers a second termination request.
 
 The parent signer needs Organizations entity inspection and tenancy read. The child administrator
-and home-region write route follow Oracle's created-child instructions and still require live API
-qualification. Imported-child detachment, subscription changes, project resources, and Restore
-are outside this flow. [Oracle's created-child deletion instructions](https://docs.oracle.com/en-us/iaas/Content/General/Tasks/deleting_tenancy.htm)
+and home-region write route use `DeleteOrganizationTenancy`. OCI makes the final eligibility
+decision. Oracle requires a tenancy that started standalone and later joined by invitation to
+be remapped to its original subscription and detached before its administrator can request
+deletion. This flow does not remap subscriptions or detach tenancies, and performs no user
+purge or Vault cleanup when OCI refuses the request. Live deletion qualification for transferred
+children is pending. [Oracle tenancy deletion instructions](https://docs.oracle.com/en-us/iaas/Content/General/Tasks/deleting_tenancy.htm)
+
+## Active import lifecycle parity
+
+After finalization, the Tenancy Details and fleet views use the same active registry, assigned
+baseline, managed connection and credential commands for created and imported children. The
+source audit covers cost refresh, required-user and fleet refresh, configuration checks,
+overrides, drift repair, individual and fleet baseline updates, recovery access and repair,
+automation replacement and signing-key rotation. Individual and shared tenancies use the same
+owner-transfer command. Shared tenancies also use the same Add member and Remove member
+actions, with adopted-account evidence where the existing identity was mapped at import.
+
+Deletion is exercised in restricted-role PostgreSQL for both imported tenancy kinds, including
+verified OCI acceptance, user purge and delayed Vault cleanup with a fake OCI provider. A
+provider refusal releases the imported child and never starts user or Vault deletion. The
+browser regression exercises the same confirmation and consent for created and imported
+children. Live coverage is tracked in the
+[OCI test manifest](../how-to/real-oci-test-manifest.md#transferred-child-tenancy-deletion).
 
 ## Parent Vault cleanup
 
-New OCI-created-child terminations with verified user removal queue a follow-up in the original
+New OCI terminations with verified user removal queue a follow-up in the original
 completion transaction. It becomes due 30 days after the acknowledged OCI work request started.
 When the start is unavailable, use Atlas's publication time. OCI owns permanent child deletion
 after the initial acceptance. The cleanup job makes no additional tenancy or work-request calls.

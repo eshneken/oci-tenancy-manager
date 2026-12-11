@@ -54,6 +54,7 @@ Earlier dated preservation receipts remain historical evidence.
 | Present Atlas to stakeholders | [30-minute demo script, 12-minute route and synthetic CSV sequence](how-to/stakeholder-demo.md) |
 | Current architecture and approved future design | [Engineering design](engineering-design/README.md) |
 | Adopt existing shared-tenancy users | [Shared-import adoption and local publication receipt](engineering-design/24-imported-membership-adoption.md) — 477-test suite and saved8443 migration0029 publication PASS under explicit local risk acceptance; hosted checks remain required with the [exact owner-approved advisory exception](reference/frontend-security-exception.md), live OCI Pending |
+| Remove adopted OCI members and transfer ownership | [Native lifecycle requirements](engineering-design/24-imported-membership-adoption.md#oci-removal-and-ownership-transfer-for-adopted-accounts) and [Current members](reference/required-users-screen.md#adopted-members) |
 | Shared-root joining and replacement-owner access | [Later source follow-up](engineering-design/24-imported-membership-adoption.md#transfer-privilege-evidence-local-source-follow-up-and-real-adapter-gate) — [published local checkpoint](engineering-design/24-imported-membership-adoption.md#root-membership-and-owner-promotion-follow-up--17-november-2026) with targeted/retry qualification; fresh app1564f8c integration481 PASS, hosted checks require the [exact approved audit policy](reference/frontend-security-exception.md) |
 | Lifecycle action/failure email | [Responsible-only scope and parity](reference/lifecycle-email.md#lifecycle-notice-parity--6-november-2026), [source checkpoint](history/lifecycle-notice-parity-checkpoint-2026-11-06.md) |
 | Find recorded work by type | [Operations filters](reference/operations.md#operation-type-filtering--10-november-2026), [checkpoint receipt](history/operations-filter-checkpoint-2026-11-10.md) |
@@ -75,6 +76,7 @@ Earlier dated preservation receipts remain historical evidence.
 | OKE/PostgreSQL versions and node image resolution | [Protected variables and staging-qualified image promotion](how-to/platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` in both environments; live qualification pending |
 | App ingress and recovery-console source restrictions | [Shared allowlist contract](engineering-design/06-platform-and-delivery.md#shared-inbound-source-allowlist--13-november-2026) — one private environment input; live enforcement pending |
 | Create/import bootstrap handoff and copy fields | [Public bootstrap handoff](reference/tenancy-onboarding.md#public-bootstrap-handoff--12-november-2026), [complete action and field dictionary](reference/tenancy-onboarding.md#complete-contract-field-dictionary) |
+| External OCI tenancy import | [Operator handoff and owner mapping](how-to/external-tenancy-import-operator.md), [destination membership verification](engineering-design/08-oci-sdk-call-design.md#external-import-destination-proof) |
 | Maintained container base, isolated qualification and security gate | [Container development](how-to/container-development.md) |
 | Run the application | [Local HTTPS setup](reference/local-application.md) — saved PostgreSQL 18.7 preview and separate [OCI development setup](reference/local-application.md#local-oci-provider-development) |
 | Manual required-user presence checks | [Current check fields, authority and ER](reference/user-presence-checks.md) |
@@ -113,6 +115,7 @@ Recovery predicate grammar, permanent-signer audit gate and held worker/transpor
 - [Clean laptop creation qualification](how-to/real-oci-test-manifest.md#clean-laptop-creation-qualification--2-december-2026-et) — user-initiated creation in Phoenix reached Active with 43 verified steps and no holds or repairs.
 - [Development IAM and disposable Vault qualification](how-to/laptop-oci-development.md#development-iam-and-vault-qualification--30-november-2026) — policy-only apply, zero-change plan, scheduled test-secret deletion and remaining creation gates.
 - [Parent Vault cleanup after OCI termination](reference/tenancy-deletion.md#parent-vault-cleanup) — verified user removal, delayed whole-secret schedules and live qualification.
+- [Active import lifecycle parity](reference/tenancy-deletion.md#active-import-lifecycle-parity)
 - [Post-merge Vault policy qualification](how-to/laptop-oci-development.md#post-merge-vault-cleanup-policy-qualification) — verify the existing development grant in the protected Terraform plan.
 
 ## Source of truth
