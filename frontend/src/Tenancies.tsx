@@ -16,7 +16,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
 import type { OrganizationAction, TenancyQuery, TenancyView } from "./contracts";
 import { PersonActions } from "./PersonActions";
-import { baselineHref } from "./baselineNavigation";
+import { baselineHref, baselineUpdateAnchor } from "./baselineNavigation";
 import { followLink } from "./navigation";
 
 const statusNames: Record<string, string> = {
@@ -378,7 +378,16 @@ export function Tenancies({
                               <TenancyStatus tenancy={row} />
                               <RequiredUserSummary id={row.id} name={row.name} status={row.status} summary={row.required_users} providerMode={row.provider_mode} navigate={navigate}/>
                               <ConfigurationCheckLinks tenancy={row} navigate={navigate}/>
-                              <div className="tenancy-configuration">{row.baseline_version_id?<><a href={baselineHref(row.baseline_version_id,location.pathname)} onClick={event=>followLink(event,baselineHref(row.baseline_version_id!,location.pathname),navigate)}>Baseline v{row.baseline_version_number??"?"}</a>{data.latest_baseline_id===row.baseline_version_id?<span className={row.verified_baseline_version_id===row.baseline_version_id&&row.desired_configuration_id===row.last_verified_configuration_id?"baseline-latest":"muted"} title={row.verified_baseline_version_id===row.baseline_version_id&&row.desired_configuration_id===row.last_verified_configuration_id?(row.provider_mode === "oci" ? "Latest baseline verified in OCI" : "Latest baseline verified in simulation"):"Latest baseline selected; verification pending"}>Latest</span>:row.provider_mode !== "oci" && data.latest_baseline_version_number&&<a href={"/tenancies/"+row.id} onClick={event=>followLink(event,"/tenancies/"+row.id,navigate)} aria-label={`Update ${row.name} to baseline v${data.latest_baseline_version_number}`}>↑ v{data.latest_baseline_version_number}</a>}</>:<span className="muted">No baseline assigned</span>}{row.provider_mode !== "oci" && !!row.override_categories?.length&&<a className="override-indicator" title={"Overrides: "+row.override_categories.join(", ")} href={"/tenancies/"+row.id+"?override=1"} onClick={event=>followLink(event,"/tenancies/"+row.id+"?override=1",navigate)}>Override</a>}</div>
+                              <div className="tenancy-configuration">
+                                {row.baseline_version_id ? <>
+                                  <a href={baselineHref(row.baseline_version_id,location.pathname)} onClick={event=>followLink(event,baselineHref(row.baseline_version_id!,location.pathname),navigate)}>Baseline v{row.baseline_version_number??"?"}</a>
+                                  {data.latest_baseline_id===row.baseline_version_id
+                                    ? <span className={row.verified_baseline_version_id===row.baseline_version_id&&row.desired_configuration_id===row.last_verified_configuration_id?"baseline-latest":"muted"} title={row.verified_baseline_version_id===row.baseline_version_id&&row.desired_configuration_id===row.last_verified_configuration_id?(row.provider_mode === "oci" ? "Latest baseline verified in OCI" : "Latest baseline verified in simulation"):"Latest baseline selected; verification pending"}>Latest</span>
+                                    : (row.provider_mode !== "oci" || row.status === "active") && data.latest_baseline_version_number && <a href={`/tenancies/${row.id}#${baselineUpdateAnchor}`} onClick={event=>followLink(event,`/tenancies/${row.id}#${baselineUpdateAnchor}`,navigate)} aria-label={`Update ${row.name} to baseline v${data.latest_baseline_version_number}`}>↑ v{data.latest_baseline_version_number}</a>}
+                                </> : <span className="muted">No baseline assigned</span>}
+                                {(row.provider_mode !== "oci" || row.status === "active" && row.baseline_version_id) && !!row.override_categories?.length &&
+                                  <a className="override-indicator" title={"Overrides: "+row.override_categories.join(", ")} href={"/tenancies/"+row.id+"?override=1"} onClick={event=>followLink(event,"/tenancies/"+row.id+"?override=1",navigate)}>Override</a>}
+                              </div>
                               {hasInventoryOperation(row) && (
                                 <a
                                   className="cell-secondary"

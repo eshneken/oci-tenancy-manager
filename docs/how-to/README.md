@@ -44,6 +44,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Transferred child tenancy deletion qualification](real-oci-test-manifest.md#transferred-child-tenancy-deletion)
 - [Full OCI recovery replacement qualification](real-oci-test-manifest.md#full-oci-recovery-replacement-qualification) — managed policy, missing grants, missing account and Vault CURRENT cases.
 - [Pending shared-import adoption qualification](real-oci-test-manifest.md#shared-import-existing-user-adoption) — exact existing users, multiple/shared scopes, full lifecycle and read-only drift
+- [Employee offboarding with OCI associations](real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — reviewed child actions, partial completion and operator recovery.
 - [Hosted administrator runbooks](hosted-administration.md) — design-stage application, infrastructure, combined/settings updates and backup/restore procedures; implementation and staging walkthrough required before live use
 - [Terraform state bootstrap](terraform-state-bootstrap.md) — operator setup, [exchange rollover](terraform-state-bootstrap.md#github-exchange-client-rollout), [GitHub identity policy ownership](terraform-state-bootstrap.md#domain-owned-github-identity-policy), [named development workflow subject](terraform-state-bootstrap.md#named-development-workflow-subject), [runtime application policy delegation](terraform-state-bootstrap.md#runtime-application-policy-delegation), and [hosted reader-policy permissions](terraform-state-bootstrap.md#hosted-reader-policy-writes)
 - [Network foundation](network-foundation.md) — subnet/routing/NSG source, private shared-input rendering and platform initialization; OKE/managed PostgreSQL and optional [held Caddy ingress](caddy-ingress.md) source; live qualification pending
@@ -57,7 +58,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Manual review: configuration drift visibility](configuration-drift-runbook.md), including
   [pending real-OCI drift/repair tests and automated coverage](configuration-drift-runbook.md#pending-real-oci-manual-validation),
   plus [pending required-user presence cases](configuration-drift-runbook.md#pending-required-user-presence-qualification)
-- [Local review: lifecycle email and environment routing](lifecycle-email-runbook.md), including [additional lifecycle notices](lifecycle-email-runbook.md#additional-lifecycle-notices)
+- [Local review: lifecycle email and environment routing](lifecycle-email-runbook.md), including [OCI development and staging qualification](lifecycle-email-runbook.md#6-qualify-oci-lifecycle-notices) and [additional lifecycle notices](lifecycle-email-runbook.md#additional-lifecycle-notices)
 - [Local quality checks](local-quality-checks.md) — current backend/frontend gates and disposable integration
 - [Organization Mapping — manual test runbook](organization-mapping-runbook.md), including [return/consent correction checks](organization-mapping-runbook.md#return-and-destructive-consent-correction-review-after-installation) after deliberate installation
 - [Retired parallel Atlas Test instance](parallel-local-instance.md) — historical instructions only; current local use is8443 only, with no new instance creation

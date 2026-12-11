@@ -182,6 +182,22 @@ it("hides completed individual updates and styles the idle fleet status",async()
  expect(screen.queryByRole("button",{name:"Acknowledge"})).toBeNull();fleet.client.clear();
 });
 
+// The dashboard's fragment focuses the individual heading after the eligibility read.
+it("focuses the baseline panel when opened from its tenancy link",async()=>{
+ const previous=location.pathname+location.search+location.hash;
+ history.replaceState(null,"",`/tenancies/${tenant}#baseline-updates`);
+ try {
+  const c=mount({...preview,tenancy_id:tenant},{tenancyId:tenant,selectedId:op});
+  const heading=await screen.findByRole("heading",{name:"Baseline updates"});
+  await waitFor(()=>expect(heading).toHaveFocus());
+  expect(c.create).not.toHaveBeenCalled();
+  c.unmount();
+  c.client.clear();
+ } finally {
+  history.replaceState(null,"",previous);
+ }
+});
+
 // Changed overridden categories need explicit independent decisions before the complete batch starts.
 it("stages full-list conflict choices and starts only after every required category is reviewed",async()=>{
  const conflict:OverrideConflict={tenancy_id:tenant,tenancy_name:"Special child",old_baseline:{...version,version_number:1},overrides:{policy_override_statements:["Existing special policy"],quota_override_statements:["Existing special quota"],monthly_budget_override_amount:"500.0000"},policy_review:true,quota_review:true};

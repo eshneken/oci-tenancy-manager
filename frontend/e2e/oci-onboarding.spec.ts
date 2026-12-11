@@ -8,6 +8,62 @@ const time="2026-11-30T12:00:00Z";
 const child="ocid1.tenancy.oc1..syntheticchildwithalongidentifierfortheocionboardingfixture";
 const parent="ocid1.tenancy.oc1..syntheticparentwithalongidentifierfortheocionboardingfixture";
 
+// Exercise the OCI dashboard links at desktop and phone widths without submitting any writes.
+test("OCI dashboard opens the existing baseline and override controls", async ({page})=>{
+  const baselineId="33333333-3333-4333-8333-333333333333";
+  const latestId="44444444-4444-4444-8444-444444444444";
+  const baseline={id:baselineId,version_number:1,publication_mode:"oci",content:{
+    policy_statements:["Allow group Example to read all-resources in tenancy"],
+    quota_statements:["set example quota example-count to 1 in tenancy"],
+    monthly_budget_amount:"150",budget_currency:"USD",
+  }};
+  const tenant={id,name:"Synthetic OCI child",tenancy_ocid:child,parent_tenancy_ocid:parent,
+    home_region:"us-ashburn-1",kind:"individual",status:"active",origin:"create",
+    provider_mode:"oci",baseline_version_id:baselineId,baseline_version_number:1,
+    override_categories:["budget"],member_count:1,verified_at:time,created_at:time,cleanup_count:0};
+  const writes:string[]=[];
+  await page.route("**/api/**", async route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(path==="/api/session" || path==="/api/session/activity"){
+      return route.fulfill({json:{display_name:"Synthetic operator",workspace_id:"synthetic",expires_at:"2099-01-01T00:00:00Z"}});
+    }
+    if(request.method()!=="GET") writes.push(path);
+    if(path==="/api/tenancies") return route.fulfill({json:{provider_mode:"oci",items:[tenant],
+      total:1,page:1,pages:1,page_size:10,total_tenancies:1,individual_count:1,shared_count:0,
+      pending_count:0,issue_count:0,latest_baseline_id:latestId,latest_baseline_version_number:2}});
+    if(path==="/api/tenancies/"+id) return route.fulfill({json:{tenancy:tenant,memberships:[],people:[],compartment_parents:[]}});
+    if(path==="/api/configuration/updates/preview") return route.fulfill({json:{baseline:{...baseline,id:latestId,version_number:2},blockers:[],ready_count:1}});
+    if(path==="/api/configuration/overrides/"+id) return route.fulfill({json:{tenancy_id:id,
+      tenancy_name:tenant.name,tenancy_revision:1,baseline,configuration:null,can_edit:true,
+      values:{policy_override_statements:null,quota_override_statements:null,monthly_budget_override_amount:"200"}}});
+    return route.fulfill({status:404,json:{code:"NOT_FOUND"}});
+  });
+  for(const width of [1280,390]){
+    await page.setViewportSize({width,height:900});
+    await page.goto("/tenancies");
+    await page.getByRole("link",{name:"Synthetic OCI child",exact:true}).click();
+    await expect(page).toHaveURL(new RegExp(`/tenancies/${id}$`));
+    await expect(page.getByRole("heading",{name:"Synthetic OCI child",level:1})).toBeInViewport();
+    await page.goBack();
+    await page.getByRole("link",{name:"Update Synthetic OCI child to baseline v2"}).click();
+    await expect(page).toHaveURL(/#baseline-updates$/);
+    const heading=page.getByRole("heading",{name:"Baseline updates",exact:true});
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    const update=page.getByRole("button",{name:"Update to baseline v2"});
+    await expect(update).toBeEnabled();
+    await expect(update).toBeInViewport();
+    await page.reload();
+    await expect(heading).toBeFocused();
+    await page.goBack();
+    await page.getByRole("link",{name:"Override",exact:true}).click();
+    const editor=page.getByRole("dialog",{name:"Tenancy overrides"});
+    await expect(editor.getByRole("textbox",{name:"Monthly budget override (USD)"})).toHaveValue("200");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+  expect(writes).toEqual([]);
+});
+
 // Browser-route fixtures exercise real rendered controls without a live API, DB or OCI identity.
 test("OCI handoff preserves drafts and scoped retry at desktop and phone widths",async({page})=>{
   const errors:string[]=[],unhandled:string[]=[],commands:Record<string,unknown>[]=[];
@@ -101,7 +157,12 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
     }
     await route.fulfill({json});
   });
+  const readyHandoff=view;
+  view={...readyHandoff,machine_wait:true,available_actions:[]};
   await page.goto("/tenancies/"+id);
+  await expect(page.getByRole("heading",{name:"Waiting for OCI",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Verify handoff",exact:true})).toHaveCount(0);
+  view=readyHandoff;
   await expect(page.getByRole("heading",{name:"Administrator action required"})).toBeVisible();
   await expect(page.getByRole("button",{name:"Use simulated handoff"})).toHaveCount(0);
   await expect(page.getByLabel("Tenancy OCID",{exact:true})).toHaveValue(child);
@@ -146,6 +207,13 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   await expect(page.locator(".onboarding-targets strong")).toHaveText(["Bootstrap user","Activation administrator"]);
   const confirm=page.getByRole("checkbox",{name:/I confirm the exact temporary accounts/});
   await expect(page.getByRole("button",{name:"Start setup",exact:true})).toBeDisabled();
+  await confirm.check();
+  view={...reviewed,revision:reviewed.revision+1,can_act:false,available_actions:[]};
+  await expect(page.getByRole("button",{name:"Start setup",exact:true})).toHaveCount(0,{timeout:7000});
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByText("The responsible administrator must complete the next setup action.")).toBeFocused();
+  view={...reviewed,revision:reviewed.revision+2,can_act:true};
+  await expect(page.getByRole("button",{name:"Start setup",exact:true})).toBeDisabled({timeout:7000});
   await confirm.check();
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:900});

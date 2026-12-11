@@ -331,10 +331,16 @@ class NotificationDeliveryWorker:
         ):
             return "blocked", "EMAIL_RESPONSIBLE_ADMIN_UNAVAILABLE"
         try:
-            recipient = self.policy_loader().guard(intent.route)
+            recipient = self.policy_loader().guard_lifecycle(
+                intent.route,
+                initiated=op.get("initiating_actor_subject") == op["responsible_actor_subject"],
+            )
         except EmailPolicyBlocked:
             return "blocked", "EMAIL_ROUTE_BLOCKED"
-        if intent.delivery_recipient != recipient:
+        if (
+            intent.route.original_email != intent.original_recipient
+            or intent.delivery_recipient != recipient
+        ):
             raise ValueError("NOTIFICATION_ROUTE_INVALID")
         if intent.application_origin != self.application_origin:
             return "blocked", "EMAIL_APPLICATION_ORIGIN_CHANGED"

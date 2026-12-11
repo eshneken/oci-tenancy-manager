@@ -128,9 +128,16 @@ class OciSharedMemberWorker:
         state = registry_state(connection, self.workspace)
         person = state.people.get(intent.target.person_id)
         child = state.tenancies.get(intent.pending_tenancy_id)
+        # Multiple child jobs can reserve the same people only inside the same offboarding plan.
+        offboarding_parent = getattr(intent, "oci_offboarding_parent", None)
+        reservation = offboarding_parent or identifier
+        if offboarding_parent:
+            from otm.tenancies.offboarding_oci import require_offboarding_child
+
+            require_offboarding_child(connection, state, intent, identifier)
         if (
             state.controls.get(intent.target.person_id, {}).get("pending_operation_id")
-            != identifier
+            != reservation
             or child is None
             or child["operation_id"] != identifier
             or child["provider_mode"] != "oci"
@@ -147,7 +154,7 @@ class OciSharedMemberWorker:
         if intent.action == "remove_member":
             self._removal_link(state, intent, child, links)
         elif intent.action == "transfer_owner":
-            self._transfer_links(state, intent, child, links, identifier)
+            self._transfer_links(state, intent, child, links, reservation)
         else:
             contact = intent.email_contacts.owner
             self.runtime.oracle_mail().guard(contact)
@@ -1057,6 +1064,10 @@ class OciSharedMemberWorker:
                 )
             )
 
+            notifications = getattr(self.authority, "notifications", None)
+            if notifications is not None:
+                notifications.stage_operation(connection, row, stamp)
+
     # Publish a sanitized audit outcome; private OCI IDs remain in the protected step inputs.
     def _outcome(self, connection, identifier, stamp, code, *, action="join_shared"):
         data = OrganizationActionOutcome(
@@ -1118,6 +1129,9 @@ class OciSharedMemberWorker:
                 updated_at=stamp,
             )
         )
+        notifications = getattr(self.authority, "notifications", None)
+        if notifications is not None:
+            notifications.stage_operation(connection, row, stamp)
         connection.execute(
             update(tenancy)
             .where(

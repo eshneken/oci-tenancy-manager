@@ -569,7 +569,7 @@ function Responsibility({operation,expired}:{operation:OperationSummary;expired:
     <h2 id="operation-responsibility-title" ref={panelHeading} tabIndex={-1}>Administrator responsibility</h2>
     <dl className="operation-facts"><div><dt>Initiated by</dt><dd>{operation.initiated_by??"Not recorded"}</dd></div><div><dt>Responsible administrator</dt><dd>{operation.responsible_administrator_name??"Not recorded"}</dd></div></dl>
     {notice&&<p ref={status} role="status" tabIndex={-1} className="notice">{notice}</p>}
-    {operation.can_take_responsibility&&operation.responsibility_revision!=null&&<button ref={launch} className="button secondary" onClick={open}>Take responsibility</button>}
+    {operation.can_take_responsibility&&operation.responsibility_revision!=null&&<button ref={launch} className="button primary" onClick={open}>Take responsibility</button>}
     <dialog ref={dialog} className="workflow-dialog" aria-labelledby="take-responsibility-title" onCancel={event=>{event.preventDefault();close();}}>
       <h2 id="take-responsibility-title" ref={heading} tabIndex={-1}>Take responsibility?</h2>
       <p>You will become the administrator responsible for continuing this operation. Current responsible administrator: {target?.name}.</p>

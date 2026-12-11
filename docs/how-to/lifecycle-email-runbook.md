@@ -126,7 +126,26 @@ SMTP/browser fixtures cover these conditions:
   truncate attempts fail. Owned test organization reset preserves outbox/operation/audit and refuses
   pending/sending email; it is not a cleanup command for notification history.
 
-## 6. Exercise both offline release paths
+## 6. Qualify OCI lifecycle notices
+
+In OCI development on 8445, the existing worker submits application notices to the instance’s
+loopback Mailpit. Wait for a new operator-action or terminal failure on a disposable tenancy
+operation, then compare its notification row in Operations with the matching Mailpit entry. An
+offboarding failure produces a single parent notice even when more than one child fails. Provider-only
+waits do not trigger notices. A resumed operation can notify its responsible administrator if it reaches
+a new state that requires action. Oracle-generated mail uses the separate
+activation/contact route and is not captured by Mailpit.
+
+For hosted staging qualification, use an OCI Email Delivery endpoint over TLS. Before enabling
+delivery in hosted staging, configure the approved sender, OCI SMTP username, a trusted
+secret reference for the SMTP password, and the single approved test administrator mailbox.
+Qualify submission and verify the effective destination in a real inbox. For an interactive
+lifecycle notice, the initiating administrator must still hold the same active grant and be
+responsible for the operation. Scheduled jobs and configured owner, manager and OCI contact
+destinations use the designated test administrator mailbox. Production uses the normal intended
+recipient. A route change blocks existing queued notices instead of retargeting them.
+
+## 7. Exercise both offline release paths
 
 The tracked hosted templates intentionally omit operational recovery-console networks. Validating
 those templates directly is expected to return RELEASE_SETTINGS_REJECTED. First supply the approved

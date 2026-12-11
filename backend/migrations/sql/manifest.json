@@ -82,6 +82,8 @@
     "0077-oci-external-import.sql": "29b89acc6f61e1a304d8ebf289ce970a39d9de3a86d43026fc99dd2e7bb31646",
     "0078-oci-individual-import-adoption.sql": "152dd2a2a68c28f35e1d8dfd3bb2dba2a330dbf3f685e87a89821e9e199670bb",
     "0079-oci-adopted-member-lifecycle.sql": "20d42e9a04be80bf90987c81dcda64b7599cbbd23af5ba82cd0810d064e9d453",
-    "0080-oci-import-termination.sql": "d160590c59f3e3a1ca6ae3618f265159c2cb3b11cc95ab0938097b05164fd469"
+    "0080-oci-import-termination.sql": "d160590c59f3e3a1ca6ae3618f265159c2cb3b11cc95ab0938097b05164fd469",
+    "0081-oci-offboarding.sql": "44e4f5828fc63179574e158e81009dbd67ab4b04e8d4679d221e9b73804fa60f",
+    "0082-oci-onboarding-takeover.sql": "73bfb1cd47e8b15676b9ad56d2414583d7a478b62b115b01bee722de0ba138f8"
   }
 }

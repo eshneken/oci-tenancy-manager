@@ -760,7 +760,13 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
         *,
         deletion_plan=None,
         request_digest=None,
+        offboarding_parent=None,
+        operation_id=None,
     ):
+        if command.action == "offboard_person":
+            from otm.tenancies.offboarding_oci import admit_offboarding
+
+            return admit_offboarding(self, connection, state, command, person, principal, at)
         if deletion_plan is not None and self.termination is not None:
             return self.termination.admit(
                 connection,
@@ -771,6 +777,8 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
                 at,
                 plan=deletion_plan,
                 request_digest=request_digest,
+                offboarding_parent=offboarding_parent,
+                operation_id=operation_id,
             )
         removing = command.action == "remove_member"
         transferring = command.action == "transfer_owner"
@@ -865,8 +873,9 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
             .mappings()
             .one()
         )
-        identifier, event_id = uuid4(), uuid4()
+        identifier, event_id = operation_id or uuid4(), uuid4()
         intent = OrganizationIntent(
+            oci_offboarding_parent=offboarding_parent,
             oci_shared_member=None
             if transferring
             else ("consolidated-remove-1" if removing else SHARED_MEMBER_PROFILE),
@@ -886,7 +895,7 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
                 person_id=person.id,
                 display_name=person.full_name or person.email,
             ),
-            person_was_absent=person.absence_review,
+            person_was_absent=bool(offboarding_parent) or person.absence_review,
             person_was_manager=person.known_manager,
             pending_tenancy_id=child["id"],
             pending_association_id=associations[0].id if associations else uuid4(),
@@ -951,7 +960,7 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
                     else (person.id,)
                 ),
             )
-            .values(pending_operation_id=identifier)
+            .values(pending_operation_id=offboarding_parent or identifier)
         )
         connection.execute(
             update(tenancy)
