@@ -294,7 +294,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 
 - [Caddy HTTP-01 ingress](how-to/caddy-ingress.md) and [accepted design](engineering-design/25-https-ingress-and-certificates.md) — held source and portable, hardened local Pebble protocol tests; [two exact image-risk exceptions](reference/caddy-security-exceptions.md) approved with continuous official-update checks; targeted policy/native validation passes; hosted execution and live qualification remain pending.
 
-- [Caddy image-risk acceptance](reference/caddy-security-exceptions.md) — 15-November exact official-build exceptions; retained availability risks, latest-release checks and continuous update requirements.
+- [Caddy image security](reference/caddy-security-exceptions.md) — patched dependency build, scan policy, continuous upstream checks and historical official-image exceptions.
 
 - [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
 
