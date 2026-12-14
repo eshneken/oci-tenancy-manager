@@ -49,7 +49,7 @@ run "enhanced_public_api_and_private_arm_attachments" {
   assert {
     condition = (
       data.oci_containerengine_cluster_option.supported.compartment_id == null &&
-      data.oci_containerengine_node_pool_option.supported.compartment_id == var.compartment_ocid
+      data.oci_containerengine_node_pool_option.supported[0].compartment_id == var.compartment_ocid
     )
     error_message = "Keep cluster options regional and bind node-pool options to the approved hosting compartment."
   }
@@ -94,8 +94,8 @@ run "launch_security_and_reviewed_pins" {
       oci_containerengine_node_pool.workers.node_config_details[0].is_pv_encryption_in_transit_enabled &&
       oci_containerengine_cluster.app.kubernetes_version == "v1.37.1" && oci_containerengine_node_pool.workers.kubernetes_version == "v1.37.1" &&
       oci_containerengine_node_pool.workers.node_source_details[0].image_id == "ocid1.image.oc1.iad.syntheticarmimage" &&
-      data.oci_containerengine_node_pool_option.supported.node_pool_os_arch == "AARCH64" &&
-      data.oci_containerengine_node_pool_option.supported.node_pool_k8s_version == "v1.37.1"
+      data.oci_containerengine_node_pool_option.supported[0].node_pool_os_arch == "AARCH64" &&
+      data.oci_containerengine_node_pool_option.supported[0].node_pool_k8s_version == "v1.37.1"
     )
     error_message = "Disable IMDSv1 at launch, omit human SSH keys, encrypt attachments and use only the exact ARM/version pins."
   }
@@ -168,10 +168,10 @@ run "reject_unavailable_native_cni" {
 run "reject_unavailable_a1_shape" {
   command = plan
   override_data {
-    target = data.oci_containerengine_node_pool_option.supported
+    target = data.oci_containerengine_node_pool_option.supported[0]
     values = { shapes = ["VM.Standard.E5.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic ARM", source_type = "IMAGE" }] }
   }
-  expect_failures = [data.oci_containerengine_node_pool_option.supported]
+  expect_failures = [data.oci_containerengine_node_pool_option.supported[0]]
 }
 run "reject_image_outside_qualified_options" {
   command = plan
@@ -179,7 +179,7 @@ run "reject_image_outside_qualified_options" {
     qualified_node_image = { image_ocid = "ocid1.image.oc1.iad.syntheticarmimage", kubernetes_version = "v1.37.1", architecture = "AARCH64", os_major = "8" }
   }
   override_data {
-    target = data.oci_containerengine_node_pool_option.supported
+    target = data.oci_containerengine_node_pool_option.supported[0]
     values = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.anotherimage", source_name = "Another image", source_type = "IMAGE" }] }
   }
   expect_failures = [oci_containerengine_cluster.app]
@@ -224,8 +224,8 @@ run "reject_missing_cluster_catalog" {
 run "reject_missing_node_catalog" {
   command = plan
   override_data {
-    target = data.oci_containerengine_node_pool_option.supported
+    target = data.oci_containerengine_node_pool_option.supported[0]
     values = { shapes = [], sources = [] }
   }
-  expect_failures = [data.oci_containerengine_node_pool_option.supported]
+  expect_failures = [data.oci_containerengine_node_pool_option.supported[0]]
 }

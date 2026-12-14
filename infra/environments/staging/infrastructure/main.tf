@@ -38,13 +38,14 @@ output "network" {
 
 # Exact version comes from Actions; image is resolved in staging or bound to its qualified record.
 module "oke" {
-  source               = "../../../modules/oke"
-  environment          = "staging"
-  compartment_ocid     = var.hosting_compartment_ocid
-  network              = module.network.network
-  oke                  = merge(var.oke, { kubernetes_version = var.oke_kubernetes_version })
-  worker_cloud_init    = var.worker_cloud_init
-  qualified_node_image = var.qualified_node_image
+  source                        = "../../../modules/oke"
+  environment                   = "staging"
+  compartment_ocid              = var.hosting_compartment_ocid
+  network                       = module.network.network
+  oke                           = merge(var.oke, { kubernetes_version = var.oke_kubernetes_version })
+  worker_cloud_init             = var.worker_cloud_init
+  qualified_node_image          = var.qualified_node_image
+  operator_qualified_node_image = var.operator_qualified_node_image
 }
 
 # Operational endpoints/IDs remain private and contain no kubeconfig token or signing material.

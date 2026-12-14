@@ -336,7 +336,7 @@ def federate(directory, target, environment, values, *, lifetime_minutes=60):
 
 
 # Fetch operator-visible values from a fixed GitHub API endpoint without expanding them in a step.
-# Only cloud-init is optional. A failed required read or a malformed response stops the plan.
+# Missing cloud-init or a staging image pin is allowed; other failed reads stop the plan.
 def hosted_variables(values, environment):
     token = values.get("OTM_HOSTED_INPUT_READER_TOKEN", "")
     if not token or len(token) > 8192 or any(char.isspace() for char in token):
@@ -348,11 +348,14 @@ def hosted_variables(values, environment):
         "X-GitHub-Api-Version": "2022-11-28",
     }
     inputs = {}
-    for name in ("OTM_ALLOWED_CIDRS", "OTM_PUBLIC_HOSTNAME", "OTM_WORKER_CLOUD_INIT"):
+    optional = ("OTM_WORKER_CLOUD_INIT",)
+    if environment == "staging":
+        optional += ("OTM_STAGING_QUALIFIED_NODE_IMAGE",)
+    for name in ("OTM_ALLOWED_CIDRS", "OTM_PUBLIC_HOSTNAME", *optional):
         try:
             result = request_json(prefix + name, headers)
         except urllib.error.HTTPError as error:
-            if name == "OTM_WORKER_CLOUD_INIT" and error.code == 404:
+            if name in optional and error.code == 404:
                 continue
             raise
         if (
@@ -373,6 +376,18 @@ def render_inputs(directory, inputs, values):
     candidate = {**inputs, "oci_auth": "ResourcePrincipal"}
     if environment != "development":
         hosted = hosted_variables(values, environment)
+        operator_pin = hosted.get("OTM_STAGING_QUALIFIED_NODE_IMAGE")
+        if environment == "staging" and operator_pin is not None:
+            pin = decode_json(operator_pin.encode(), limit=1024)
+            if not isinstance(pin, dict) or set(pin) != {
+                "image_ocid",
+                "image_name",
+                "kubernetes_version",
+            }:
+                raise ValueError("OPERATOR_IMAGE_PIN_INVALID")
+            if any(not isinstance(value, str) or not value for value in pin.values()):
+                raise ValueError("OPERATOR_IMAGE_PIN_INVALID")
+            candidate["operator_qualified_node_image"] = pin
         hostname = hosted["OTM_PUBLIC_HOSTNAME"]
         if inputs["atlas_sso"]["callback_url"] != f"https://{hostname}/api/auth/sso/callback":
             raise ValueError("HOSTED_CALLBACK_HOST_MISMATCH")
@@ -433,6 +448,7 @@ _PLAN_DIAGNOSTIC_ADDRESSES = {
     "module.network.oci_bastion_bastion.database[0]",
     "module.oke.data.oci_containerengine_cluster_option.supported",
     "module.oke.data.oci_containerengine_node_pool_option.supported",
+    "module.oke.data.oci_containerengine_node_pool_option.supported[0]",
     "module.oke.data.oci_identity_availability_domains.hosting",
     "module.oke.oci_containerengine_cluster.app",
     "module.oke.oci_containerengine_node_pool.workers",

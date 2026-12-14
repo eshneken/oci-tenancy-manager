@@ -131,3 +131,27 @@ variable "qualified_node_image" {
     error_message = "The staging image record must match the selected version, A1 architecture and OS major."
   }
 }
+
+# Staging operator qualification from the Ashburn OKE ARM64 catalog; mutually exclusive with the promotion pin.
+variable "operator_qualified_node_image" {
+  description = "Exact Oracle Linux ARM64 OKE build pinned by the staging operator from Ashburn's catalog."
+  type = object({
+    image_ocid         = string
+    image_name         = string
+    kubernetes_version = string
+  })
+  default = null
+  validation {
+    condition = var.operator_qualified_node_image == null ? true : (
+      var.environment == "staging" &&
+      var.qualified_node_image == null &&
+      can(regex("^ocid1[.]image[.]oc1[.]iad[.][a-z0-9]{1,220}$", var.operator_qualified_node_image.image_ocid)) &&
+      var.operator_qualified_node_image.kubernetes_version == var.oke.kubernetes_version &&
+      can(regex(
+        "^Oracle-Linux-${var.oke.node_os_major}[.][0-9]+-aarch64-[0-9]{4}[.][0-9]{2}[.][0-9]{2}-[0-9]+-OKE-${replace(trimprefix(var.oke.kubernetes_version, "v"), ".", "[.]")}-[0-9]+$",
+        var.operator_qualified_node_image.image_name
+      ))
+    )
+    error_message = "Supply an exact Ashburn Oracle Linux ARM64 operator pin matching the staging OS major and Kubernetes patch, without a promotion pin."
+  }
+}
