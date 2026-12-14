@@ -74,6 +74,16 @@ run "approved_writes_are_bound_to_exact_staging_policies" {
     )
     error_message = "An approved writer may get, create, or update only the named database-provisioning policy in the exact hosted compartment."
   }
+
+  assert {
+    condition = [
+      for statement in oci_identity_policy.workflow_platform[0].statements :
+      statement if strcontains(statement, " inspect compartments ")
+      ] == [
+      "Allow any-user to inspect compartments in compartment otm-staging where all {request.principal.type = 'identityfederateddomainapp', request.principal.domain.id = 'ocid1.domain.oc1..synthetic', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-staging.yml@refs/heads/master', request.principal.ext_environment = 'staging', any {request.operation = 'GetCompartment', request.operation = 'ListAvailabilityDomains', request.operation = 'ListFaultDomains', request.operation = 'GetNodePoolOptions'}}"
+    ]
+    error_message = "The protected staging workflow may inspect compartments only for the scoped host and listed operations."
+  }
 }
 
 run "development_cannot_enable_hosted_policy_writes" {

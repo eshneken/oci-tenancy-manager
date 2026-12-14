@@ -1,5 +1,5 @@
-# These regional catalog reads use the provider's region. The optional compartment filter
-# requires a separate catalog authorization check; actual OKE resources remain compartment-scoped.
+# Cluster options use only the provider's region. The GitHub resource principal uses its
+# hosting compartment for node-pool options and resource provisioning.
 data "oci_containerengine_cluster_option" "supported" {
   cluster_option_id              = "all"
   should_list_all_patch_versions = true
@@ -13,6 +13,7 @@ data "oci_containerengine_cluster_option" "supported" {
 
 data "oci_containerengine_node_pool_option" "supported" {
   node_pool_option_id            = "all"
+  compartment_id                 = var.compartment_ocid
   node_pool_k8s_version          = var.oke.kubernetes_version
   node_pool_os_arch              = "AARCH64"
   should_list_all_patch_versions = true
