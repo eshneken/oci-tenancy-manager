@@ -84,6 +84,10 @@ variables {
 run "fixed_environment_network" {
   command = plan
   assert {
+    condition     = data.oci_objectstorage_namespace.target.compartment_id == null
+    error_message = "Read the caller's namespace without requiring cross-tenancy lookup permission."
+  }
+  assert {
     condition     = output.cluster.environment == "production" && output.network.environment == "production" && output.network.subnets.api.cidr == "10.81.1.0/24" && length(output.network.nsg_ids) == 6
     error_message = "The fixed environment root must compose its own private topology and service groups."
   }

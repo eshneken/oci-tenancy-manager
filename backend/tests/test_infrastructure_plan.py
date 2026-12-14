@@ -756,6 +756,7 @@ def test_prepare_full_plan(monkeypatch, environment, component, fault):
                 {"terraform_version": "1.0.0" if fault == "version" else "1.15.5"}
             ).encode()
         if arguments[0] == "plan":
+            assert ("-json" in arguments) == (environment in {"development", "staging"})
             if fault == "plan":
                 raise ValueError("TERRAFORM_PLAN_COMMAND_FAILED")
             (directory / "plan.tfplan").write_bytes(b"synthetic-plan")
@@ -1192,12 +1193,18 @@ def test_group_read_checks(monkeypatch):
     assert checks["native_list_groups"] == "error" and checks["domain_list_groups"] == "mismatch"
 
 
-# A failed development plan exposes only recognized metadata across concurrent provider errors.
+# A failed plan exposes only recognized metadata across concurrent provider and input errors.
 def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
     address = "module.atlas_sso.oci_identity_domains_grant.atlas_assignment"
     diagnostics = [
         (address, "403-Forbidden, private value", "Operation Name: GetGrant "),
         ("unpublished-address", "Http Status Code: 404. private", "Operation Name: Unpublished"),
+        (
+            "module.oke.data.oci_containerengine_node_pool_option.supported",
+            "403-Forbidden, private value",
+            "Operation Name: GetNodePoolOptions",
+        ),
+        ("unpublished-address", "Invalid value for input variable", "Private Terraform expression"),
     ]
     events = [
         json.dumps(
@@ -1224,6 +1231,17 @@ def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == {
         "terraform_plan_errors": [
             {"resource": address, "operation": "GetGrant", "http_status": 403},
+            {
+                "resource": "module.oke.data.oci_containerengine_node_pool_option.supported",
+                "operation": "GetNodePoolOptions",
+                "http_status": 403,
+            },
+            {
+                "resource": "unknown",
+                "operation": "unknown",
+                "http_status": None,
+                "kind": "invalid_input",
+            },
             {"resource": "unknown", "operation": "unknown", "http_status": 404},
         ]
     }

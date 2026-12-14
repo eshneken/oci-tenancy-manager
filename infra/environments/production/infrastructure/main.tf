@@ -6,9 +6,9 @@ provider "oci" {
   config_file_profile = var.oci_auth == "SecurityToken" ? var.oci_profile : null
 }
 
-# As in bootstrap, namespace agreement is a sanity check, not principal/compartment authorization.
+# Compare the caller's namespace with the approved target. A compartment query would require
+# separate cross-tenancy namespace lookup permission; the workflow already verifies the principal.
 data "oci_objectstorage_namespace" "target" {
-  compartment_id = var.target.tenancy_ocid
   lifecycle {
     postcondition {
       condition     = self.namespace == var.target.object_storage_namespace
