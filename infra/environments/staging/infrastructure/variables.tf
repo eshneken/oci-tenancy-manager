@@ -154,6 +154,25 @@ variable "qualified_node_image" {
   }
 }
 
+# Staging operator qualification from the Ashburn OKE ARM64 catalog; mutually exclusive with the promotion pin.
+variable "operator_qualified_node_image" {
+  description = "Exact Oracle Linux ARM64 OKE build pinned by the staging operator from Ashburn's catalog."
+  type = object({
+    image_ocid         = string
+    image_name         = string
+    kubernetes_version = string
+  })
+  default = null
+  validation {
+    condition = var.operator_qualified_node_image == null ? true : (
+      var.target.region == "us-ashburn-1" &&
+      var.qualified_node_image == null &&
+      var.operator_qualified_node_image.kubernetes_version == var.oke_kubernetes_version
+    )
+    error_message = "Supply an exact Ashburn Oracle Linux ARM64 operator pin matching the staging OS major and Kubernetes patch, without a promotion pin."
+  }
+}
+
 # OCI Vault generates the initial password. This input selects the PostgreSQL administrator username.
 variable "database_administrator" {
   type = object({

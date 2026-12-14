@@ -50,7 +50,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Network foundation](network-foundation.md) — subnet/routing/NSG source, private shared-input rendering and platform initialization; OKE/managed PostgreSQL and optional [held Caddy ingress](caddy-ingress.md) source; live qualification pending
 - [Enhanced OKE and worker bootstrap](oke-foundation.md) — source-restricted public API, private ARM node/pod bindings, optional cloud-init via protected Environment variables and pending Falcon ARM64 qualification
 - [OKE traffic matrix](oke-network-traffic.md) — explicit control/CNI/DNS/egress rules, optional Caddy backend/health rules and pending job-specific admission
-- [Platform versions and image selection](platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` pins, automatic image resolution and private staging-to-production image handoff
+- [Platform versions and image selection](platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` pins, automatic image resolution, staging operator pins and private staging-to-production image handoff
 - [Pending credential-security qualification](real-oci-test-manifest.md#credential-security-lifecycles) — recovery-console CIDR boundary and 30-day automation-key retirement
 - [Local review: Required users and manual Check now](required-users-runbook.md) — fresh simulated create/import, result provenance and historical unqualified records; [inventory summary follow-up](required-users-runbook.md#inventory-summary-source-checkpoint) is ready in the upgraded main preview
 - [Replace the automation account](required-users-runbook.md#replace-the-automation-account) — guided OCI replacement, signing cutover and user recheck.

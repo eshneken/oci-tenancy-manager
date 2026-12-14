@@ -11,7 +11,9 @@ data "oci_containerengine_cluster_option" "supported" {
   }
 }
 
+# An exact operator-verified staging pin uses Compute point reads in place of the regional pool catalog.
 data "oci_containerengine_node_pool_option" "supported" {
+  count                          = var.operator_qualified_node_image == null ? 1 : 0
   node_pool_option_id            = "all"
   compartment_id                 = var.compartment_ocid
   node_pool_k8s_version          = var.oke.kubernetes_version

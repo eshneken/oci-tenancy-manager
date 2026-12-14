@@ -91,18 +91,27 @@ def mock_hosted_variables(monkeypatch):
             "OTM_ALLOWED_CIDRS": values["OTM_ALLOWED_CIDRS"],
             "OTM_PUBLIC_HOSTNAME": f"{environment}.example.test",
             "OTM_WORKER_CLOUD_INIT": values["OTM_WORKER_CLOUD_INIT"],
+            **{
+                name: values[name]
+                for name in ("OTM_STAGING_QUALIFIED_NODE_IMAGE",)
+                if name in values and environment == "staging"
+            },
         },
     )
     return reader
 
 
-# Verify bounded private reads, exact bytes and optional cloud-init without a real GitHub token.
-@pytest.mark.parametrize("missing", [None, "OTM_ALLOWED_CIDRS", "OTM_WORKER_CLOUD_INIT"])
+# Verify bounded private reads and optional staging settings without a real GitHub token.
+@pytest.mark.parametrize(
+    "missing",
+    [None, "OTM_ALLOWED_CIDRS", "OTM_WORKER_CLOUD_INIT", "OTM_STAGING_QUALIFIED_NODE_IMAGE"],
+)
 def test_read_hosted_variables(monkeypatch, capsys, mock_hosted_variables, missing):
     secret_values = {
         "OTM_ALLOWED_CIDRS": "192.0.2.4/32",
         "OTM_PUBLIC_HOSTNAME": "staging.example.test",
         "OTM_WORKER_CLOUD_INIT": "#!/bin/bash\ntrue\n",
+        "OTM_STAGING_QUALIFIED_NODE_IMAGE": '{"synthetic":true}',
     }
     values = environment_values() | {"OTM_HOSTED_INPUT_READER_TOKEN": "synthetic-reader"}
 
@@ -331,6 +340,45 @@ def test_render_inputs(tmp_path, environment):
     }
     with pytest.raises(FileExistsError):
         module.render_inputs(tmp_path, inputs, values)
+
+
+# The protected pin is staging-only and changing it changes the plan/apply binding.
+@pytest.mark.parametrize("environment", ["development", "staging", "production"])
+def test_render_operator_image_pin(tmp_path, environment):
+    values = environment_values(environment)
+    inputs = module.context(environment, "infrastructure", values)
+    key = "OTM_STAGING_QUALIFIED_NODE_IMAGE"
+    pin = {
+        "image_ocid": "ocid1.image.oc1.iad.syntheticarmimage",
+        "image_name": "Oracle-Linux-9.8-aarch64-2026.10.16-0-OKE-1.37.1-1234",
+        "kubernetes_version": "v1.37.1",
+    }
+    values[key] = json.dumps(pin)
+    _, digest = module.render_inputs(tmp_path, inputs, values)
+    staged = json.loads((tmp_path / "inputs.tfvars.json").read_bytes())
+    if environment != "staging":
+        assert "operator_qualified_node_image" not in staged
+        return
+    assert staged["operator_qualified_node_image"] == pin
+    pin["image_ocid"] = "ocid1.image.oc1.iad.otherarmimage"
+    values[key] = json.dumps(pin)
+    changed = tmp_path / "changed"
+    changed.mkdir()
+    assert module.render_inputs(changed, inputs, values)[1] != digest
+
+
+# Malformed or ambiguous operator input stops before any private candidate files are written.
+@pytest.mark.parametrize(
+    "pin",
+    ["[]", "{}", '{"image_ocid": 99, "image_name": "name", "kubernetes_version": "v1.37.1"}'],
+)
+def test_render_rejects_invalid_operator_image_pin(tmp_path, pin):
+    values = environment_values("staging")
+    inputs = module.context("staging", "infrastructure", values)
+    values["OTM_STAGING_QUALIFIED_NODE_IMAGE"] = pin
+    with pytest.raises(ValueError, match="OPERATOR_IMAGE_PIN_INVALID"):
+        module.render_inputs(tmp_path, inputs, values)
+    assert list(tmp_path.iterdir()) == []
 
 
 # Existing files and symlink leaves are never replaced when staging private material.

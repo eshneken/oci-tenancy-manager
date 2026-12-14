@@ -125,7 +125,8 @@ All settings below are documented configuration, not actual configured values.
 | `OTM_POSTGRESQL_VERSION` | Variable; reviewed two-digit managed major; platform only |
 | `OTM_PUBLIC_HOSTNAME` | Hosted Environment variable; lowercase DNS hostname for the Caddy handoff |
 | `OTM_WORKER_CLOUD_INIT` | Optional hosted Environment variable; Bash syntax checked without execution and base64-encoded only for OCI node metadata |
-| `OTM_HOSTED_INPUT_READER_TOKEN` | Hosted Environment secret; fine-grained token bound to this repository with Environments read access, used only for the three variable GETs |
+| `OTM_STAGING_QUALIFIED_NODE_IMAGE` | Optional staging-only Environment variable read privately; JSON of at most 1,024 bytes with string fields `image_ocid`, `image_name`, and `kubernetes_version`. The exact Ashburn Oracle Linux ARM64 pin excludes the promotion pin and changes the reviewed input digest. |
+| `OTM_HOSTED_INPUT_READER_TOKEN` | Hosted Environment secret; fine-grained token bound to this repository with Environments read access, used only for the allowlisted Environment variable GETs |
 
 Staging additionally requires an exact `sso_identity_domain_url` HTTPS origin in the private JSON.
 It must differ from the GitHub exchange endpoint and identifies the Default corporate SSO domain.
