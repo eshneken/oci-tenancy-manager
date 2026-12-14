@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Verify exchange or plan infrastructure. Apply consumes one separately reviewed saved plan.
+        description: Verify exchange, check catalog authorization, or plan infrastructure. Apply consumes one separately reviewed saved plan.
         required: true
         type: choice
         default: plan
-        options: [plan, verify-exchange, apply]
+        options: [plan, verify-exchange, verify-catalog, apply]
       plan_run_id:
         description: Successful plan run ID; required only for apply.
         type: string
@@ -86,6 +86,9 @@ jobs:
           case "$OTM_OPERATION" in
             verify-exchange)
               uv run --project backend python -m otm.infrastructure_plan --environment staging --component infrastructure --verify-exchange
+              ;;
+            verify-catalog)
+              uv run --project backend python -m otm.infrastructure_plan --environment staging --component infrastructure --verify-catalog
               ;;
             plan)
               uv run --project backend python -m otm.infrastructure_plan --environment staging --component infrastructure
