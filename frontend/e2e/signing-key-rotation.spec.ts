@@ -98,13 +98,14 @@ test("rotate a managed signing key through the independent native worker",async(
   await region.getByRole("link",{name:"View last completed key rotation"}).click();
   await expect(page.getByText(/Signing credential operation verified in local simulation/)).toBeVisible();
   await expect(page.getByText(/Inspection completed successfully/)).toHaveCount(0);
+  await page.getByText("History",{exact:true}).click();
   await expect(page.getByRole("heading",{name:"Replacement signer verified",exact:true}).first()).toBeVisible();
   await expect(page.getByRole("heading",{name:"Key rotation completed",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Signing-key maintenance",exact:true})).toHaveCount(0);
   for(const width of [1280,320]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.getByRole("heading",{name:"Recent events",exact:true}).scrollIntoViewIfNeeded();
+    await page.getByText("History",{exact:true}).scrollIntoViewIfNeeded();
     await page.screenshot({path:resolve(".local-dev/browser",`signing-history-${width}.png`),fullPage:true});
   }
   await page.setViewportSize({width:1280,height:900});

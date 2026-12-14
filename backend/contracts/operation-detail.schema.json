@@ -476,6 +476,20 @@
           "title": "Step Key",
           "type": "string"
         },
+        "target_label": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Label"
+        },
         "verified_at": {
           "anyOf": [
             {
@@ -876,6 +890,19 @@
       },
       "title": "Events",
       "type": "array"
+    },
+    "events_before": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Events Before"
     },
     "events_limited": {
       "title": "Events Limited",

@@ -73,8 +73,7 @@ units. If ordinary display rounding would hide a difference against the budget, 
 contract expands that row's monetary precision to four places. For example, 100.0001 over 100.0000
 must not look like two identical 100.00 values with an unexplained overrun. This is an engineering
 presentation rule to carry into the generated client, not a redesign of the approved dashboard.
-JavaScript Number conversion must not silently lose the contract's decimal precision. Equal values
-remain neutral; actual above budget is red and forecast above budget independently amber.
+JavaScript Number conversion must not silently lose the contract's decimal precision. Qualified actual spend above the observed budget is red and turns an available, qualified forecast red. Before an actual breach, a qualified forecast above budget is amber. Other equal values remain neutral.
 
 ### Monthly scope and freshness
 

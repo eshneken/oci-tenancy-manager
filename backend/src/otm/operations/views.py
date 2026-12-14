@@ -93,6 +93,7 @@ class OperationStepView(Contract):
     ]
     state: Literal["running", "verified", "needs_attention", "failed"]
     attempt_number: Generation
+    target_label: Text | None = None
     verified_at: UtcInstant | None
     safe_code: Text | None
 
@@ -200,3 +201,4 @@ class OperationDetail(Contract):
     steps: list[OperationStepView]
     events: list[OperationEventView]
     events_limited: bool
+    events_before: UUID | None = None

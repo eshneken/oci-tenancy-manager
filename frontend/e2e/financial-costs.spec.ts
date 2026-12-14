@@ -92,6 +92,16 @@ test("check a qualified child through HTTPS and the separate native worker", asy
   await page.getByText("Source details",{exact:true}).click();await expect(page.getByText("OCI calculation time",{exact:true})).toBeVisible();
   await page.screenshot({path:resolve(".local-dev/browser","cost-detail-1280.png"),fullPage:true});
   for(const width of [390,320]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:resolve(".local-dev/browser",`cost-detail-${width}.png`),fullPage:true});}
+  await page.goto("/operations/"+detailReceipt.operation_ids[0]);
+  const operationResult=page.getByRole("region",{name:"Final result"});
+  await expect(operationResult).toContainText("Current-month costs collected");
+  await expect(operationResult).toContainText("1 of 1 collected");
+  await expect(operationResult.getByRole("link",{name:"Open tenancy"})).toBeVisible();
+  await expect(page.getByRole("region",{name:"Steps and verification"}).getByText("Completed",{exact:true})).toBeVisible();
+  const history=page.getByText("History",{exact:true});
+  await expect(page.getByText("Cost collection result",{exact:true})).not.toBeVisible();
+  await history.click();
+  await expect(page.getByText("Cost collection result",{exact:true})).toBeVisible();
   // The actual worker's audit records must load and remain searchable after a real cost refresh.
   await page.getByRole("link",{name:"Audit history",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Audit history",exact:true})).toBeVisible();
@@ -104,8 +114,11 @@ test("check a qualified child through HTTPS and the separate native worker", asy
   let fixture: {state:string;actual:string;budget:string;forecast:string|null;actual_over_budget:boolean;forecast_over_budget:boolean}={state:"current",actual:"201.0000",budget:"200.0000",forecast:"320.0000",actual_over_budget:true,forecast_over_budget:true};
   await page.route("**/api/tenancies?*",async route=>{const response=await route.fetch();const body=await response.json();body.items[0].costs={...body.items[0].costs,...fixture};await route.fulfill({response,json:body});});
   await page.getByRole("link",{name:"Tenancies",exact:true}).click();await page.setViewportSize({width:1280,height:900});
-  await expect(page.locator(".cost-over")).toHaveCount(1);await expect(page.locator(".cost-forecast-over")).toHaveCount(1);
+  await expect(page.getByLabel(/^actual:.*over budget/)).toHaveClass("cost-number cost-over");
+  await expect(page.getByLabel(/^forecast:.*over budget/)).toHaveClass("cost-number cost-over");
   await page.screenshot({path:resolve(".local-dev/browser","cost-fixture-overrun-1280.png"),fullPage:true});
+  fixture={...fixture,actual:"200.0000",actual_over_budget:false};await page.reload();
+  await expect(page.getByLabel(/^forecast:.*over budget/)).toHaveClass("cost-number cost-forecast-over");
   fixture={...fixture,state:"partial",actual:"120.0000",forecast:null,actual_over_budget:false,forecast_over_budget:false};await page.reload();
   await expect(page.getByText("Forecast unavailable",{exact:true})).toBeVisible();await expect(page.locator(".cost-within")).toHaveCount(1);
   await page.screenshot({path:resolve(".local-dev/browser","cost-fixture-partial-1280.png"),fullPage:true});

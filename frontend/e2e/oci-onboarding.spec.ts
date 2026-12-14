@@ -233,7 +233,6 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   await page.goto("/operations/"+op);
   await expect(page.getByText("OCI provider.",{exact:true})).toHaveCount(0);
   await expect(page.getByText("Simulated provider.",{exact:true})).toHaveCount(0);
-  await page.getByText("Operation details and history",{exact:true}).click();
   await expect(page.getByRole("heading",{name:"Authenticate recovery password",exact:true})).toBeVisible();
   await expect(page.getByText("Simulation issue",{exact:true})).toHaveCount(0);
   for(const width of [1280,390,320]){
@@ -245,9 +244,8 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   view={...view,issue_code:"OCI_RECOVERY_PILOT_REQUIRED",available_actions:[]};
   await page.reload();
   await expect(page.getByRole("heading",{name:"Awaiting finalization",exact:true})).toBeVisible();
-  await expect(page.getByText("Stage: Finalization pending",{exact:true})).toBeVisible();
+  await expect(page.getByText("Finalization pending",{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Retry current step",exact:true})).toHaveCount(0);
-  await page.getByText("Operation details and history",{exact:true}).click();
   const historySteps=page.getByRole("region",{name:"Steps and verification"});
   await expect(historySteps.getByText("Not required",{exact:true})).toBeVisible();
   await expect(historySteps.getByText("Needs attention",{exact:true})).toHaveCount(0);

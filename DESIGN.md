@@ -245,14 +245,14 @@ Consolidated cells retain accessible actions and textual status alternatives; co
 focus and touch/tap. Do not show OCI computation time in that tooltip; retain it internally for stale-data qualification and in technical source detail. Missing/stale/prior-cycle/unverified-currency and other important data warnings
 remain visible in the row. Tooltip availability cannot become a substitute for error/status text.
 
-D41 same-read observed budget/actual/full-cycle forecast, D42 daily/manual acquisition and D43
-red-actual/amber-forecast comparisons remain binding. Desired budget remains secondary while pending;
+D41 same-read observed budget/actual/full-cycle forecast, D42 daily/manual acquisition and the
+14 December 2026 D45 forecast color update govern display. Desired budget remains secondary while pending;
 forecast never adds actual. Unqualified data cannot appear healthy. Historical financial reporting
 is post-V1. D46 records user acceptance of the final D45 consolidated dashboard; source/layout evidence remains version-specific and provider qualification remains separate.
 
 ## D45 numeric presentation — 25 October 2026
 
-Keep the same five columns. Highlight actual and forecast numbers independently against the same qualified observed budget: actual over budget red, forecast over budget amber, qualified below-budget values green, exact-at-budget or unqualified/unavailable values neutral. Grant actual240/budget200 and forecast320 must show both red actual and amber forecast. Replace redundant second-row spend badges with these number backgrounds plus screen-reader-only status and hover titles; the list has no overall warning badge. Detail may retain a highest-severity summary alongside independent values.
+Keep the same five columns. Qualified actual spend above the observed budget is red and turns an available, qualified forecast red. Before an actual breach, a qualified forecast above budget is amber. Other qualified below-budget values use green. Other exact-at-budget values and all unqualified/unavailable values stay neutral. Replace redundant second-row spend badges with these number backgrounds plus screen-reader-only status and hover titles; the list has no overall warning badge. Detail may retain a highest-severity summary alongside independent values.
 
 Keep missing/stale/prior-cycle/unverified-currency and pending-budget messages visible. The accessible cost-data tooltip exposes OTM retrieval time only as its timestamp, optionally status/cycle. Preserve OCI computation time in storage, internal freshness checks and technical detail. D45 refines D43 presentation only; D41–D42 and existing comparison/qualification remain. D46 records user acceptance of this dashboard; no application/model/schema change or real-provider qualification is implied.
 

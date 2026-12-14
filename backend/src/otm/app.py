@@ -501,12 +501,15 @@ def create_app(
 
         # A foreign operation is indistinguishable from an unknown ID; expose no raw evidence JSON.
         @app.get("/api/operations/{identifier}", response_model=OperationDetail)
-        def operation_detail(identifier: UUID, request: Request):
+        def operation_detail(identifier: UUID, request: Request, before_event: UUID | None = None):
             principal = request.user
             sessions.require_admin(principal, principal.session.workspace_id)
             try:
                 detail = operations.detail(
-                    principal.session.workspace_id, identifier, principal.actor.key
+                    principal.session.workspace_id,
+                    identifier,
+                    principal.actor.key,
+                    before_event=before_event,
                 )
                 if detail is None:
                     return JSONResponse({"code": "OPERATION_NOT_FOUND"}, status_code=404)

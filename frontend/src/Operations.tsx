@@ -10,7 +10,7 @@ import { Onboarding } from "./Onboarding";
 import { PersonActions } from "./PersonActions";
 import { SimulationInspection } from "./SimulationInspection";
 import { followLink } from "./navigation";
-import type { CreationCorrection, OperationQuery, OperationSummary } from "./contracts";
+import type { CreationCorrection, OperationDetail as RecordedOperation, OperationQuery, OperationStepView, OperationSummary } from "./contracts";
 type OperationFilters = Required<OperationQuery>;
 type OperationState = OperationSummary["state"];
 
@@ -68,17 +68,44 @@ function stamp(value: string | null) {
     : "Not recorded";
 }
 
+const ociSetupStepLabels: Record<string, string> = {
+  "oci:terminate_tenancy": "Request or verify tenancy termination",
+  "oci:console:group": "Create recovery Console group",
+  "oci:console:group_ownership": "Verify recovery Console group ownership",
+  "oci:console:perimeter": "Configure the approved network perimeter",
+  "oci:console:subject": "Bind the recovery user to Console policy",
+  "oci:console:network": "Set the approved recovery networks",
+  "oci:console:allow_conditions": "Configure recovery sign-in conditions",
+  "oci:console:deny_conditions": "Configure blocked-network conditions",
+  "oci:console:allow": "Configure the recovery allow rule",
+  "oci:console:deny": "Configure the recovery deny rule",
+  "oci:console:policy": "Verify recovery Console policy",
+  "oci:retire:bootstrap_key": "Remove the temporary bootstrap API key",
+  "oci:retire:bootstrap_user": "Remove the temporary bootstrap user",
+  "oci:retire:activation_user": "Remove the temporary activation administrator",
+  "oci:retire:bootstrap_secret": "Schedule bootstrap secret deletion",
+  "oci:recovery_replace:stage": "Prepare replacement recovery credentials",
+  "oci:recovery_replace:retire": "Retire the former recovery identity",
+  "oci:recovery_replace:create": "Create the replacement recovery user",
+  "oci:recovery_replace:grant_group": "Assign the recovery administrator group",
+  "oci:recovery_replace:grant_role": "Assign the recovery domain role",
+  "oci:recovery_replace:install": "Install the replacement password",
+  "oci:recovery_replace:authenticate": "Verify replacement recovery authentication",
+  "oci:recovery_replace:promote": "Record the verified replacement identity",
+};
+
 // Translate persisted stage tokens without inventing progress or completion percentages.
 function stageLabel(value: string) {
   if (value.startsWith("oci:baseline:")) return "Apply pinned configuration baseline";
-  if (value.startsWith("oci:console:")) return "Configure recovery Console access";
+  if (ociSetupStepLabels[value]) return ociSetupStepLabels[value];
+  if (value.startsWith("oci:recovery_replace:")) return "Recovery replacement · " + value.split(":")[2].replaceAll("_", " ");
   const access=value.match(/^oci:access:(automation|recovery|owner):(group|role|key)$/);
   if (access) return `${{automation:"Automation",recovery:"Recovery",owner:"Owner"}[access[1] as "automation"|"recovery"|"owner"]}: ${{group:"assign administrator group",role:"assign domain role",key:"upload public API key"}[access[2] as "group"|"role"|"key"]}`;
   const user=value.match(/^oci:user:(automation|recovery|owner)$/);
   if(user) return `Create ${user[1]} user`;
   const ociSteps:Record<string,string>={"oci:create_child":"Create and observe OCI child","oci:prepare_bootstrap":"Prepare temporary Vault credential","oci:prepare_automation":"Prepare permanent Vault credential","oci:prepare_recovery":"Prepare recovery Vault credential","oci:observe_child":"Observe OCI creation","oci:verify_handoff":"Verify exact child handoff","oci:verify_recovery":"Authenticate recovery password","oci:set_recovery_password":"Install recovery password"};
   if(value.startsWith("oci:")) return ociSteps[value] ?? "Verify OCI setup step";
-  return ({configuration_check_complete:"Configuration check complete",check_assigned_configuration:"Check assigned configuration"} as Record<string,string>)[value] ?? value.replaceAll("_", " ");
+  return ({inspection_complete:"Inspection complete",inspect_target:"Inspect target",configuration_check_complete:"Configuration check complete",check_assigned_configuration:"Check assigned configuration"} as Record<string,string>)[value] ?? value.replaceAll("_", " ");
 }
 
 // This recorded OCI qualification hold offers no operator action; genuine failures retain theirs.
@@ -580,6 +607,51 @@ function Responsibility({operation,expired}:{operation:OperationSummary;expired:
   </section>;
 }
 
+// State and the recorded stage are independent of provider verification and available actions.
+function operationResult(operation: OperationSummary) {
+  if (finalizationPending(operation)) return "Finalization pending";
+  if (operation.kind === "cost_collection") {
+    if (operation.state === "succeeded") return operation.target_label
+      ? "Current-month costs collected for " + operation.target_label
+      : "Current-month costs collected";
+    if (operation.state === "running") return operation.target_label
+      ? "Reading current-month costs for " + operation.target_label
+      : "Reading current-month costs";
+  }
+  return stageLabel(operation.stage);
+}
+
+// Use the same logical label in the checklist and the expanded technical evidence.
+function stepLabel(step: OperationStepView, operation: OperationSummary, phase?: string) {
+  if (step.step_key === "apply_lifecycle") {
+    return operation.provider_mode === "oci" ? operation.title ?? "Apply tenancy change" : "Apply simulated lifecycle";
+  }
+  if (step.step_key.startsWith("recovery_password:")) {
+    return phase === "setup" ? "Prepare recovery password custody" : "Rotate recovery password";
+  }
+  const labels: Record<string, string> = {
+    signing_key: "Maintain automation signing credential",
+    required_users: "Check required users, assignments and recovery policy",
+    cost: "Read current month costs",
+    configuration: "Apply managed configuration",
+    configuration_check: "Check assigned managed configuration",
+    recovery_network: "Repair approved recovery networks",
+    remove_member_groups: "Remove user group memberships",
+    delete_member_user: "Delete tenancy user",
+  };
+  return labels[step.step_key.split(":")[0]] ?? stageLabel(step.step_key);
+}
+
+// Show only recorded attempts; an unrecorded step is not an inferred plan or progress count.
+function stepStatus(step: OperationStepView, operation: OperationSummary) {
+  if (step.safe_code === "OCI_SETUP_NOT_REQUIRED") return "Not required";
+  if (step.state === "verified") return ["configuration_check", "cost_collection", "required_user_check"].includes(operation.kind) ? "Completed" : "Verified";
+  if (step.state === "failed") return "Failed";
+  if (step.state === "needs_attention") return operation.provider_mode === "oci" ? "Needs attention" : "Simulation issue";
+  if (operation.state === "running") return "Running";
+  return ["queued", "waiting"].includes(operation.state) ? "Pending" : "Incomplete";
+}
+
 // Read immutable intent and progress; completion describes only the qualified operation milestone.
 function OperationDetail({
   operationId,
@@ -637,9 +709,31 @@ function OperationDetail({
   },[detail,checkAnchor,operationId]);
 
   const back=operationReturn();
-  const HistoryContainer = operation?.guided_onboarding ? "details" : "div";
   const notFound =
     result.error instanceof ApiError && result.error.status === 404;
+  const [historyPages, setHistoryPages] = useState<RecordedOperation[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const historySummary = useRef<HTMLElement>(null);
+  // Freeze the first page when browsing older records; polling still refreshes status and steps.
+  const history = historyPages.length ? historyPages : detail ? [detail] : [];
+  const events = history.flatMap(page => page.events).slice().reverse();
+  const oldest = history.at(-1);
+  // Move only the history window; the live result remains on its own refresh cycle.
+  async function loadEarlierHistory() {
+    if (!oldest?.events_before || historyLoading) return;
+    setHistoryLoading(true);
+    setHistoryError(false);
+    try {
+      setHistoryPages([...history, await api.operation(operationId, undefined, oldest.events_before)]);
+      historySummary.current?.focus();
+    } catch (error) {
+      if (error instanceof ApiError && [401, 403].includes(error.status)) expired();
+      else setHistoryError(true);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
   const eventNames = {
     signing_key_outcome:"Signing-key maintenance",signing_key_requested:"Signing-key rotation requested",
     recovery_password_disclosed:"Recovery password requested",recovery_password_outcome:"Recovery password outcome",operation_intent: "Operation accepted",
@@ -668,13 +762,12 @@ function OperationDetail({
       </a>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">RECORDED OPERATION</span>
           <h1 ref={operationHeading} tabIndex={-1}>
             {notFound
               ? "Operation not found"
               : (operation?.title ?? (operation ? (operation.kind === "configuration_check" ? "Configuration check" : operation.kind === "inspect_import" ? "Import inspection" : kinds[operation.kind]) : "Operation"))}
           </h1>
-          <p className="technical-id">{operationId}</p>
+          {operation && <p className="muted">{operation.target_label ?? (operation.result_tenancy_id ? operation.target_tenancy_ocid : kinds[operation.kind])}{operation.initiated_by ? " · Initiated by " + operation.initiated_by : ""} · {operation.provider_mode === "oci" ? "OCI" : "Simulated"}</p>}
         </div>
         <button
           className="button secondary"
@@ -700,17 +793,24 @@ function OperationDetail({
             {operation.provider_mode !== "oci" && <p className="notice">
               <strong>Simulated provider.</strong> {simulationNotice}
             </p>}
-            <div className="operation-status">
-              <span className={"badge operation-state " + (finalizationPending(operation) || finalizationReady(operation) ? "waiting" : operation.state)}>
-                {stateLabel(operation)}
-              </span>
-              <span>Stage: {finalizationPending(operation) ? "Finalization pending" : stageLabel(operation.stage)}</span>
-              {operation.scheduled_for&&<span title="Earliest scheduled start. Existing work or recovery access may delay execution.">Scheduled start (UTC): <time dateTime={operation.scheduled_for}>{stamp(operation.scheduled_for)}</time></span>}
-            </div>
-            {operation.scheduled_for&&<p className="muted">This operation is waiting for its scheduled start. Tenancy provider work is not paused while it waits.</p>}
-            {detail.recovery_password&&<RecoveryPasswordOperation operation={operation} progress={detail.recovery_password} navigate={navigate}/>}
+            <section className="operation-panel operation-result" aria-labelledby="operation-result-title">
+              <div role="status" className="operation-result-status">
+                <div className="operation-result-header">
+                  <h2 id="operation-result-title">{["succeeded","failed","cancelled"].includes(operation.state) ? "Final result" : "Current result"}</h2>
+                  <span className={"badge operation-state " + (finalizationPending(operation) || finalizationReady(operation) ? "waiting" : operation.state)}>
+                    {stateLabel(operation)}
+                  </span>
+                </div>
+                <p className="operation-result-summary">{operationResult(operation)}</p>
+                <p className="muted">
+                  {operation.kind === "cost_collection" && operation.state === "succeeded" && <> {operation.stage.replace(/^Cost refresh complete: /, "")} · </>}
+                  {operation.completed_at && operation.state !== "needs_attention" ? "Completed " + stamp(operation.completed_at) : "Updated " + stamp(operation.updated_at)}
+                </p>
+                {operation.scheduled_for&&<p className="muted">Scheduled start (UTC): <time dateTime={operation.scheduled_for}>{stamp(operation.scheduled_for)}</time>. Existing work or recovery access may delay execution.</p>}
+              </div>
+              {operation.scheduled_for&&<p className="muted">This operation is waiting for its scheduled start. Tenancy provider work is not paused while it waits.</p>}
             {simulationIssue(operation) && operation.kind!=="recovery_password" && (
-              <p className="notice" role="status">
+              <p className="notice">
                 {operation.kind === "signing_key" ? "Signing-key maintenance is unresolved. Open the tenancy to review the original rotation and its supported resume action; provider work remains paused. No new key pair is created by resuming." : operation.kind === "recovery_network_repair" ? "The network repair has an uncertain effect. The tenancy remains reserved until independent reconciliation. Do not retry the write or start another repair." : operation.kind === "cost_collection" ? "Cost reads exhausted retries or their collection context changed. Open the tenancy to retry eligible current-month reads. No tenancy settings were changed." : operation.kind === "configuration_check" ? "The read-only check did not complete. Review configuration checks; no tenancy settings were changed." : operation.kind === "configuration_update"
                   ? "Baseline update is blocked. Open its configuration progress to review incomplete tenancies and available retries."
                   : operation.kind !== "inspect_import"
@@ -718,9 +818,9 @@ function OperationDetail({
                   : "Simulation ended with an issue. No action is required."}
               </p>
             )}
-            {operation.state === "succeeded" && (
-              <p className="notice">
-                {operation.provider_mode === "oci" ? "OCI workflow completed. Verification results are recorded below." : operation.kind === "signing_key" ? "Signing credential operation verified in local simulation. No OCI keys were changed." : operation.kind === "recovery_password" ? "Recovery password operation verified in local simulation. Review the recorded outcome above." : operation.kind === "recovery_network_repair" ? "Approved recovery networks verified in simulation. Review the separately dated user checks; no OCI resources or credentials were changed." : operation.kind === "required_user_check" ? "Simulated user check completed. Review the tenancy for presence, automation and recovery administrator assignments and recovery-policy results; completion does not establish recovery readiness. Password readiness and all effective permissions were not checked." : operation.kind === "cost_collection" ? "Cost collection completed in local simulation. Review each tenancy for partial or unqualified source data; no OCI resources were changed." : operation.kind === "configuration_check" ? "Read-only configuration check completed. Review its results for differences or categories that could not be verified; completion does not mean the configuration matches." : operation.kind === "configuration_update" ? "Baseline update verified in local simulation; no OCI resources were changed." : operation.kind === "organization_action"
+            {operation.state === "succeeded" && (operation.provider_mode !== "oci" || (!["configuration_check","recovery_password"].includes(operation.kind) && operation.result_tenancy_id)) && (
+              <p className={operation.provider_mode === "oci" ? undefined : "muted"}>
+                {operation.provider_mode === "oci" ? null : operation.kind === "signing_key" ? "Signing credential operation verified in local simulation. No OCI keys were changed." : operation.kind === "recovery_password" ? "Recovery password operation verified in local simulation. Review the recorded outcome above." : operation.kind === "recovery_network_repair" ? "Approved recovery networks verified in simulation. Review the separately dated user checks; no OCI resources or credentials were changed." : operation.kind === "required_user_check" ? "Simulated user check completed. Review the tenancy for presence, automation and recovery administrator assignments and recovery-policy results; completion does not establish recovery readiness. Password readiness and all effective permissions were not checked." : operation.kind === "cost_collection" ? "Cost collection completed in local simulation. Review each tenancy for partial or unqualified source data; no OCI resources were changed." : operation.kind === "configuration_check" ? "Read-only configuration check completed. Review its results for differences or categories that could not be verified; completion does not mean the configuration matches." : operation.kind === "configuration_update" ? "Baseline update verified in local simulation; no OCI resources were changed." : operation.kind === "organization_action"
                   ? "Local lifecycle simulation completed. Registry changes are verified; no OCI resources were changed."
                   : "Inspection completed successfully. This tenancy has not been adopted by this inspection."}
                 {!["configuration_check","recovery_password"].includes(operation.kind) && operation.result_tenancy_id && (
@@ -744,9 +844,13 @@ function OperationDetail({
             )}
             {operation.kind === "configuration_check" && <p><a href={"/configuration/drift"+(operation.result_tenancy_id?"/"+operation.result_tenancy_id+"?returnTo="+encodeURIComponent(operationHref(operationId)):"?tab=checks")} onClick={event=>followLink(event,"/configuration/drift"+(operation.result_tenancy_id?"/"+operation.result_tenancy_id+"?returnTo="+encodeURIComponent(operationHref(operationId)):"?tab=checks"),navigate)}>View configuration checks</a></p>}
             {operation.kind === "signing_key" && operation.result_tenancy_id && operation.state!=="succeeded" && <p><a href={"/tenancies/"+operation.result_tenancy_id} onClick={event=>followLink(event,"/tenancies/"+operation.result_tenancy_id,navigate)}>Review tenancy signing keys</a></p>}
+            {operation.kind === "cost_collection" && operation.provider_mode === "oci" && ["failed","needs_attention"].includes(operation.state) && <p className="muted">Review the recorded steps to see which cost reads did not complete.</p>}
+            {operation.kind === "cost_collection" && operation.result_tenancy_id && ["failed","needs_attention"].includes(operation.state) && <p><a href={"/tenancies/"+operation.result_tenancy_id} onClick={event=>followLink(event,"/tenancies/"+operation.result_tenancy_id,navigate)}>Review tenancy costs</a></p>}
+            {detail.creation_correction && <p><button ref={correctionTrigger} type="button" className="button secondary" onClick={()=>setCorrectingName(detail.creation_correction!)}>Change tenancy name</button></p>}
+            </section>
+            {detail.recovery_password&&<RecoveryPasswordOperation operation={operation} progress={detail.recovery_password} navigate={navigate}/>}
             {operation.kind==="configuration_update" &&
               <ConfigurationOperationActions operation={operation} expired={expired} navigate={navigate}/>}
-            {detail.creation_correction && <p><button ref={correctionTrigger} type="button" className="button secondary" onClick={()=>setCorrectingName(detail.creation_correction!)}>Change tenancy name</button></p>}
             {correctingName && <PersonActions personId={correctingName.person_id} initialAction="create_tenancy" creationCorrection={correctingName} expired={expired} navigate={navigate} onClose={()=>{setCorrectingName(null);(correctionTrigger.current??operationHeading.current)?.focus();}}/>}
             {operation.guided_onboarding && !nameRejected && <Responsibility key={"responsibility-"+operationId} operation={operation} expired={expired}/>}
             {operation.guided_onboarding && !nameRejected && (
@@ -769,15 +873,55 @@ function OperationDetail({
               </section>)}</div>
             </section>}
             {keyInventory && <AutomationKeys inventory={keyInventory} historical providerMode={operation.provider_mode} navigate={navigate}/>}
-            <HistoryContainer
-              className={
-                operation.guided_onboarding ? "onboarding-history" : undefined
-              }
-            >
-              {operation.guided_onboarding && (
-                <summary>Operation details and history</summary>
-              )}
+            <section className="operation-panel operation-steps" aria-labelledby="steps-title">
+              <h2 id="steps-title">Steps and verification</h2>
+              {detail.steps.length ? (
+                <ol className="operation-checklist">
+                  {detail.steps.map((step, index) => {
+                    const status = stepStatus(step, operation);
+                    const tone = status === "Not required" ? "cancelled" : step.state;
+                    return <li key={step.step_key} className={status === "Running" ? "operation-step-current" : undefined}>
+                      <span className={"operation-step-marker " + tone} aria-hidden="true">{status === "Not required" ? "–" : step.state === "verified" ? "✓" : index + 1}</span>
+                      <div><h3>{stepLabel(step, operation, detail.recovery_password?.phase)}</h3>
+                        {step.target_label && <span className="muted">{step.target_label}</span>}
+                      </div>
+                      <div className="operation-step-meta"><span className={"badge " + tone}>{status}</span>{" "}<span>Attempt {step.attempt_number}</span></div>
+                    </li>;
+                  })}
+                </ol>
+              ) : <p className="muted">No workflow steps recorded yet.</p>}
+            </section>
+            <details className="operation-panel operation-history">
+              <summary ref={historySummary}><span>History</span> <span className="muted history-count">{events.length}{oldest?.events_limited ? "+" : ""} {events.length === 1 && !oldest?.events_limited ? "event" : "events"}</span></summary>
+              {oldest?.events_before && <button type="button" className="button secondary" disabled={historyLoading} onClick={()=>void loadEarlierHistory()}>{historyLoading ? "Loading earlier events…" : "Load earlier events"}</button>}
+              {historyPages.length > 0 && <button type="button" className="button secondary" disabled={historyLoading} onClick={()=>{setHistoryPages([]);setHistoryError(false);historySummary.current?.focus();}}>Back to latest events</button>}
+              {historyError && <p className="alert" role="alert">Unable to load earlier events. Try again.</p>}
+              {oldest?.events_limited && !oldest.events_before && <p className="muted">Showing the most recent 50 events. Earlier events are not shown.</p>}
+              {events.length ? (
+                <ol className="operation-timeline operation-event-list">
+                  {events.map((event, index) => (
+                    <li key={index}>
+                      <time dateTime={event.at}>{stamp(event.at)}</time>
+                      <div><h3>{event.summary??eventNames[event.kind]}</h3>
+                        {event.safe_code && !(event.summary&&event.safe_code==="SIGNING_KEY_PROGRESS") && <p>Outcome code: <code>{event.safe_code}</code></p>}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="muted">No events recorded yet.</p>}
+              {detail.steps.some(step=>step.safe_code || step.verified_at) && <details className="operation-step-evidence">
+                <summary>Step evidence</summary>
+                <dl>
+                  {detail.steps.filter(step=>step.safe_code || step.verified_at).map(step=><div key={step.step_key}>
+                    <dt>{stepLabel(step, operation, detail.recovery_password?.phase) + (step.target_label ? " · " + step.target_label : "")}</dt>
+                    <dd>Attempt {step.attempt_number}{step.verified_at && <> · <time dateTime={step.verified_at}>{stamp(step.verified_at)}</time></>}{step.safe_code && <> · <code>{step.safe_code}</code></>}</dd>
+                  </div>)}
+                </dl>
+              </details>}
+              <details className="operation-step-evidence">
+                <summary>Operation record</summary>
               <dl className="operation-facts">
+                <div><dt>Operation ID</dt><dd className="technical-id">{operationId}</dd></div>
                 <div>
                   <dt>Target tenancy</dt>
                   <dd className="technical-id">
@@ -805,80 +949,8 @@ function OperationDetail({
                   <dd>{operation.provider_mode === "oci" ? "OCI" : "Simulated"}</dd>
                 </div>
               </dl>
-              <section
-                className="operation-panel"
-                aria-labelledby="steps-title"
-              >
-                <h2 id="steps-title">Steps and verification</h2>
-                {detail.steps.length ? (
-                  <ol className="operation-timeline">
-                    {detail.steps.map((step) => (
-                      <li key={step.step_key}>
-                        <h3>
-                          {step.step_key.startsWith("signing_key:") ? "Maintain automation signing credential" : step.step_key.startsWith("recovery_password:") ? detail.recovery_password?.phase==="setup"?"Prepare recovery password custody":"Rotate recovery password" : step.step_key.startsWith("required_users:") ? "Check required users, assignments and recovery policy" : step.step_key.startsWith("cost:") ? "Read current month costs" : step.step_key.startsWith("configuration_check:") ? "Check assigned managed configuration" : step.step_key === "inspect_target"
-                            ? "Inspect target"
-                            : step.step_key.startsWith("remove_member_groups:") ? "Remove user group memberships" : step.step_key.startsWith("delete_member_user:") ? "Delete tenancy user" : step.step_key === "apply_lifecycle"
-                              ? operation.provider_mode === "oci" && operation.title === "Transfer tenancy ownership"
-                                ? operation.title
-                                : "Apply simulated lifecycle"
-                              : stageLabel(step.step_key)}
-                        </h3>
-                        <p>
-                          <span className={"badge " + (step.safe_code === "OCI_SETUP_NOT_REQUIRED" ? "cancelled" : step.state)}>
-                            {step.safe_code === "OCI_SETUP_NOT_REQUIRED" ? "Not required" : step.state === "verified"
-                              ? ["configuration_check", "cost_collection", "required_user_check"].includes(operation.kind) ? "Completed" : "Verified"
-                              : step.state === "failed"
-                                ? "Failed"
-                                : step.state === "needs_attention"
-                                  ? operation.provider_mode === "oci" ? "Needs attention" : "Simulation issue"
-                                  : "Running"}
-                          </span>{" "}
-                          <span>Attempt {step.attempt_number}</span>
-                        </p>
-                        {step.safe_code !== "OCI_SETUP_NOT_REQUIRED" && <p>{["configuration_check", "cost_collection", "required_user_check"].includes(operation.kind) ? "Completed" : "Verified"}: {stamp(step.verified_at)}</p>}
-                        {step.safe_code && (
-                          <p>
-                            Outcome code: <code>{step.safe_code}</code>
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  <p className="muted">No workflow steps recorded yet.</p>
-                )}
-              </section>
-              <section
-                className="operation-panel"
-                aria-labelledby="events-title"
-              >
-                <h2 id="events-title">Recent events</h2>
-                <p className="muted">
-                  {detail.events_limited
-                    ? "Showing the most recent 50 events. Earlier events are not shown."
-                    : "Recorded acceptance, dispatch and workflow outcomes."}
-                </p>
-                {detail.events.length ? (
-                  <ol className="operation-timeline">
-                    {detail.events.map((event, index) => (
-                      <li key={index}>
-                        <h3>{event.summary??eventNames[event.kind]}</h3>
-                        <p>
-                          <time dateTime={event.at}>{stamp(event.at)}</time>
-                        </p>
-                        {event.safe_code && !(event.summary&&event.safe_code==="SIGNING_KEY_PROGRESS") && (
-                          <p>
-                            Outcome code: <code>{event.safe_code}</code>
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  <p className="muted">No events recorded yet.</p>
-                )}
-              </section>
-            </HistoryContainer>
+              </details>
+            </details>
           </>
         )
       )}

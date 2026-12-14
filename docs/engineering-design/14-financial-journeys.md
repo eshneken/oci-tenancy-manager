@@ -70,7 +70,7 @@ Consolidate inventory, configuration and finance into these five columns:
 | Owner / LOB | Linked current owner and configured LOB | Current owner association plus selected applied organization revision; direct manager stays searchable and available in detail |
 | Configuration | Assigned baseline, Create/Edit override, clickable configuration issue indicator | Stored desired assignment with pending/verified context, existing override flow and exact/filtered issue links; current-for-new is not the assignment |
 | Actual / Budget | Current-cycle actual and same-read observed budget in one paired cell; desired override secondary when pending | D41 coherent snapshot and independent availability; D43 red Actual over budget when qualified actual strictly exceeds observed budget |
-| Forecast | Complete cycle-end estimate, independently highlighted amber when above observed budget | D41 forecast alone, never actual+forecast; D45 independent per-value presentation and qualification |
+| Forecast | Complete cycle-end estimate. Red after a confirmed actual breach, otherwise amber if above observed budget | D41 forecast alone, never actual+forecast; D45 independent per-value presentation and qualification |
 
 Use the cost-data information control for OTM retrieval time and optional data status/cycle only; do not expose OCI computation time in this list tooltip. It must open
 on keyboard focus and touch/tap as well as hover, with accessible labels and a dismissal path; no
@@ -177,6 +177,8 @@ same target/context/generation/period guards. Source age always uses OCI computa
 a successful re-read of old values does not make them newly calculated.
 
 ## D43 accepted: separate spend and data indicators
+
+The [14 December D45 update](../decisions/design-decisions.md#forecast-color-update--14-december-2026) supersedes the forecast colors in the historical D43 and D45 decisions below.
 
 Accepted 24 October 2026, option A. For qualified comparable observations, actual spend strictly greater
 than observed budget is red/Actual over budget. Under the D45 refinement, complete cycle-end forecast strictly greater
