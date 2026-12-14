@@ -42,6 +42,7 @@ HOSTED_FIELDS = BASE_FIELDS | {
     "qualified_node_image",
     "smtp_egress",
     "caddy_ingress_enabled",
+    "database_bastion_enabled",
 }
 GROUP_OCID = re.compile(r"ocid1[.]group[.]oc1[.][a-z0-9-]*[.][a-z0-9]{1,220}")
 
@@ -319,25 +320,62 @@ def federate(directory, target, environment, values, *, lifetime_minutes=60):
     }
 
 
+# Fetch operator-visible values from a fixed GitHub API endpoint without expanding them in a step.
+# Only cloud-init is optional. A failed required read or a malformed response stops the plan.
+def hosted_variables(values, environment):
+    token = values.get("OTM_HOSTED_INPUT_READER_TOKEN", "")
+    if not token or len(token) > 8192 or any(char.isspace() for char in token):
+        raise ValueError("HOSTED_INPUT_READER_REQUIRED")
+    prefix = f"https://api.github.com/repos/{values['GITHUB_REPOSITORY']}/environments/{environment}/variables/"
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    inputs = {}
+    for name in ("OTM_ALLOWED_CIDRS", "OTM_PUBLIC_HOSTNAME", "OTM_WORKER_CLOUD_INIT"):
+        try:
+            result = request_json(prefix + name, headers)
+        except urllib.error.HTTPError as error:
+            if name == "OTM_WORKER_CLOUD_INIT" and error.code == 404:
+                continue
+            raise
+        if (
+            not isinstance(result, dict)
+            or result.get("name") != name
+            or not isinstance(value := result.get("value"), str)
+            or not value
+        ):
+            raise ValueError("HOSTED_INPUT_INVALID")
+        inputs[name] = value
+    return inputs
+
+
 # Reuse existing private renderers; caller JSON cannot override auth, versions, compartment or
 # cloud-init.
 def render_inputs(directory, inputs, values):
+    environment = inputs["target"]["environment"]
     candidate = {**inputs, "oci_auth": "ResourcePrincipal"}
+    if environment != "development":
+        hosted = hosted_variables(values, environment)
+        hostname = hosted["OTM_PUBLIC_HOSTNAME"]
+        if inputs["atlas_sso"]["callback_url"] != f"https://{hostname}/api/auth/sso/callback":
+            raise ValueError("HOSTED_CALLBACK_HOST_MISMATCH")
+        candidate["ingress_hostname"] = hostname
     candidate["identity_domain_url"] = values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
     private_write(directory / "inputs.tfvars.json", canonical(candidate))
     render_hosting_input(
         directory / "hosting.tfvars.json", values.get("OTM_HOSTING_COMPARTMENT_OCID")
     )
-    if inputs["target"]["environment"] != "development":
-        render_network_inputs(
-            directory / "network.tfvars.json", values.get("OTM_ALLOWED_SOURCE_CIDRS")
-        )
+    if environment != "development":
+        render_network_inputs(directory / "network.tfvars.json", hosted["OTM_ALLOWED_CIDRS"])
         render_platform_versions(
             directory / "versions.tfvars.json",
             values.get("OTM_OKE_KUBERNETES_VERSION"),
             values.get("OTM_POSTGRESQL_VERSION"),
         )
-        render_worker_inputs(directory / "worker.tfvars.json", values.get("OTM_WORKER_CLOUD_INIT"))
+        if "OTM_WORKER_CLOUD_INIT" in hosted:
+            render_worker_inputs(directory / "worker.tfvars.json", hosted["OTM_WORKER_CLOUD_INIT"])
     files = sorted(directory.glob("*.tfvars.json"))
     digest = hashlib.sha256(
         canonical({path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files})
@@ -435,8 +473,8 @@ def plan_diagnostics(output):
     ]
 
 
-# Never stream plans/provider errors to public CI logs; each command shares one bounded plan budget.
-def terraform(command, arguments, root, environment, directory, deadline):
+# Capture raw provider output only in memory. Report only allowlisted diagnostics on failure.
+def terraform(command, arguments, root, environment, deadline):
     remaining = int(deadline - time.monotonic())
     if remaining <= 0:
         raise TimeoutError("INFRASTRUCTURE_PLAN_BUDGET_EXHAUSTED")
@@ -448,10 +486,6 @@ def terraform(command, arguments, root, environment, directory, deadline):
         timeout=remaining,
         shell=False,
     )
-    with (directory / "terraform.log").open("ab") as stream:
-        # Machine-readable plans/outputs can contain sensitive values and never belong in logs.
-        machine_output = len(arguments) > 1 and arguments[1] == "-json"
-        stream.write((b"" if machine_output else result.stdout) + result.stderr)
     if result.returncode:
         if arguments[:2] == ["plan", "-json"]:
             print(json.dumps({"terraform_plan_errors": plan_diagnostics(result.stdout)}))
@@ -587,9 +621,7 @@ def initialize_terraform(
         "auth": "ResourcePrincipal",
     }
     private_write(directory / "backend.json", canonical(backend))
-    version = decode_json(
-        terraform(command, ["version", "-json"], root, child_env, directory, deadline)
-    )
+    version = decode_json(terraform(command, ["version", "-json"], root, child_env, deadline))
     if version.get("terraform_version") != "1.15.5":
         raise ValueError("EXACT_TERRAFORM_VERSION_REQUIRED")
     terraform(
@@ -603,10 +635,9 @@ def initialize_terraform(
         ],
         root,
         child_env,
-        directory,
         deadline,
     )
-    terraform(command, ["validate", "-no-color"], root, child_env, directory, deadline)
+    terraform(command, ["validate", "-no-color"], root, child_env, deadline)
     return child_env
 
 
@@ -720,7 +751,6 @@ def prepare_plan(environment, component, values):
                     ],
                     root,
                     child_env,
-                    directory,
                     deadline,
                 )
             except ValueError:
@@ -744,7 +774,6 @@ def prepare_plan(environment, component, values):
                     ["show", "-json", str(directory / "plan.tfplan")],
                     root,
                     child_env,
-                    directory,
                     deadline,
                 ),
                 limit=16777216,

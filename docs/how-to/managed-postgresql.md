@@ -12,7 +12,7 @@ The running local Atlas database and application remain untouched.
 | Database | OCI Database with PostgreSQL, exact major from `OTM_POSTGRESQL_VERSION` |
 | Compute | Two `PostgreSQL.VM.Standard.E5.Flex` nodes, each 1 OCPU / 16 GB RAM initially |
 | Storage | Regional OCI optimized storage, 75,000 IOPS; service-managed data/WAL growth, no fixed disk/PVC |
-| Network | Existing environment's private database subnet and exact database NSG; pod-only TCP5432 ingress |
+| Network | Existing environment's private database subnet and exact database NSG; TCP5432 from pods and the optional Bastion endpoint |
 | Credentials | Existing Vault secret OCID and explicit version for the provisioning administrator; no plaintext password input or secret-content lookup |
 | Recovery | Daily backups and STANDARD PITR, each configured with 35 days; explicit UTC windows |
 | Safety | `prevent_destroy`, major-upgrade opt-in defaults false, no automatic version/shape fallback |
@@ -94,6 +94,23 @@ Neither this boolean nor `prevent_destroy` proves safe upgrades. Configuration r
 operations and privileged Terraform changes can bypass lifecycle protection. Do not use target flags,
 state removal or guard deletion to force an unreviewed replacement. Downgrades and restore/cutover
 need their own supported recovery procedure; changing a version string is not rollback.
+
+## Staging pgAdmin qualification
+
+Staging enables the managed Bastion. Production defaults to disabled until explicitly approved.
+Bastion accepts up to 20 approved client CIDRs. The dedicated private Bastion subnet admits
+no inbound traffic and sends only TCP5432 to the database subnet. The database NSG admits
+Bastion traffic only from the exact private endpoint. From an approved source, use your OCI administrator identity to create
+an SSH port-forwarding session for the exact PostgreSQL private IP and port 5432. The session lasts
+at most 30 minutes. Keep the SSH tunnel bound to laptop loopback. In pgAdmin, use the database CA
+and hostname verification over the tunnel. Use libpq’s `hostaddr` to select loopback and `host`
+for the service certificate name, or an equivalent pgAdmin SSH tunnel configuration. Verify the
+connection and that a direct public connection is unavailable, then close the operator session.
+Terraform neither creates nor retains any SSH keys or sessions.
+
+The initial hosted proposal uses daily backups at 07:00 UTC and Sunday maintenance at 09:00 UTC.
+Verify an actual backup and point-in-time recovery window, and review any isolated restore
+separately before creating a restore instance.
 
 ## Backups and recovery qualification
 

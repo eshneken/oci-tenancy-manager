@@ -43,7 +43,7 @@ variable "vcn_cidr" {
 
 # Only the shared protected release variable supplies this required, IPv4-only list.
 variable "app_ingress_allowed_cidrs" {
-  description = "Validated OTM_ALLOWED_SOURCE_CIDRS input; no public or empty default."
+  description = "Validated OTM_ALLOWED_CIDRS input; no public or empty default."
   type        = set(string)
 }
 
@@ -120,15 +120,15 @@ variable "oke" {
   }
 }
 
-# Private operator-owned cloud-init; no default or arbitrary node metadata override.
+# Optional custom Bash from the protected environment. Null leaves the OCI bootstrap in place.
 variable "worker_cloud_init" {
-  description = "Operator-approved plain Bash cloud-init from OTM_WORKER_CLOUD_INIT secret; base64 size <=16384 bytes. Retain OKE bootstrap."
+  description = "Optional custom Bash, base64 size at most 16384 bytes. If supplied, retain OKE bootstrap."
   type        = string
   sensitive   = true
-  nullable    = false
-  # This validates format/size only; private review and live sensor/bootstrap checks remain required.
+  default     = null
+
   validation {
-    condition     = startswith(var.worker_cloud_init, "#!/bin/bash\n") && !strcontains(var.worker_cloud_init, "\u0000") && length(base64encode(var.worker_cloud_init)) <= 16384
+    condition     = var.worker_cloud_init == null ? true : startswith(var.worker_cloud_init, "#!/bin/bash\n") && !strcontains(var.worker_cloud_init, "\u0000") && length(base64encode(var.worker_cloud_init)) <= 16384
     error_message = "Provide approved plain Bash cloud-init with a /bin/bash shebang, no NULs and base64 size <=16384 bytes."
   }
 }
@@ -229,4 +229,27 @@ variable "application_tenancy_onboarding" {
   default     = false
   nullable    = false
   description = "Enable the exact worker's parent onboarding and application Vault write permissions."
+}
+
+
+# Environment DNS name used for the reviewed Caddy handoff; null when ingress is held.
+variable "ingress_hostname" {
+  description = "Lowercase public DNS hostname from OTM_PUBLIC_HOSTNAME, without a scheme, port or trailing dot."
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.ingress_hostname == null ? true : (
+      length(var.ingress_hostname) <= 253 && can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", var.ingress_hostname))
+    )
+    error_message = "Provide a lowercase public DNS hostname."
+  }
+}
+
+# Enable an operator-only tunnel to the private PostgreSQL endpoint. Terraform creates no sessions.
+variable "database_bastion_enabled" {
+  description = "Provision an OCI Bastion for short-lived PostgreSQL access from the approved source ranges."
+  type        = bool
+  default     = true
+  nullable    = false
 }

@@ -56,8 +56,8 @@ variables {
   github_environment = {
     reviewer_user_ids  = [1003]
     settings_file      = "synthetic.json"
-    kubernetes_version = "v1.34.1"
-    postgresql_version = "16"
+    kubernetes_version = "v1.37.1"
+    postgresql_version = "18"
   }
   github_delivery = {
     exchange_write_response_qualified = true
@@ -175,4 +175,18 @@ run "reject_unrelated_compartment_adoption" {
     values          = { name = "unrelated", state = "ACTIVE" }
   }
   expect_failures = [data.oci_identity_compartment.adoption]
+}
+
+run "fresh_staging_bootstrap_uses_no_existing_compartment" {
+  command = plan
+  variables { hosting_compartment_ocid = null }
+  assert {
+    condition = (
+      oci_identity_compartment.hosting.name == "otm-staging" &&
+      oci_identity_compartment.hosting.compartment_id == var.target.tenancy_ocid &&
+      length(data.oci_identity_compartment.adoption) == 0 &&
+      output.state_backend.bucket == "otm-staging-tfstate"
+    )
+    error_message = "First bootstrap must plan the staging compartment and its dedicated state bucket without adopting a compartment."
+  }
 }

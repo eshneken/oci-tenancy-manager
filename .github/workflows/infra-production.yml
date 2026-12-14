@@ -86,14 +86,12 @@ jobs:
           OTM_INFRA_CLIENT_SECRET: ${{ secrets.OTM_INFRA_CLIENT_SECRET }}
           # Existing production hosting compartment; this workflow never creates child compartments.
           OTM_HOSTING_COMPARTMENT_OCID: ${{ secrets.OTM_HOSTING_COMPARTMENT_OCID }}
-          # Same protected allowlist input feeds application and recovery restrictions.
-          OTM_ALLOWED_SOURCE_CIDRS: ${{ secrets.OTM_ALLOWED_SOURCE_CIDRS }}
+          # Repository-scoped Environments: read credential; sensitive variables are fetched inside Python.
+          OTM_HOSTED_INPUT_READER_TOKEN: ${{ secrets.OTM_HOSTED_INPUT_READER_TOKEN }}
           # Production uses the reviewed versions and explicit staging-qualified ARM image record.
           OTM_OKE_KUBERNETES_VERSION: ${{ vars.OTM_OKE_KUBERNETES_VERSION }}
           # Same staged/reviewed two-digit PostgreSQL major; platform only, no floating version.
           OTM_POSTGRESQL_VERSION: ${{ vars.OTM_POSTGRESQL_VERSION }}
-          # Per-environment private node bootstrap script; never published in logs/artifacts.
-          OTM_WORKER_CLOUD_INIT: ${{ secrets.OTM_WORKER_CLOUD_INIT }}
         run: |
           case "$OTM_OPERATION" in
             plan)

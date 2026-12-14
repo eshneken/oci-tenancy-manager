@@ -106,10 +106,12 @@ All settings below are documented configuration, not actual configured values.
 | `OTM_INFRA_CLIENT_SECRET` | Secret; environment-specific OAuth credential; never bootstrap/admin authority |
 | `OTM_INFRASTRUCTURE_INPUTS_JSON` | Secret; exact environment's private infrastructure inputs |
 | `OTM_HOSTING_COMPARTMENT_OCID` | Secret (private reference); environment's Terraform-owned hosting compartment |
-| `OTM_ALLOWED_SOURCE_CIDRS` | Secret (private configuration); comma-separated canonical IPv4 CIDRs, validated by the existing platform/recovery parser; platform only |
+| `OTM_ALLOWED_CIDRS` | Hosted Environment variable; comma-separated canonical IPv4 CIDRs for HTTPS, kubectl, Bastion clients and recovery-console configuration |
 | `OTM_OKE_KUBERNETES_VERSION` | Variable; exact canonical reviewed `vMAJOR.MINOR.PATCH`; platform only |
 | `OTM_POSTGRESQL_VERSION` | Variable; reviewed two-digit managed major; platform only |
-| `OTM_WORKER_CLOUD_INIT` | Secret; existing bounded Bash/cloud-init renderer; syntax checked, never executed on the runner; approved apply supplies it to nodes |
+| `OTM_PUBLIC_HOSTNAME` | Hosted Environment variable; lowercase DNS hostname for the Caddy handoff |
+| `OTM_WORKER_CLOUD_INIT` | Optional hosted Environment variable; Bash syntax checked without execution and base64-encoded only for OCI node metadata |
+| `OTM_HOSTED_INPUT_READER_TOKEN` | Hosted Environment secret; fine-grained token bound to this repository with Environments read access, used only for the three variable GETs |
 
 The JSON `target` has exactly `environment`, `tenancy_ocid`,
 `object_storage_namespace` and `region`. The workflow currently accepts `us-ashburn-1`.
@@ -118,10 +120,10 @@ Development also accepts an optional native group OCID in `atlas_sso.adopt_group
 adoption of the exact existing group. The [bootstrap adoption read](../how-to/terraform-state-bootstrap.md#domain-owned-github-identity-policy)
 uses the same protected value after the operator verifies native group metadata.
 Hosted stages require `atlas_sso.callback_url` with an
-exact HTTPS DNS origin plus `/api/auth/sso/callback`, without query, fragment or port.
+exact HTTPS origin from `OTM_PUBLIC_HOSTNAME` plus `/api/auth/sso/callback`, without query, fragment or port.
 
 Hosted JSON also accepts `vcn_cidr`, `oke`, `database_administrator`, `database`,
-`qualified_node_image`, `smtp_egress` and `caddy_ingress_enabled`.
+`qualified_node_image`, `smtp_egress`, `caddy_ingress_enabled` and `database_bastion_enabled`.
 `database_administrator` contains only `username`; the composed root supplies the Vault secret
 reference. Terraform validates each field. Authentication, versions, compartment, allowlist
 and cloud-init are rendered separately. The [staging example](../../infra/environments/staging/infrastructure/terraform.tfvars.example)
@@ -129,7 +131,13 @@ uses synthetic HCL rather than JSON. Production still requires qualified staging
 
 ## Private plan and public result
 
-All inputs, keys, tokens, raw Terraform output and the binary plan use a private temporary directory.
+Inputs, keys, tokens and the binary plan use a private temporary directory. Raw Terraform output
+is captured in memory and discarded after any required parsing. The runner does not write a raw
+Terraform log. GitHub prints a step’s environment before executing its commands, so the hosted
+plan and apply steps fetch CIDRs, cloud-init and hostname inside the Python process from the
+fixed GitHub API. The reader token is the only added pre-masked input. The protected workflow
+never expands those three variables into its step environment or writes them to `GITHUB_ENV`.
+Plan and apply both bind the fetched settings into the private input digest.
 Normal success/failure cleans it and restores the process umask. Hard runner loss/cancellation is
 also a hosted-runner custody qualification item; this is not secure erasure or indefinite token renewal.
 During development group adoption, a failed Terraform plan also checks native group get, exact-name list, and the Identity Domains metadata lookup with the same workflow principal. Each check reports only a match result or bounded error status. The plan remains failed and no plan is published.

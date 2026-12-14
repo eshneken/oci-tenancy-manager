@@ -79,7 +79,7 @@ legacy hosted `security/` or `platform/` key through a separately reviewed migra
 The hosted infrastructure roots accept the same target/auth inputs, plus required `vcn_cidr` (canonical private
 IPv4 `/16`–`/20`) and `app_ingress_allowed_cidrs` (1–64 canonical IPv4 networks, <=4096 serialized
 bytes). There is no default allowlist. Supply it through the private renderer from
-`OTM_ALLOWED_SOURCE_CIDRS`; IPv6, host bits and unrestricted unions fail closed. Edge admits human TCP443; the API admits the same human sources on TCP6443. Private database access is scoped to the pod NSG. OKE attaches endpoint/node/pod NSGs and configures the explicit native-CNI matrix; live connectivity is not yet qualified. See the
+`OTM_ALLOWED_CIDRS`; IPv6, host bits and unrestricted unions fail closed. Edge admits human TCP443; the API admits the same human sources on TCP6443. Private database access is scoped to the pod NSG and, when enabled, the exact Bastion endpoint. OKE attaches endpoint/node/pod NSGs and configures the explicit native-CNI matrix; live connectivity is not yet qualified. See the
 [network reference and operator procedure](../docs/how-to/network-foundation.md) for subnet allocation,
 closed defaults, exact tests, private backend initialization and remaining application-service and job-admission wiring.
 For platform roots, `hosting_compartment_ocid` identifies the same existing hosting compartment for bootstrap, security
@@ -105,9 +105,9 @@ See the [bootstrap operating procedure](../docs/how-to/terraform-state-bootstrap
 
 ## OKE and private worker initialization
 
-Both hosted infrastructure roots require explicit `oke` OS/placement and a sensitive `worker_cloud_init` string,
-with no script default. Render it from the per-environment `OTM_WORKER_CLOUD_INIT` GitHub Actions
-secret using `python -m otm.worker_bootstrap_release`; do not put the private script/PAR URLs in source.
+Both hosted infrastructure roots require explicit `oke` OS/placement. The workflow reads an optional
+`OTM_WORKER_CLOUD_INIT` GitHub Environment variable inside Python. If supplied, preserve the exact
+script bytes; keep the script and credential-bearing installer URLs outside source and logs.
 Normal plans redact the base64 `user_data`, but saved state/plans and node metadata retain it.
 Review the [complete OKE inputs/bootstrap procedure](../docs/how-to/oke-foundation.md),
 [traffic matrix](../docs/how-to/oke-network-traffic.md) and pending ARM64 Falcon checks before live use.

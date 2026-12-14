@@ -16,7 +16,7 @@ deployment NSGs. Its subnet uses the internet gateway without a service-gateway 
 OCI's documented asymmetric-routing problem on public subnets. Nodes and pods attach their exact
 private subnets/NSGs; the database subnet remains private. IPv6 is disabled throughout.
 
-`OTM_ALLOWED_SOURCE_CIDRS` supplies the same approved human sources for app HTTPS, recovery-console
+`OTM_ALLOWED_CIDRS` supplies the same approved human sources for app HTTPS, recovery-console
 policy and Kubernetes TCP6443. The deployment NSG has no Terraform-managed admission rule. A later
 owned workflow may add only its temporary runner `/32` on TCP6443 and must clean it up on completion,
 failure and interruption. It must not modify the human rule, app/recovery variable or authorize the
@@ -64,9 +64,10 @@ removal are outside that Terraform guard. See [OCI node replacement](https://doc
 
 ## Operator-owned cloud-init and Falcon
 
-The full worker script is supplied as the per-environment **GitHub Actions secret**
-`OTM_WORKER_CLOUD_INIT`, not a public repository variable/file. It is required: missing or malformed
-input blocks the platform plan instead of creating uninitialized workers. The module accepts only
+Set custom cloud-init in the hosted GitHub Environment variable `OTM_WORKER_CLOUD_INIT`.
+The infrastructure workflow reads it in memory from the GitHub API. Omitting the variable uses
+OCI’s native OKE bootstrap with IMDSv1 still disabled. A malformed supplied script fails planning.
+The module accepts only
 plain Bash starting with `#!/bin/bash` and a newline, no NULs, with encoded base64 length at most
 16,384 bytes (12KiB raw UTF8). This leaves room under OCI's combined metadata limit; actual OKE-added
 metadata size still needs live qualification. Do not include credentials or real installer URLs in
@@ -113,37 +114,16 @@ a new owner-only `0600` JSON file; existing files/symlinks are refused. Its rece
 SHA256 fingerprint, not the script or download URL. Syntax/fingerprint validation does not prove the
 script's safety, bootstrap semantics, downloaded content or runtime success.
 
-For the future protected-environment infrastructure workflow, bind the secret as data:
-
-```yaml
-# Release-job fragment, not a deployed workflow. Never expose this to PR/fork jobs.
-env:
-  OTM_WORKER_CLOUD_INIT: ${{ secrets.OTM_WORKER_CLOUD_INIT }}
-```
-
-Pass `worker.tfvars.json` alongside private target and network inputs to the reviewed plan. Never
-interpolate the secret directly into shell commands. Never upload rendered files, raw plans/state,
-Terraform JSON/debug output, cloud-init scripts or node logs to public artifacts. Required mock CI
-uses synthetic scripts and needs no environment secrets.
-
-**Sensitive is redaction, not encryption.** Terraform puts the base64 script into node metadata
-`user_data`, and it is recoverable in Terraform state and saved plans. Node metadata/root cloud-init
-files can also contain it. Restrict state-bucket versions/backups, plan access, node access and logs
-accordingly. Expired URLs can remain in retained state; revocation/expiry must invalidate the bearer
-credential. Keep `TF_LOG` and shell tracing disabled in secret-bearing jobs. Do not claim GitHub
-secret masking or base64 removes this exposure. Future authenticated installer retrieval can reduce
-embedded credential exposure after its identity/custody design is qualified.
-
-Update each environment's secret from an approved private file when ready:
+Set the variable from a private operator shell:
 
 ```sh
-gh secret set OTM_WORKER_CLOUD_INIT --env staging \
-  --repo eshneken/oci-tenancy-manager < /absolute/private/path/approved-worker-init.sh
+# Run only in a private operator shell, with a private local script file.
+gh variable set OTM_WORKER_CLOUD_INIT --env staging < "$OTM_PRIVATE_WORKER_SCRIPT"
 ```
 
-Repeat deliberately for production with its own approved secret. Updating a secret alone does not
-change existing nodes. Render a new private candidate, review the plan and replace/cycle nodes through
-the infrastructure runbook; do not attempt to mutate a launched VM's immutable `user_data`.
+Set production’s variable separately. Keep the script, encoded value, binary plan, state and
+node console diagnostics private. The standard installer download can print its URL into node
+cloud-init output. Do not export raw node logs to Actions.
 
 ## Access and qualification
 
@@ -162,7 +142,8 @@ milestone PR. No saved Atlas snapshot, real script, OCI resource or hosted deplo
 After approved staging provisioning and OCI/Kubernetes grants, Lens and kubectl can reach the public
 API directly from an approved source. Generate an environment-specific kubeconfig using OCI's
 supported CLI flow; retain certificate verification and short-lived authentication. The local Atlas
-recovery administrator is not an OCI/Kubernetes administrator. No Bastion tunnel or private runner
+recovery administrator is not an OCI/Kubernetes administrator. The PostgreSQL Bastion is separate
+from Kubernetes access. No private runner
 is required for the approved public endpoint design. Application builds remain standard hosted CI;
 production deployment authority is limited to reviewed environment-bound jobs.
 

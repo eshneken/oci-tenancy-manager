@@ -722,7 +722,6 @@ def apply_plan(
                     ["show", "-json", str(directory / "plan.tfplan")],
                     root,
                     child_env,
-                    directory,
                     deadline,
                 ),
                 limit=MAX_LOG,
@@ -767,7 +766,6 @@ def apply_plan(
                     ],
                     root,
                     child_env,
-                    directory,
                     deadline,
                 )
                 node_image = None
@@ -778,7 +776,6 @@ def apply_plan(
                             ["output", "-json", "cluster"],
                             root,
                             child_env,
-                            directory,
                             deadline,
                         )
                     )

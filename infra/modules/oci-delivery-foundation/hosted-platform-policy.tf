@@ -42,6 +42,7 @@ locals {
       "CreateCluster", "UpdateClusterEndpointConfig",
       "CreateNodePool", "UpdateNodePool",
       "CreateDbSystem", "UpdateDbSystem", "PatchDbSystem",
+      "CreateBastion",
     ],
   ]
   hosted_network_statements = [
@@ -61,6 +62,11 @@ resource "oci_identity_policy" "workflow_platform" {
   statements = concat(local.hosted_network_statements, [
     "Allow ${local.workflow_grantee} to inspect compartments ${local.hosted_scope}, any {request.operation = 'GetCompartment', request.operation = 'ListAvailabilityDomains', request.operation = 'ListFaultDomains'}}",
     "Allow ${local.workflow_grantee} to read virtual-network-family ${local.hosted_scope}}",
+
+    # Scope Bastion provisioning to this workflow. Operators own session creation and access.
+    "Allow ${local.workflow_grantee} to read bastion ${local.hosted_scope}, request.operation = 'GetBastion'}",
+    "Allow ${local.workflow_grantee} to manage bastion ${local.hosted_scope}, any {request.operation = 'CreateBastion', request.operation = 'UpdateBastion'}}",
+    "Allow ${local.workflow_grantee} to inspect work-requests ${local.hosted_scope}, any {request.operation = 'GetWorkRequest', request.operation = 'ListWorkRequestErrors'}}",
 
     # OKE uses instance-family authorization during managed node pool operations. The workflow
     # cannot call the underlying Compute mutation APIs directly through this grant.

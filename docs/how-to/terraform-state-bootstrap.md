@@ -259,11 +259,17 @@ Environment configuration at the end of the window. Bootstrap reviewer defaults 
 Environment protections remain in force.
 
 Set `settings_file` to a JSON filename under the checkout's ignored `.local-dev` directory.
-Use one owner-only regular file per environment, mode `0600`, at most 256,000 bytes. For development,
-the file contains only an `inputs` object with the development `atlas_sso` fields. For staging and
-production, it also contains top-level `allowed_source_cidrs` and `worker_cloud_init` strings.
-Place the remaining [workflow inputs](../reference/infrastructure-plans.md#inputs) under
-`inputs`. Bootstrap inserts the verified target automatically. Keep credentials out of that file.
+Use one owner-only regular file per environment, mode `0600`, at most 256,000 bytes. Place the
+[workflow inputs](../reference/infrastructure-plans.md#inputs) under the sole `inputs` key.
+Bootstrap inserts the verified target automatically. Keep credentials out of that file.
+
+In each protected hosted GitHub Environment, set `OTM_ALLOWED_CIDRS` and `OTM_PUBLIC_HOSTNAME`
+as variables. Set `OTM_WORKER_CLOUD_INIT` as a variable when using a custom bootstrap. Use the
+same allowlist for recovery-console configuration. Remove old allowlist and worker script fields
+from the local bootstrap JSON before reviewing it. Configure `OTM_HOSTED_INPUT_READER_TOKEN`
+as an Environment secret with a fine-grained token for this repository, Environments read only.
+The token can read this repository’s Environment variables. The GitHub permission is repository-wide.
+The workflow requests only three named variables from its fixed Environment, in memory.
 
 Use an operator `GITHUB_TOKEN` authorized to administer the repository and write its environment
 settings, plus `uv`, Python and the OCI CLI. Bootstrap validates the exact `master` deployment
