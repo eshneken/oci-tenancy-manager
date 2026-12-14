@@ -49,9 +49,9 @@ run "enhanced_public_api_and_private_arm_attachments" {
   assert {
     condition = (
       data.oci_containerengine_cluster_option.supported.compartment_id == null &&
-      data.oci_containerengine_node_pool_option.supported.compartment_id == null
+      data.oci_containerengine_node_pool_option.supported.compartment_id == var.compartment_ocid
     )
-    error_message = "Read the regional catalog without a compartment filter."
+    error_message = "Keep cluster options regional and bind node-pool options to the approved hosting compartment."
   }
   assert {
     condition     = data.oci_identity_availability_domains.hosting.compartment_id == var.compartment_ocid

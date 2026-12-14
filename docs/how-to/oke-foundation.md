@@ -39,11 +39,12 @@ The `oke` configuration otherwise has these fields, requiring staging qualificat
 | `max_pods_per_node` | Integer1–31, default31; pod subnet must accommodate the whole pool plus one surge node and reserved addressing |
 | `services_cidr` | Canonical private IPv4 `/16`–`/24`, default `10.96.0.0/16`; must not overlap VCN; independently check enterprise routes |
 
-Cluster and node-pool options use the pinned OCI region and omit the optional compartment
-filter. Availability-domain discovery and resource operations use the approved hosting
-compartment. Cluster options must include the selected patch and VCN-native CNI. Node-pool options
-filter the exact version and ARM architecture. Compute verifies A1, the Oracle Linux major and
-available state.
+Cluster options use the pinned OCI region and omit the optional compartment filter. Node-pool
+options use the same region and the approved hosting compartment. The hosted workflow grant
+permits compartment inspection for that exact catalog operation. Availability-domain discovery
+and resource operations also use the hosting compartment. Cluster options must include the
+selected patch and VCN-native CNI. Node-pool options filter the exact version and ARM architecture.
+Compute verifies A1, the Oracle Linux major and available state.
 The unique newest eligible image is resolved by parsed creation timestamp. Missing/malformed/ambiguous
 catalogs fail closed. Production requires the whole staging-qualified selection and revalidates
 eligibility instead of silently choosing a newer image. Preserve the approved saved plan. See the

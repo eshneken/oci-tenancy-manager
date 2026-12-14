@@ -60,7 +60,7 @@ resource "oci_identity_policy" "workflow_platform" {
   description    = "Provision environment infrastructure from the protected GitHub workflow"
 
   statements = concat(local.hosted_network_statements, [
-    "Allow ${local.workflow_grantee} to inspect compartments ${local.hosted_scope}, any {request.operation = 'GetCompartment', request.operation = 'ListAvailabilityDomains', request.operation = 'ListFaultDomains'}}",
+    "Allow ${local.workflow_grantee} to inspect compartments ${local.hosted_scope}, any {request.operation = 'GetCompartment', request.operation = 'ListAvailabilityDomains', request.operation = 'ListFaultDomains', request.operation = 'GetNodePoolOptions'}}",
     "Allow ${local.workflow_grantee} to read virtual-network-family ${local.hosted_scope}}",
 
     # Scope Bastion provisioning to this workflow. Operators own session creation and access.
