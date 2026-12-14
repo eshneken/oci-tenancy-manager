@@ -1,11 +1,11 @@
-# Region-scoped reads resolve a compatible image without substituting a different version/shape.
+# These regional catalog reads use the provider's region. The optional compartment filter
+# requires a separate catalog authorization check; actual OKE resources remain compartment-scoped.
 data "oci_containerengine_cluster_option" "supported" {
   cluster_option_id              = "all"
-  compartment_id                 = var.compartment_ocid
   should_list_all_patch_versions = true
   lifecycle {
     postcondition {
-      condition     = contains(self.kubernetes_versions, var.oke.kubernetes_version) && contains([for option in self.cluster_pod_network_options : option.cni_type], "OCI_VCN_IP_NATIVE")
+      condition     = contains(coalesce(self.kubernetes_versions, []), var.oke.kubernetes_version) && contains([for option in coalesce(self.cluster_pod_network_options, []) : option.cni_type], "OCI_VCN_IP_NATIVE")
       error_message = "The pinned Kubernetes patch and VCN-native CNI must be available in this region."
     }
   }
@@ -13,13 +13,12 @@ data "oci_containerengine_cluster_option" "supported" {
 
 data "oci_containerengine_node_pool_option" "supported" {
   node_pool_option_id            = "all"
-  compartment_id                 = var.compartment_ocid
   node_pool_k8s_version          = var.oke.kubernetes_version
   node_pool_os_arch              = "AARCH64"
   should_list_all_patch_versions = true
   lifecycle {
     postcondition {
-      condition     = contains(self.shapes, "VM.Standard.A1.Flex") && length([for source in self.sources : source.image_id if source.source_type == "IMAGE"]) > 0
+      condition     = contains(coalesce(self.shapes, []), "VM.Standard.A1.Flex") && length([for source in coalesce(self.sources, []) : source.image_id if source.source_type == "IMAGE"]) > 0
       error_message = "A1 and at least one image source must be available for the selected Kubernetes version and ARM architecture."
     }
   }
