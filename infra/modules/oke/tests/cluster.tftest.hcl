@@ -47,6 +47,13 @@ variables {
 run "enhanced_public_api_and_private_arm_attachments" {
   command = plan
   assert {
+    condition = (
+      data.oci_containerengine_cluster_option.supported.compartment_id == null &&
+      data.oci_containerengine_node_pool_option.supported.compartment_id == null
+    )
+    error_message = "Read the regional catalog without a compartment filter."
+  }
+  assert {
     condition     = data.oci_identity_availability_domains.hosting.compartment_id == var.compartment_ocid
     error_message = "Resolve availability domains through the authorized hosting compartment."
   }
@@ -203,4 +210,22 @@ run "native_bootstrap_keeps_imdsv2_only" {
     })
     error_message = "Omitting customization must preserve the native bootstrap and disable IMDSv1."
   }
+}
+
+run "reject_missing_cluster_catalog" {
+  command = plan
+  override_data {
+    target = data.oci_containerengine_cluster_option.supported
+    values = { kubernetes_versions = [], cluster_pod_network_options = [] }
+  }
+  expect_failures = [data.oci_containerengine_cluster_option.supported]
+}
+
+run "reject_missing_node_catalog" {
+  command = plan
+  override_data {
+    target = data.oci_containerengine_node_pool_option.supported
+    values = { shapes = [], sources = [] }
+  }
+  expect_failures = [data.oci_containerengine_node_pool_option.supported]
 }

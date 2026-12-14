@@ -20,7 +20,7 @@ data "oci_core_image_shapes" "node" {
 }
 
 locals {
-  oke_image_ids = toset([for source in data.oci_containerengine_node_pool_option.supported.sources : source.image_id if source.source_type == "IMAGE"])
+  oke_image_ids = toset([for source in coalesce(data.oci_containerengine_node_pool_option.supported.sources, []) : source.image_id if source.source_type == "IMAGE"])
   requested_image_ids = var.qualified_node_image == null ? local.oke_image_ids : setintersection(
     local.oke_image_ids, toset([var.qualified_node_image.image_ocid])
   )
