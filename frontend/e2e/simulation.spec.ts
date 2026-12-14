@@ -1,5 +1,5 @@
 import {layoutSnapshot} from "./layout";
-import {expectRequiredUsersPresent} from "./required-user-observation";
+import {expectPendingRequiredUsers, expectRequiredUsersPresent} from "./required-user-observation";
 import {recoveryAccess} from "./recovery-access";
 import {keepOwnershipRoundTrip,removeFormerOwner} from "./ownership-transfer";
 import {tenancyOverrides} from "./tenancy-overrides";
@@ -413,15 +413,8 @@ async function organizationFlows(page: Page) {
       await expect(
         review.getByRole("button", { name: "Start setup" }),
       ).toBeDisabled();
-      // The pending child has no registered account identities; a GET must not invent them.
       const setupUrl = page.url();
-      const operationId = new URL(setupUrl).pathname.split("/").at(-1)!;
-      const setupData = await (await page.request.get("/api/tenancy-onboarding/" + operationId)).json();
-      await page.goto("/tenancies/" + setupData.tenancy_id);
-      const pendingUsers = page.getByRole("region", { name: "Required users", exact: true });
-      await expect(pendingUsers.getByText("Not recorded", { exact: true })).toHaveCount(4);
-      await expect(pendingUsers.getByText(/Setup is still in progress/)).toBeVisible();
-      await expect(pendingUsers.locator("details.required-user-details")).toHaveCount(0);
+      await expectPendingRequiredUsers(page, setupUrl);
       await page.goto(setupUrl);
       await expect(review).toBeVisible();
       await reviewCheckboxControl(
