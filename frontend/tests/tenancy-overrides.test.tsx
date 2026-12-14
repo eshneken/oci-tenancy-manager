@@ -1,3 +1,4 @@
+import {useEffect,useRef} from "react";
 import {act,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
@@ -5,6 +6,7 @@ import {expect,it,vi} from "vitest";
 import {TenancyOverride} from "../src/TenancyOverride";
 import {OverrideChooser} from "../src/OverrideChooser";
 import {api,ApiError} from "../src/api";
+import {useNavigation} from "../src/navigation";
 import type {OverrideEditor,ConfigurationPreview,TenancyDirectory} from "../src/contracts";
 
 const id="11111111-1111-4111-8111-111111111111",op="22222222-2222-4222-8222-222222222222",baseline="33333333-3333-4333-8333-333333333333",time="2026-11-03T12:00:00Z";
@@ -138,6 +140,25 @@ it("synchronizes explicit override links across browser history changes",async()
  await screen.findByText("Example shared child");
  await userEvent.click(screen.getByRole("button",{name:"Cancel"}));
  expect(c.navigate).toHaveBeenCalledWith("/tenancies/"+id);c.client.clear();
+});
+
+// The shell may focus its heading as the explicit override URL is cleared.
+it("restores focus to Manage overrides after closing the linked dialog",async()=>{
+ history.replaceState(null,"","/tenancies/"+id+"?override=1");
+ vi.spyOn(api,"overrideEditor").mockResolvedValue(editor);
+ const client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
+ function RoutedEditor(){
+  const {path,navigate}=useNavigation();
+  const heading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{heading.current?.focus();},[path]);
+  return <><h1 ref={heading} tabIndex={-1}>Example tenancy</h1><TenancyOverride tenancyId={id} expired={()=>{}} navigate={navigate}/></>;
+ }
+ render(<QueryClientProvider client={client}><RoutedEditor/></QueryClientProvider>);
+ await screen.findByText("Example shared child");
+ fireEvent(screen.getByRole("dialog"),new Event("cancel",{bubbles:true,cancelable:true}));
+ expect(location.search).toBe("");
+ await waitFor(()=>expect(screen.getByRole("button",{name:"Manage overrides"})).toHaveFocus());
+ client.clear();
 });
 
 // Final review exposes exact resolved statement blocks and inherited tags before any apply call.

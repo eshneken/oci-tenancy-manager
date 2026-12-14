@@ -78,17 +78,23 @@ issuer-qualified key against the initiating actor column. Malformed selected evi
 The digest is an integrity/correlation check, not a cryptographic authenticity signature or a defense
 against a privileged database owner changing schema/protections.
 
-Detail reads step rows only for `current_intent_revision`, ordered by logical step key. An absent
+Detail reads step rows only for `current_intent_revision`. Steps with a verification or evidence time are ordered by that time, followed by steps without a recorded time. The logical step key breaks ties. An absent
 step means none has been recorded for that intent; the UI does not invent a queued/verified step.
 The current worker uses `inspect_target`. Its outcome JSON is validated as `InspectionOutcome`
 before selecting the safe code; a missing outcome remains null.
 
-Recent events cover the operation across its intent/attempt history. The query orders by descending
-`at` and event UUID and fetches up to 51 rows, returns the newest 50 and sets `events_limited` if the
-extra row exists. Every returned event's stored digest is checked; `inspection_outcome` JSON is also
+Expandable **History** covers the retained operation events across intent revisions and attempts.
+Each page returns up to 50 events, ordered by time and event UUID. When another page exists, the
+response sets `events_limited` and supplies `events_before`. **Load earlier events** follows that
+cursor within the same authenticated workspace and operation. The detail route accepts the
+cursor as `before_event` and uses an exclusive comparison on event time and UUID. An unknown
+cursor or one from another operation or workspace returns 404. The view shows the loaded events
+oldest first. While browsing older events, the loaded history stays fixed and the result and steps
+continue to refresh. **Back to latest events** returns to the current page. Every returned event's stored digest is checked; `inspection_outcome` JSON is also
 validated before selecting its allowlisted safe code. Acceptance/dispatch events expose no code.
-Older rows remain immutable history in `audit_event`; the 50-event view limit does not delete or
-rewrite them. This slice has no older-event pagination or raw audit export endpoint.
+The operation reader preserves immutable history in `audit_event` and exposes validated summaries.
+Open **Step evidence** within History for recorded attempt outcomes and **Operation record** for
+the identifier and timestamps.
 
 ## Public DTO and UI field map
 
@@ -112,6 +118,7 @@ Processing/event timestamps are not relabeled as provider observation/capture ti
 | Title/target label: `operation.title`, `operation.target_label` | Allowlisted action title and recorded target display from validated intent; not browser-supplied ownership authority. |
 | Simulated badge/provider: `operation.provider_mode` | Fixed `simulated` for the currently supported kind/worker. It does not assert a real OCI call. |
 | Step label: `steps[].step_key` | Current-intent `otm_operation_step.step_key`, closed to `inspect_target`, `apply_lifecycle` and the accepted-version onboarding/member/configuration/check keys in [the guided field reference](tenancy-onboarding.md#existing-storage-no-new-tables); labels distinguish inspection, accepted handoff and simulated setup checks. |
+| Step target: `steps[].target_label` | Nullable tenancy name resolved by the step’s exact target UUID in the same workspace for cost and configuration steps. |
 | Step state: `steps[].state` | `otm_operation_step.state`: `running`, `verified` or `needs_attention`. |
 | Attempt: `steps[].attempt_number` | Positive `otm_operation_step.attempt_number` for that logical step/intent. |
 | Verified: `steps[].verified_at` | Nullable `otm_operation_step.verified_at`, set by committed worker verification, except `handoff`, where it records accepted administrator input; not a provider capture timestamp. |
@@ -120,7 +127,7 @@ Processing/event timestamps are not relabeled as provider observation/capture ti
 | Friendly event heading: `events[].summary` | Optional omitted-null server projection from validated `SigningKeyEvidence` state/checkpoint/dispatch fences using `signing_event_summary`; shared with Audit, no stored summary or history rewrite. Authorized dispatch is explicitly verification pending, not proof of completion. |
 | Event date: `events[].at` | `audit_event.at`, rendered in UTC. |
 | Event code: `events[].safe_code` | Validated outcome event `audit_event.data.safe_code`; null for acceptance/dispatch. |
-| Event-limit message: `events_limited` | True when the operation snapshot has an event beyond the newest 50 returned. |
+| Earlier history: `events_limited`, `events_before` | A flag and cursor for the next page of retained events for this operation. |
 | List rows: `items` | Ordered `OperationSummary` projections from the exact-intent join. |
 | Navigation count: `attention_count` | Workspace-wide count of current organization workflows in `waiting` or `needs_attention` with a supported action: guided handoff/review/blocked recovery, or safe no-effect local cancellation. Requires matching current intent/person pending-operation binding; excludes inspection-only simulations, orphaned/unsupported records and known effects without supported recovery. Independent of list filters/page; nonnegative, compatibility default0. Derived in the read snapshot, not stored. |
 | Filtered count: `total` | `COUNT(*)` under the same workspace/state/search predicates as list rows. |
@@ -128,7 +135,7 @@ Processing/event timestamps are not relabeled as provider observation/capture ti
 | Detail groups: `operation`, `steps`, `events` | One `OperationSummary`, current-intent `OperationStepView` rows and bounded `OperationEventView` rows from one detail snapshot. |
 
 `OperationDirectory` has `items`, `total`, `page`, `page_size`, `pages`, `attention_count`. `OperationDetail` has
-`operation`, `steps`, `events`, `events_limited`. The three added exported schemas cover
+`operation`, `steps`, `events`, `events_limited`, and `events_before`. The three added exported schemas cover
 `OperationQuery`, `OperationDirectory` and `OperationDetail`, including their nested definitions.
 The original read-history checkpoint had23generated backend schemas and45runtime files.  Generated frontend
 types retain this source authority; TypeScript types alone are not response runtime validation.
@@ -137,8 +144,10 @@ types retain this source authority; TypeScript types alone are not response runt
 
 Operations is working navigation under Activity & history. Organization and the parity candidate Tenancies entry point are integrated; full Configuration/finance features remain outstanding. The list provides search, state filter, sortable headings, page size, page
 buttons and refresh; [Run simulated inspection](simulation.md) is a separately guarded admission action. It distinguishes “no operations yet” from no filter matches. The detail has
-back navigation, recorded status/facts, current steps and recent events with the explicit history
-limit notice. Browser Back/Forward and normal/new-tab links preserve expected navigation, and list
+back navigation and a prominent **Current result** or **Final result** with the recorded stage,
+status, and relevant action. The compact **Steps and verification** checklist shows recorded
+attempts, highlights running work, and identifies affected tenancies on cost and configuration steps.
+Expandable **History** keeps earlier events and technical evidence available. Browser Back/Forward and normal/new-tab links preserve expected navigation, and list
 controls survive detail/back navigation in the scoped in-memory query cache. Session loss clears
 privileged query data. Read denial returns to sign-in; service outages keep a retryable error state.
 

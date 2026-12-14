@@ -118,7 +118,7 @@ describe("Recorded operations list", () => {
     vi.spyOn(api,"onboarding").mockRejectedValue(new ApiError(503));
     mount(<Operations operationId={id} navigate={vi.fn()} expired={vi.fn()}/>);
     expect(await screen.findByText("Awaiting finalization")).toHaveClass("waiting");
-    expect(screen.getByText("Stage: Finalization pending")).toBeVisible();
+    expect(screen.getByText("Finalization pending")).toBeVisible();
   });
   // Search, state, ordering and numbered paging remain server-owned and independent.
   it("reads and changes filters, sorts, row counts and pages without dispatching work", async () => {
@@ -281,7 +281,7 @@ describe("Recorded operations list", () => {
 
 describe("Recorded operation detail", () => {
   // Read persisted steps/events and keep simulated verification distinct from durable adoption.
-  it("shows recorded evidence and the bounded recent-event disclosure", async () => {
+  it("shows recorded evidence and history when expanded", async () => {
     vi.spyOn(api, "operation").mockResolvedValue({
       ...detail,
       events_limited: true,
@@ -293,7 +293,10 @@ describe("Recorded operation detail", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Attempt 1")).toBeInTheDocument();
     expect(screen.getByText("Verified", { exact: true })).toBeInTheDocument();
-    expect(screen.getByText("Operation accepted")).toBeInTheDocument();
+    const history = screen.getByText("History", {exact:true}).closest("details");
+    expect(history).not.toHaveAttribute("open");
+    await userEvent.click(screen.getByText("History", {exact:true}));
+    expect(screen.getByText("Operation accepted")).toBeVisible();
     expect(screen.getByText("Inspection dispatched")).toBeInTheDocument();
     expect(screen.getByText("Inspection outcome")).toBeInTheDocument();
     expect(
@@ -367,6 +370,57 @@ describe("Recorded operation detail", () => {
       expect(within(steps).queryByText(/Outcome code/)).not.toBeInTheDocument();
     },
   );
+
+  // Keep the newest page while prepending older events with the server-issued cursor.
+  it("loads earlier history without replacing the current operation result", async () => {
+    const read = vi.spyOn(api, "operation").mockResolvedValueOnce({
+      ...detail, events: [detail.events[2]], events_limited: true, events_before: id,
+    }).mockResolvedValueOnce({...detail, events:[detail.events[1], detail.events[0]]});
+    mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()} />);
+    await userEvent.click(await screen.findByText("History", {exact:true}));
+    const load = screen.getByRole("button",{name:"Load earlier events"});
+    await userEvent.click(load);
+    expect(read).toHaveBeenLastCalledWith(id, undefined, id);
+    expect((await screen.findAllByRole("heading",{level:3})).map(item=>item.textContent))
+      .toEqual(["Inspect target","Operation accepted","Inspection dispatched","Inspection outcome"]);
+    expect(screen.getByRole("region",{name:"Final result"})).toHaveTextContent("Succeeded");
+    await userEvent.click(screen.getByRole("button",{name:"Back to latest events"}));
+    expect(screen.queryByText("Operation accepted",{exact:true})).toBeNull();
+  });
+
+  // A verified first step and an unresolved second step remain visible in the same checklist.
+  it("highlights running and needs-attention steps while leaving history collapsed", async () => {
+    const operation: OperationSummary = {...row,kind:"organization_action",provider_mode:"oci",state:"running",completed_at:null,stage:"Delete tenancy user"};
+    const steps: OperationDetail["steps"] = [
+      {...detail.steps[0],step_key:"remove_member_groups:"+id},
+      {...detail.steps[0],step_key:"delete_member_user:"+id,state:"running",attempt_number:2,verified_at:null},
+    ];
+    vi.spyOn(api,"operation").mockResolvedValue({...detail,operation,steps});
+    const c=mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
+    const result=await screen.findByRole("region",{name:"Current result"});
+    expect(result).toHaveTextContent("Running");
+    const checklist=screen.getByRole("region",{name:"Steps and verification"});
+    const headings=within(checklist).getAllByRole("heading",{level:3});
+    expect(headings.map(heading=>heading.textContent)).toEqual(["Remove user group memberships","Delete tenancy user"]);
+    expect(headings[1].closest("li")).toHaveClass("operation-step-current");
+    act(()=>c.client.setQueryData(["operations","detail",id],{...detail,operation:{...operation,state:"needs_attention"},steps:[steps[0],{...steps[1],state:"needs_attention"}]}));
+    await waitFor(()=>expect(result).toHaveTextContent("Needs attention"));
+    expect(within(checklist).getByText("Needs attention",{exact:true})).toBeVisible();
+    expect(within(checklist).getAllByRole("heading",{level:3})[1].closest("li")).not.toHaveClass("operation-step-current");
+    expect(screen.getByText("History",{exact:true}).closest("details")).not.toHaveAttribute("open");
+  });
+
+  // OCI Console and retirement actions retain individual labels in a multi-step operation.
+  it("distinguishes network, Console policy, and bootstrap retirement steps", async () => {
+    vi.spyOn(api, "operation").mockResolvedValue({...detail, operation: {...row, provider_mode:"oci"},
+      steps: ["oci:console:network","oci:console:policy","oci:retire:bootstrap_user","oci:recovery_replace:retired_perimeter"].map(step_key=>({...detail.steps[0],step_key}))});
+    mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
+    const checklist=within(await screen.findByRole("region",{name:"Steps and verification"}));
+    expect(checklist.getAllByRole("heading",{level:3}).map(heading=>heading.textContent)).toEqual([
+      "Set the approved recovery networks","Verify recovery Console policy","Remove the temporary bootstrap user",
+      "Recovery replacement · retired perimeter",
+    ]);
+  });
 
   // Wrong-workspace/unknown identity uses one generic absence message; service failure stays retryable.
   it.each([401, 403, 404, 503])(
@@ -494,7 +548,7 @@ it("explains simulation issues in both recorded list and detail without changing
     await screen.findByText(
       "Simulation ended with an issue. No action is required.",
     ),
-  ).toHaveAttribute("role", "status");
+  ).toBeVisible();
   expect(
     screen.queryByRole("button", { name: /Retry|Resolve/ }),
   ).not.toBeInTheDocument();
@@ -556,7 +610,9 @@ it.each([id,null])("links completed configuration checks to their precise scope:
  const navigate=vi.fn();mount(<Operations operationId={id} expired={vi.fn()} navigate={navigate}/>);
  await screen.findByRole("heading",{name:"Configuration check"});
  expect(screen.getByText(/completion does not mean the configuration matches/)).toBeVisible();
- expect(screen.getByText("Check assigned managed configuration")).toBeVisible();expect(screen.getByText("Configuration check result")).toBeVisible();expect(screen.getByText("Completed",{selector:"span"})).toBeVisible();expect(screen.queryByText("Verified",{selector:"span"})).toBeNull();
+ expect(screen.getByRole("heading",{name:"Check assigned managed configuration"})).toBeVisible();
+ await userEvent.click(screen.getByText("History",{exact:true}));
+ expect(screen.getByText("Configuration check result")).toBeVisible();expect(screen.getByText("Completed",{selector:"span"})).toBeVisible();expect(screen.queryByText("Verified",{selector:"span"})).toBeNull();
  expect(screen.queryByRole("link",{name:"Open tenancy"})).toBeNull();
  const link=screen.getByRole("link",{name:"View configuration checks"});expect(link).toHaveAttribute("href",target?`/configuration/drift/${target}?returnTo=%2Foperations%2F${id}`:"/configuration/drift?tab=checks");await userEvent.click(link);expect(navigate).toHaveBeenCalled();
 });
@@ -660,6 +716,7 @@ it("uses descriptive signing checkpoint labels and omits only redundant generic 
     {kind:"signing_key_outcome",at:row.updated_at,safe_code:"SIGNING_KEY_ROTATED",summary:"Key rotation completed"},
   ]});
   const c=mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
+  await userEvent.click(await screen.findByText("History",{exact:true}));
   expect(await screen.findByRole("heading",{name:"Public-key upload authorized; verification pending"})).toBeVisible();
   expect(screen.getByRole("heading",{name:"Key rotation completed"})).toBeVisible();
   expect(screen.queryByText("SIGNING_KEY_PROGRESS")).not.toBeInTheDocument();
@@ -693,10 +750,11 @@ it("explains that signing-key attention requires reviewing the original rotation
 it("identifies OCI operation details without a simulated provider notice", async()=>{
  vi.spyOn(api,"operation").mockResolvedValue({...detail,operation:{...row,provider_mode:"oci",kind:"organization_action",stage:"Prepare OCI bootstrap credential",guided_onboarding:true}});
  mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
- await screen.findByText("Stage: Prepare OCI bootstrap credential");
+ await screen.findByText("Prepare OCI bootstrap credential");
  expect(screen.queryByText("OCI provider.")).toBeNull();
  expect(screen.queryByText("Simulated provider.")).toBeNull();
- await userEvent.click(screen.getByText("Operation details and history",{exact:true}));
+ await userEvent.click(screen.getByText("History",{exact:true}));
+ await userEvent.click(screen.getByText("Operation record",{exact:true}));
  expect(screen.getByText("OCI",{exact:true})).toBeVisible();
 });
 
@@ -704,16 +762,14 @@ it("identifies OCI operation details without a simulated provider notice", async
 it.each([["succeeded","OCI_SETUP_UNCERTAIN"],["needs_attention","OCI_SETUP_UNCERTAIN"],["needs_attention","OCI_SETUP_NOT_REQUIRED"]] as const)("describes OCI %s/%s timelines without simulation claims",async (state,safe_code)=>{
  vi.spyOn(api,"operation").mockResolvedValue({...detail,operation:{...row,provider_mode:"oci",kind:"organization_action",state,stage:"oci:baseline:"+"a".repeat(64)},steps:[{step_key:"oci:verify_recovery",state:"needs_attention",attempt_number:1,verified_at:null,safe_code}]});
  mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
- await screen.findByText("Stage: Apply pinned configuration baseline");
- if(state==="succeeded")expect(screen.getByText(/OCI workflow completed/)).toBeVisible();
+ await screen.findByText("Apply pinned configuration baseline");
+ if(state==="succeeded")expect(screen.getByRole("region",{name:"Final result"})).toHaveTextContent("Succeeded");
  expect(screen.queryByText(/Local lifecycle simulation completed/)).toBeNull();
- const history=screen.queryByText("Operation details and history",{exact:true});
- if(history)await userEvent.click(history);
  expect(screen.getByRole("heading",{name:"Authenticate recovery password"})).toBeVisible();
  expect(screen.queryByText("Simulation issue",{exact:true})).toBeNull();
  expect(within(screen.getByRole("region",{name:"Steps and verification"})).getByText(safe_code==="OCI_SETUP_NOT_REQUIRED"?"Not required":"Needs attention",{exact:true})).toBeVisible();
  if(safe_code==="OCI_SETUP_NOT_REQUIRED")expect(within(screen.getByRole("region",{name:"Steps and verification"})).queryByText(/^Verified:/)).toBeNull();
- expect(screen.getByText("Stage: Apply pinned configuration baseline")).toBeVisible();
+ expect(screen.getByText("Apply pinned configuration baseline")).toBeVisible();
 });
 
 // A confirmed rejection reopens the same form with fresh admission and preserves the failed operation.

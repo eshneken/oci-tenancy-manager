@@ -85,12 +85,24 @@ export function CostFreshness({ cost, name }: { cost: CostView; name?: string })
   </span>;
 }
 
-// Color independently qualified actual/forecast values; retained degraded facts stay visibly neutral.
+// Color an available forecast red after a confirmed actual overrun; degraded facts stay neutral.
 export function CostNumber({ cost, field }: { cost: CostView; field: "actual" | "budget" | "forecast" }) {
   const qualified = ["current", "partial"].includes(cost.state ?? "not_collected");
   const over = field === "actual" ? cost.actual_over_budget : field === "forecast" ? cost.forecast_over_budget : false;
-  const tone = qualified && field !== "budget" && cost[field] != null && cost.budget != null ? over ? field === "actual" ? "cost-over" : "cost-forecast-over" : scaledMoney(cost[field]!) < scaledMoney(cost.budget) ? "cost-within" : "" : "";
-  const qualifier = qualified && field !== "budget" && cost[field] != null && cost.budget != null ? over ? ", over budget" : ", within budget" : "";
+  const amount = cost[field];
+  const budget = cost.budget;
+  const actualBreach = field === "forecast" && cost.actual != null && cost.actual_over_budget;
+  let tone = "";
+  let qualifier = "";
+  if (qualified && field !== "budget" && amount != null && budget != null) {
+    if (actualBreach || over) {
+      tone = field === "actual" || actualBreach ? "cost-over" : "cost-forecast-over";
+      qualifier = over ? ", over budget" : ", actual spend already over budget";
+    } else {
+      tone = scaledMoney(amount) < scaledMoney(budget) ? "cost-within" : "";
+      qualifier = ", within budget";
+    }
+  }
   return <span role="img" className={"cost-number " + tone} aria-label={`${field}: ${formatCost(cost[field], cost.currency, costPrecision(cost))}${qualifier}`}>{formatCost(cost[field], cost.currency, costPrecision(cost))}</span>;
 }
 

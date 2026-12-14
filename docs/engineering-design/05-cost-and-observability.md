@@ -43,7 +43,7 @@ Historical-cycle evidence stays retained but is not a current-cycle reporting fa
 Each child has independent collection success/retry state. Use C2 bounded jobs, logical occurrence
 keys and backoff. Reuse a bound-budget read for configuration observation only under its qualified
 coverage/generation contract; financial success does not certify the entire configuration or clear
-an unrelated drift issue. Keep credential rotation capacity reserved. D42 accepts daily collection plus manual refresh. D45 independently highlights amber forecast over budget and red actual over budget, including simultaneous overruns, with separate data availability/freshness. No 80% early warning or cost notifications. Exact operational/source-freshness policy still requires qualification; retrieval cannot force provider recalculation.
+an unrelated drift issue. Keep credential rotation capacity reserved. D42 accepts daily collection plus manual refresh. Qualified actual spend above the observed budget is red and turns an available, qualified forecast red. Before an actual breach, a qualified forecast above budget is amber. Data availability and freshness are separate. No 80% early warning or cost notifications. Exact operational/source-freshness policy still requires qualification; retrieval cannot force provider recalculation.
 
 ## Proposed data and interface
 

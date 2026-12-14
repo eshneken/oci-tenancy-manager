@@ -39,6 +39,38 @@ def test_read_accepted_then_worker_outcome(worker_case):
     assert reads.directory(workspace, OperationQuery(state="queued")).total == 0
 
 
+# Equal-time events page deterministically and a cursor cannot cross operation or workspace scope.
+def test_real_operation_history_pages(worker_case):
+    from sqlalchemy import select
+
+    from otm.storage.tables import audit_event
+
+    c = worker_case
+    reads = SqlOperationDirectory(c.case.engine)
+    workspace, identifier = c.case.request.workspace_id, c.receipt.operation_id
+    c.worker.run(identifier)
+    with c.case.engine.begin() as connection:
+        source = (
+            connection.execute(
+                select(audit_event).where(
+                    audit_event.c.workspace_id == workspace,
+                    audit_event.c.operation_id == identifier,
+                    audit_event.c.kind == "inspection_outcome",
+                )
+            )
+            .mappings()
+            .one()
+        )
+        connection.execute(audit_event.insert(), [dict(source, id=uuid4()) for _ in range(51)])
+    latest = reads.detail(workspace, identifier)
+    assert len(latest.events) == 50 and latest.events_before and latest.events_limited
+    older = reads.detail(workspace, identifier, before_event=latest.events_before)
+    assert len(older.events) == 4 and older.events_before is None and not older.events_limited
+    assert sum(event.kind == "operation_intent" for event in latest.events + older.events) == 1
+    assert reads.detail("foreign", identifier, before_event=latest.events_before) is None
+    assert reads.detail(workspace, identifier, before_event=uuid4()) is None
+
+
 # Literal target/ID searches, filters, stable sorts and page clamping use only the authorized scope.
 def test_real_directory_query_controls(pg_case):
     reads = SqlOperationDirectory(pg_case.engine)

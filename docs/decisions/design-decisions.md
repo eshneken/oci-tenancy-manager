@@ -843,6 +843,13 @@ Accepted 25 October 2026. Keep the unified five-column Tenancies dashboard. Actu
 The accessible hover/focus/tap tooltip exposes OTM retrieval time, optionally status/cycle, but no OCI calculation timestamp. Important missing/stale/prior-cycle/unverified-currency and pending-budget messages remain visible. Retain calculation time in the internal snapshot and stale-data qualification and technical detail. D45 supersedes D43's exclusive overall-warning presentation only: D41 source/observed-budget qualification, D42 daily/manual cadence and post-V1 history remain unchanged. No model field/table or cost automation is added. [Chapter14](../engineering-design/14-financial-journeys.md) and [UI authority](../ui-screen-authority.md) carry the field contract. D45 final design/UI review (private historical evidence; not distributed) passes 38 browser journeys and 84 responsive/popup checks with independent source/screenshot review. User visual acceptance and provider qualification remain separate.
 
 
+### Forecast color update — 14 December 2026
+
+A qualified forecast turns red after qualified actual spend exceeds the observed budget. Before
+that breach, an above-budget forecast is amber. Missing or degraded forecasts remain neutral.
+This supersedes the earlier simultaneous red actual and amber forecast presentation. The cost
+fields and source qualification are unchanged.
+
 ## D46: approved dashboard and independent monetary sorting
 
 Accepted 25 October 2026. The user approved the final D45 dashboard and explicitly retained separate

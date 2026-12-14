@@ -527,9 +527,9 @@ export const api = {
     );
   },
   // Keep the operation identity opaque and scope resolution to the authenticated server session.
-  operation(id: string, signal?: AbortSignal) {
+  operation(id: string, signal?: AbortSignal, beforeEvent?: string) {
     return request<OperationDetail>(
-      "/api/operations/" + encodeURIComponent(id),
+      "/api/operations/" + encodeURIComponent(id) + (beforeEvent ? "?before_event=" + encodeURIComponent(beforeEvent) : ""),
       "GET",
       undefined,
       signal,

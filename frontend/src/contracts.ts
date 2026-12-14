@@ -1293,6 +1293,7 @@ export type State25 =
 export type Facts = UserCheckFact[];
 export type UserChecks = UserCheckSection[];
 export type Events = OperationEventView[];
+export type EventsBefore = string | null;
 export type EventsLimited = boolean;
 export type Attempts1 = number;
 export type CreatedAt7 = string;
@@ -1340,6 +1341,7 @@ export type AttemptNumber = number;
 export type SafeCode6 = string | null;
 export type State27 = "running" | "verified" | "needs_attention" | "failed";
 export type StepKey = string;
+export type TargetLabel1 = string | null;
 export type VerifiedAt3 = string | null;
 export type Steps = OperationStepView[];
 export type Direction5 = "asc" | "desc";
@@ -2770,6 +2772,7 @@ export interface OperationSummary {
 export interface OperationDetail {
   creation_correction?: CreationCorrection | null;
   events: Events;
+  events_before?: EventsBefore;
   events_limited: EventsLimited;
   notifications?: Notifications;
   operation: OperationSummary;
@@ -2828,6 +2831,7 @@ export interface OperationStepView {
   safe_code: SafeCode6;
   state: State27;
   step_key: StepKey;
+  target_label?: TargetLabel1;
   verified_at: VerifiedAt3;
 }
 export interface OperationQuery {
