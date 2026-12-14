@@ -819,9 +819,78 @@ def group_read_checks(credentials, target, domain, group):
     }
 
 
+# Probe catalog authorization with the same signed principal and exact staging target as Terraform.
+# Use one application call per read without pagination or an application retry. Emit fixed outcomes.
+def staging_catalog_checks(credentials, target, compartment, version):
+    if not isinstance(version, str) or not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", version):
+        raise ValueError("EXACT_KUBERNETES_VERSION_REQUIRED")
+    # Sign with the same verified RPST and key while avoiding the SDK's 401 refresh and resend.
+    token = Path(credentials["OCI_RESOURCE_PRINCIPAL_RPST"]).read_text()
+    key = oci.signer.load_private_key_from_file(credentials["OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM"])
+    signer = oci.auth.signers.SecurityTokenSigner(token, key)
+    options = {
+        "signer": signer,
+        "timeout": (10, 20),
+        "retry_strategy": oci.retry.NoneRetryStrategy(),
+        "log_requests": False,
+    }
+    region = {"region": target["region"]}
+    identity = oci.identity.IdentityClient(region, **options)
+    oke = oci.container_engine.ContainerEngineClient(region, **options)
+    database = oci.psql.PostgresqlClient(region, **options)
+    shape_id = "PostgreSQL.VM.Standard.E5.Flex"
+    calls = {
+        "get_tenancy": (identity.get_tenancy, {"tenancy_id": target["tenancy_ocid"]}),
+        "get_compartment": (identity.get_compartment, {"compartment_id": compartment}),
+        "get_node_pool_options": (
+            oke.get_node_pool_options,
+            {
+                "node_pool_option_id": "all",
+                "compartment_id": compartment,
+                "node_pool_k8s_version": version,
+                "node_pool_os_arch": "AARCH64",
+                "should_list_all_patch_versions": True,
+            },
+        ),
+        "list_postgres_shapes_scoped": (
+            database.list_shapes,
+            {"compartment_id": compartment, "id": shape_id},
+        ),
+        "list_postgres_shapes_regional": (database.list_shapes, {"id": shape_id}),
+    }
+    known_codes = {
+        "InvalidParameter",
+        "NotAuthorized",
+        "NotAuthorizedOrNotFound",
+        "NotAuthenticated",
+        "RelatedResourceNotAuthorizedOrNotFound",
+        "TooManyRequests",
+    }
+    result = {}
+    for name, (request, arguments) in calls.items():
+        try:
+            response = request(**arguments)
+        except oci.exceptions.ServiceError as error:
+            row = {
+                "status": error.status,
+                "code": error.code if error.code in known_codes else "other",
+            }
+            if (
+                isinstance(error.message, str)
+                and "unable to retrieve required tenancy details" in error.message.lower()
+            ):
+                row["reason"] = "oke_tenancy_details"
+            result[name] = row
+        except oci.exceptions.RequestException:
+            result[name] = {"status": "transport_error"}
+        else:
+            result[name] = {"status": response.status}
+    return result
+
+
 # Prove staging can use the actual GitHub-issued assertion and read only its own state boundary.
 # This path creates no Terraform plan, lock, or saved object and does not enable plan or apply.
-def verify_staging_exchange(environment, component, values):
+def verify_staging_exchange(environment, component, values, *, catalog=False):
     with plan_stage("workflow_preflight"):
         inputs = context(environment, component, values, verify_exchange=True)
         checked_source(values)
@@ -840,9 +909,18 @@ def verify_staging_exchange(environment, component, values):
                     raise
             else:
                 raise ValueError("CROSS_ENVIRONMENT_STATE_READ_ALLOWED")
+        if catalog:
+            with plan_stage("staging_catalog"):
+                catalog_results = staging_catalog_checks(
+                    credentials,
+                    target,
+                    values["OTM_HOSTING_COMPARTMENT_OCID"],
+                    values.get("OTM_OKE_KUBERNETES_VERSION"),
+                )
     return {
-        "status": "verified",
-        "check": "staging_exchange",
+        "status": "diagnosed" if catalog else "verified",
+        "check": "staging_catalog" if catalog else "staging_exchange",
+        **({"catalog": catalog_results} if catalog else {}),
         "staging_state": "verified",
         "development_state": "not_readable",
     }
@@ -962,16 +1040,23 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=ENVIRONMENTS, required=True)
     parser.add_argument("--component", choices=(COMPONENT,), required=True)
-    parser.add_argument("--verify-exchange", action="store_true")
+    verification = parser.add_mutually_exclusive_group()
+    verification.add_argument("--verify-exchange", action="store_true")
+    verification.add_argument("--verify-catalog", action="store_true")
     options = parser.parse_args(argv)
-    operation = verify_staging_exchange if options.verify_exchange else prepare_plan
+    values = dict(os.environ)
     try:
-        result = operation(options.environment, options.component, dict(os.environ))
+        if options.verify_exchange or options.verify_catalog:
+            result = verify_staging_exchange(
+                options.environment, options.component, values, catalog=options.verify_catalog
+            )
+        else:
+            result = prepare_plan(options.environment, options.component, values)
     except Exception as error:
         report = {
             "status": "fail",
             "code": "STAGING_EXCHANGE_FAILED"
-            if options.verify_exchange
+            if options.verify_exchange or options.verify_catalog
             else "INFRASTRUCTURE_PLAN_FAILED",
             "stage": error.stage if isinstance(error, PlanStageError) else "unknown",
             "guidance": "Use the failure stage to troubleshoot. No infrastructure was applied.",

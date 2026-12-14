@@ -84,6 +84,13 @@ legacy state keys. It also requires a 403 or 404 when reading development bucket
 Verify that bucket exists independently to qualify isolation. It returns fixed status fields
 and performs no state writes.
 
+The staging-only `verify-catalog` dispatch uses the same exchange and bucket checks with both
+workflow gates off. It then reads the verified tenancy and compartment, the scoped ARM node
+pool catalog, and the exact PostgreSQL shape with and without its optional compartment argument.
+The probe signs each read once with the verified token and disables SDK retries. The report contains
+HTTP statuses, allowlisted error codes
+and a fixed OKE tenancy-details reason. It excludes OCI response payloads, identifiers and raw errors.
+
 Before activation, configure the trust for the exact GitHub issuer/JWKS and audience. Five exact
 claim validations can bind immutable `repository_id`, `repository_owner_id`, `environment`,
 `ref=refs/heads/master` and the environment's exact `workflow_ref`. Do not assume a legacy default
