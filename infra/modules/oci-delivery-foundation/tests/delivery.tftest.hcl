@@ -165,11 +165,17 @@ run "staging_owns_exact_storage_only" {
     condition = (
       length(oci_identity_domains_setting.signing_keys) == 0 &&
       oci_identity_policy.github_identity[0].name == "otm-staging-github-identity" &&
+      length(oci_identity_policy.github_identity[0].statements) == 3 &&
+      length([for statement in oci_identity_policy.github_identity[0].statements : statement if strcontains(statement, " groups ")]) == 2 &&
       alltrue([for statement in oci_identity_policy.github_identity[0].statements :
         strcontains(statement, "target.resource.domain.name = 'Default'") &&
         strcontains(statement, "request.principal.ext_environment = 'staging'") &&
         !strcontains(statement, "manage domains")
+        if strcontains(statement, " groups ")
       ]) &&
+      one([for statement in oci_identity_policy.github_identity[0].statements :
+        statement if strcontains(statement, " inspect instances ")
+      ]) == "Allow any-user to inspect instances in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.domain.id = '${var.identity_domain_ocid}', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-staging.yml@refs/heads/master', request.principal.ext_environment = 'staging', request.operation = 'GetNodePoolOptions', request.permission = 'INSTANCE_INSPECT'}" &&
       oci_identity_domains_identity_propagation_trust.github[0].active &&
       one(oci_identity_domains_identity_propagation_trust.github[0].client_claim_values) == "otm-infrastructure-staging" &&
       one(oci_identity_domains_identity_propagation_trust.github[0].oauth_clients) == oci_identity_domains_app.exchange[0].name &&

@@ -41,7 +41,9 @@ The `oke` configuration otherwise has these fields, requiring staging qualificat
 
 Cluster options use the pinned OCI region and omit the optional compartment filter. Node-pool
 options use the same region and the approved hosting compartment. The hosted workflow grant
-permits compartment inspection for that exact catalog operation. Availability-domain discovery
+permits compartment inspection for that exact catalog operation. The staging identity policy also
+allows `INSTANCE_INSPECT` at tenancy scope only for `GetNodePoolOptions`, bound to the dedicated
+exchange domain and protected staging workflow. Availability-domain discovery
 and resource operations also use the hosting compartment. Cluster options must include the
 selected patch and VCN-native CNI. Node-pool options filter the exact version and ARM architecture.
 Compute verifies A1, the Oracle Linux major and available state.

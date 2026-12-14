@@ -157,7 +157,12 @@ resource "oci_identity_policy" "github_identity" {
         "Allow ${local.workflow_grantees[environment]} to manage policies in tenancy where all {${local.runtime_application_policy_scopes[environment]}, any {all {request.operation = 'CreatePolicy', request.permission = 'POLICY_CREATE'}, all {request.operation = 'UpdatePolicy', request.permission = 'POLICY_UPDATE'}}}",
       ]
       if contains(var.runtime_application_policy_management_environments, environment)
-    ])
+    ]),
+    # Restrict the staging tenancy-scope instance inspection grant to the regional node catalog.
+    # Keep it separate from instance inventory and other environment identities.
+    var.environment == "staging" && var.storage_policy != null ? [
+      "Allow ${local.workflow_grantee} to inspect instances in tenancy where all {${local.workflow_subject}, request.operation = 'GetNodePoolOptions', request.permission = 'INSTANCE_INSPECT'}",
+    ] : [],
   )
   depends_on = [data.oci_identity_domain.selected]
 
