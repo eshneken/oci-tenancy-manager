@@ -23,7 +23,7 @@ vcn_cidr = "10.80.0.0/16"
 # Qualification-only examples: replace AD names after live regional discovery and GA review.
 oke = {
   # Explicit OS major prevents a silent family change during version/architecture image resolution.
-  node_os_major = "8"
+  node_os_major = "9"
   node_count    = 3
   # Synthetic tenancy-specific names; use all approved ADs and validate capacity/distribution.
   availability_domains = ["synthetic:US-ASHBURN-AD-1", "synthetic:US-ASHBURN-AD-2", "synthetic:US-ASHBURN-AD-3"]

@@ -71,8 +71,8 @@ variable "postgresql_version" {
 variable "oke" {
   description = "Pinned OKE release/OS/placements and cost-bounded initial ARM pool configuration."
   type = object({
-    # Oracle Linux major version, exactly8 or9; held separately to avoid a silent OS-family jump.
-    node_os_major = optional(string, "8")
+    # Oracle Linux major version, 8 or 9. Staging defaults to the approved OL9 worker family.
+    node_os_major = optional(string, "9")
     # One to three tenancy-specific AD names, verified against live discovery; all fault domains used.
     availability_domains = list(string)
     # Three to nine managed nodes; initial proposal is three, not a live capacity guarantee.

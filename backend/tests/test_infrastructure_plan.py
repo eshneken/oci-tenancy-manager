@@ -11,9 +11,10 @@ import time
 import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from urllib.error import HTTPError
 
+import oci
 import pytest
 import yaml
 from cryptography.hazmat.primitives import serialization
@@ -35,6 +36,8 @@ def environment_values(environment="staging"):
         "object_storage_namespace": "synthetic",
     }
     inputs = {"target": target, "atlas_sso": {"corporate_idp_id": "d" * 32}}
+    if environment == "staging":
+        inputs["sso_identity_domain_url"] = "https://idcs-signin.identity.oraclecloud.com"
     if environment != "development":
         inputs["atlas_sso"]["callback_url"] = (
             f"https://{environment}.example.test/api/auth/sso/callback"
@@ -150,6 +153,35 @@ def test_render_rejects_mismatched_hosted_callback(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+# Require staging to keep its corporate sign-in domain separate from GitHub federation.
+@pytest.mark.parametrize(
+    "origin", [None, "https://idcs-synthetic.identity.oraclecloud.com", "https://untrusted.test"]
+)
+def test_staging_rejects_missing_or_wrong_sign_in_domain(origin):
+    values = environment_values()
+    inputs = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
+    inputs["sso_identity_domain_url"] = origin
+    values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(inputs)
+    with pytest.raises(ValueError, match="STAGING_SSO_DOMAIN_REQUIRED"):
+        module.context("staging", "infrastructure", values)
+
+
+# A changed staging exchange origin invalidates review even with identical Terraform inputs.
+def test_staging_plan_digest_binds_exchange_origin(tmp_path):
+    values = environment_values()
+    inputs = module.context("staging", "infrastructure", values)
+    original, changed = tmp_path / "original", tmp_path / "changed"
+    original.mkdir()
+    changed.mkdir()
+    first_files, first_digest = module.render_inputs(original, inputs, values)
+    values["OTM_INFRA_IDENTITY_DOMAIN_URL"] = "https://idcs-other.identity.oraclecloud.com"
+    second_files, second_digest = module.render_inputs(changed, inputs, values)
+    assert [path.read_bytes() for path in first_files] == [
+        path.read_bytes() for path in second_files
+    ]
+    assert first_digest != second_digest
+
+
 # An omitted customization preserves OCI's default native bootstrap without a worker tfvars file.
 def test_render_hosted_without_cloud_init(tmp_path, monkeypatch):
     values = environment_values()
@@ -166,6 +198,8 @@ def test_render_hosted_without_cloud_init(tmp_path, monkeypatch):
     assert "worker.tfvars.json" not in {path.name for path in files}
     rendered = json.loads((tmp_path / "inputs.tfvars.json").read_text())
     assert rendered["ingress_hostname"] == "staging.example.test"
+    assert rendered["identity_domain_url"] == inputs["sso_identity_domain_url"]
+    assert "sso_identity_domain_url" not in rendered
 
 
 # Opaque signatures are never treated as locally verified; the exchange response is a TLS fixture.
@@ -837,6 +871,51 @@ def test_cli_federation_failure_stage(monkeypatch, capsys, responses, stage, htt
     )
 
 
+# The protected staging probe exchanges credentials while the plan gate is off and uses no writes.
+def test_verify_staging_exchange_checks_only_private_state(monkeypatch):
+    values = environment_values()
+    values["OTM_INFRASTRUCTURE_ENABLED"] = "false"
+    source = Mock()
+    federation = Mock(return_value={"synthetic": "credentials"})
+    client = Mock()
+    client.get_bucket.side_effect = oci.exceptions.ServiceError(
+        404, "NotAuthorizedOrNotFound", {}, ""
+    )
+    storage = Mock(return_value=(client, "synthetic", "otm-staging-tfstate"))
+    monkeypatch.setattr(module, "checked_source", source)
+    monkeypatch.setattr(module, "federate", federation)
+    monkeypatch.setattr(module, "plan_storage", storage)
+
+    assert (
+        module.verify_staging_exchange("staging", "infrastructure", values)["status"] == "verified"
+    )
+    source.assert_called_once_with(values)
+    federation.assert_called_once()
+    storage.assert_called_once()
+    assert client.mock_calls == [call.get_bucket("synthetic", "otm-development-tfstate")]
+    assert not federation.call_args.args[0].exists()
+
+    client.get_bucket.side_effect = None
+    with pytest.raises(module.PlanStageError, match="state_isolation"):
+        module.verify_staging_exchange("staging", "infrastructure", values)
+
+    client.get_bucket.side_effect = oci.exceptions.ServiceError(429, "TooManyRequests", {}, "")
+    with pytest.raises(module.PlanStageError, match="state_isolation") as error:
+        module.verify_staging_exchange("staging", "infrastructure", values)
+    assert error.value.http_status == 429
+
+
+# Non-staging and unprotected workflow runs cannot use the verification-only bypass.
+@pytest.mark.parametrize(
+    ("environment", "ref"), [("development", "refs/heads/master"), ("staging", "refs/heads/topic")]
+)
+def test_verify_exchange_requires_exact_staging_workflow(environment, ref):
+    values = environment_values(environment)
+    values["GITHUB_REF"] = ref
+    with pytest.raises(module.PlanStageError, match="workflow_preflight"):
+        module.verify_staging_exchange(environment, "infrastructure", values)
+
+
 # CLI errors expose one fixed diagnostic rather than provider messages or credential values.
 def test_cli_and_entrypoint(monkeypatch, capsys):
     prepare = Mock(side_effect=RuntimeError("private credential and provider details"))
@@ -887,7 +966,9 @@ def test_workflow_contract(environment):
     assert 'case "$OTM_OPERATION" in' in final["run"]
     assert f"otm.infrastructure_plan --environment {environment}" in final["run"]
     assert f"otm.infrastructure_apply --environment {environment}" in final["run"]
-    assert final["run"].count("--component infrastructure") == 2
+    assert final["run"].count("--component infrastructure") == (
+        3 if environment == "staging" else 2
+    )
     assert (
         final["env"]["OTM_INFRASTRUCTURE_INPUTS_JSON"]
         == "${{ secrets.OTM_INFRASTRUCTURE_INPUTS_JSON }}"
@@ -899,7 +980,9 @@ def test_workflow_contract(environment):
         "${{ secrets.OTM_HOSTED_INPUT_READER_TOKEN }}"
     )
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
-    assert inputs["operation"]["options"] == ["plan", "apply"]
+    assert inputs["operation"]["options"] == (
+        ["plan", "verify-exchange", "apply"] if environment == "staging" else ["plan", "apply"]
+    )
     assert inputs["operation"]["default"] == "plan"
     assert inputs["plan_run_id"]["type"] == "string"
     assert inputs["reviewed_plan_sha256"]["type"] == "string"

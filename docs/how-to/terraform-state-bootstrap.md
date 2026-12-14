@@ -2,8 +2,8 @@
 
 **Implemented bootstrap source; hosted live execution pending.** The local bootstrap roots
 declare each compartment, private state bucket and OCI GitHub delivery foundation. Development
-and production own their respective domain settings. Staging uses the setting shared with
-development. The GitHub Environment controls and protected inputs also have a Terraform module;
+and production own their respective domain settings. Staging uses a dedicated exchange domain
+in the same non-production tenancy, while corporate sign-in stays in Default. The GitHub Environment controls and protected inputs also have a Terraform module;
 verify the configured repository support and credential handoff independently.
 
 For an existing compartment, verify the exact OCID and review adoption before any apply. No
@@ -44,37 +44,24 @@ before applying the configured attribute projection. For a fresh exchange client
 that the pinned provider's create and update responses exclude the client secret and its
 hash from plans and state. Start a fresh client inactive and review any activation separately.
 
-Development owns the GitHub issuer trust in the shared non-production identity domain.
-Staging declares no second trust for that issuer. Both `github_environment.plan_enabled`
-and `apply_enabled` and the staging `github_delivery.trust_active` must remain false.
-Qualify a design that binds each staging assertion to its intended staging client before
-changing these gates. Production uses a separate identity domain and remains held pending
-its own qualifications.
+Development retains its existing Default-domain issuer trust. Staging uses
+`otm-staging-exchange` at the shared tenancy root, with its own `otm-github-staging` app
+and GitHub issuer trust. The staging bootstrap takes the exact existing domain OCID. When
+adopting an operator-provisioned client, provide the active App and issuer-trust GUIDs. The
+bootstrap reads only App metadata and imports the trust by ID. Staging bootstrap leaves
+apply disabled for this first rollout.
 
-### Qualify development and staging in the shared domain
+### Qualify staging in its dedicated exchange domain
 
-Use separate exchange clients, integrated applications and groups. The development workflow uses
-`otm-github-development`; staging uses `otm-github-staging`. Preserve `otm-sso-staging`,
-`otm-staging-users` and `otm-staging-database-provisioners` as staging-specific identities.
+Verify the staging trust points to one client, one audience, and the exact protected staging
+workflow claims. Before enabling a hosted plan, exchange a genuine staging workflow assertion
+and verify the returned principal's tenancy and staging exchange domain. Check that the staging
+principal can reach its own plan state and that development state and an unrelated environment
+remain denied. The Default-domain corporate SSO endpoint is a separate protected input.
 
-Before considering a change to the active issuer trust, confirm a supported OCI configuration
-can bind **the authenticated OAuth client and the incoming GitHub workflow assertion together**.
-Matching an audience list and a client list independently is insufficient. Use an isolated test
-configuration for any trust experiment and leave the active development assertion route available.
-Test the exact protected workflow claims and audience for each environment:
-
-| Workflow assertion | OAuth client | Required OCI result |
-| --- | --- | --- |
-| Development | Development | Issue a short-lived development principal |
-| Staging | Staging | Issue a short-lived staging principal |
-| Development | Staging | Reject at token exchange |
-| Staging | Development | Reject at token exchange |
-
-Also reject assertions from an unapproved branch, repository or workflow. For successful
-exchanges, verify only authorized environment reads succeed and the other environment’s
-state-bucket read is denied. Log only the case, verdict and bounded status. In particular,
-keep assertion values, OAuth credentials and OCI session tokens out of workflow logs.
-An unexpected success or an unavailable negative control keeps staging dispatch held.
+The earlier isolated shared-domain trial received HTTP 409 for the second same-issuer trust.
+With both audiences and clients in a single trust, OCI issued tokens for both matched and both
+crossed pairs of locally signed assertions. Keep the deployed development trust as-is.
 
 ## OCI IAM names and Identity Domains permissions
 
@@ -98,10 +85,11 @@ condition below. A group list request has no target group name.
 
 ### Domain-owned GitHub identity policy
 
-Attach `otm-github-identity` at the tenancy root because the native identity groups live
-there. The development bootstrap owns the policy for the shared non-production domain,
-including the development and staging statements. The staging bootstrap has no copy.
-Production bootstrap owns a separate policy with the same name in the production tenancy.
+Attach native group permissions at the tenancy root because those groups live there.
+Development retains its deployed `otm-github-identity` policy. The staging bootstrap owns
+`otm-staging-github-identity` and ties the Default-domain staging group targets to the exact
+staging exchange domain and workflow.
+Production bootstrap owns its own `otm-github-identity` policy in the production tenancy.
 Environment compartment policies continue to own the respective state and infrastructure access.
 
 Each statement binds the federated principal to the verified domain, exact protected workflow
@@ -305,7 +293,12 @@ plaintext exchange credential stays out of Terraform variables, plans and state.
 bootstrap state and saved plan private because they contain encrypted inputs and metadata.
 
 Reconcile any existing GitHub environment, `master` deployment rule, variables and secrets with
-their intended Terraform addresses before changing them. Review current protections and reserve
+their intended Terraform addresses before changing them.
+For the existing staging Environment, set `github_environment.adopt_existing = true`.
+Supply the existing Kubernetes and PostgreSQL variable names under `adopt_version_variables`.
+The first adoption plan can update reviewer and branch protection, set the approved platform
+versions, and create the first explicit `master` rule when the Environment currently uses
+GitHub's protected-branches setting. Review those controls before approving bootstrap. Review current protections and reserve
 approval for expected changes only. Increase `secret_revision` after rotating the exchange
 credential so Terraform delivers new ciphertext. Live credential handoff, trust, effective IAM
 and access denials still require qualification.

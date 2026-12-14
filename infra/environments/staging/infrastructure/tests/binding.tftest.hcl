@@ -15,8 +15,11 @@ mock_provider "oci" {
   mock_data "oci_identity_availability_domains" {
     defaults = { availability_domains = [{ name = "synthetic:US-ASHBURN-AD-1", id = "ad-synthetic-1", compartment_id = "ocid1.tenancy.oc1..synthetic" }, { name = "synthetic:US-ASHBURN-AD-2", id = "ad-synthetic-2", compartment_id = "ocid1.tenancy.oc1..synthetic" }, { name = "synthetic:US-ASHBURN-AD-3", id = "ad-synthetic-3", compartment_id = "ocid1.tenancy.oc1..synthetic" }] }
   }
-  mock_data "oci_core_images" {
-    defaults = { images = [{ id = "ocid1.image.oc1.iad.syntheticarmimage", display_name = "Synthetic ARM image", operating_system = "Oracle Linux", operating_system_version = "8", state = "AVAILABLE", time_created = "2026-11-13T00:00:00Z" }] }
+  mock_data "oci_core_image" {
+    defaults = { id = "ocid1.image.oc1.iad.syntheticarmimage", operating_system = "Oracle Linux", operating_system_version = "9", state = "AVAILABLE", time_created = "2026-11-13T10:00:00Z" }
+  }
+  mock_data "oci_core_image_shapes" {
+    defaults = { image_shape_compatibilities = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", shape = "VM.Standard.A1.Flex" }] }
   }
   mock_data "oci_psql_shapes" {
     defaults = { shape_collection = [{ items = [{
@@ -82,6 +85,10 @@ run "fixed_environment_network" {
   assert {
     condition     = output.cluster.environment == "staging" && output.network.environment == "staging" && output.network.subnets.api.cidr == "10.80.1.0/24" && length(output.network.nsg_ids) == 6
     error_message = "The fixed environment root must compose its own private topology and service groups."
+  }
+  assert {
+    condition     = output.cluster.image_selection.os_major == "9" && output.cluster.kubernetes_version == "v1.37.1"
+    error_message = "Staging defaults to the approved Oracle Linux 9 family on the pinned OKE patch."
   }
 }
 run "reject_other_environment" {

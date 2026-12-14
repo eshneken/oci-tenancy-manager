@@ -1,4 +1,4 @@
-# The endpoint comes from the same protected environment setting used for federation.
+# The corporate sign-in resources remain in the Default domain, separate from staging exchange.
 variable "identity_domain_url" {
   description = "HTTPS origin of the non-production OCI identity domain."
   type        = string

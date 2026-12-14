@@ -54,11 +54,11 @@ env:
 
 1. Query OKE options for the exact Kubernetes version and `AARCH64`, matching the selected
    `VM.Standard.A1.Flex` chipset. Unsupported version/CNI/shape or absence of image sources fails.
-2. Query available Compute images for A1, Oracle Linux and `oke.node_os_major` (default `8`, supported
-   choices `8`/`9`). This separate explicit setting prevents a silent OS-family jump during a patch
-   refresh. Changing it also requires sensor/image staging qualification.
-3. Intersect the image IDs returned by those two APIs. Exclude non-IMAGE sources and wrong OS/state;
-   deduplicate identical IDs. No name-based guess, alternate architecture or arbitrary image fallback.
+2. Deduplicate the OKE-returned image IDs, then read those images by OCID in Compute.
+   Keep available Oracle Linux images in `oke.node_os_major` (staging defaults to `9`; supported
+   choices are `8` and `9`). The generic Compute image list can omit OKE images.
+3. Read the compatible shapes of each remaining exact image and require A1. For a qualified replay,
+   check only the pinned image after confirming OKE still advertises its ID.
 4. Compare actual parsed `time_created` timestamps, including timezones. Select the unique newest
    compatible image regardless of API order. Missing/conflicting timestamps, zero eligible images or
    multiple distinct images tied for newest block the plan before control-plane/node creation.
@@ -86,6 +86,8 @@ available. Standard protected GitHub release artifacts/attestations will be used
 qualification service or custom signing system is introduced.
 
 Pass that record as `qualified_node_image` to production in a private qualification tfvars file.
+When promoting the accepted staging OL9 image, set production’s `oke.node_os_major = "9"`
+in the reviewed production inputs so it matches the handoff.
 Production refuses a missing record or a version/architecture/OS mismatch. The selected ID must
 still be eligible in production's region/catalog; if it was withdrawn, fail and requalify a new
 candidate. A newer catalog image does not replace the older still-eligible staging-qualified one.

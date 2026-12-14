@@ -8,7 +8,7 @@ and production use separate roots and separate tenancies. Optional [held Caddy/N
 | `environments/development/bootstrap/` | Development compartment, bucket, GitHub delivery trust, shared non-production domain settings and identity policy, and optional laptop enrollment IAM |
 | `environments/development/infrastructure/` | Single post-bootstrap root and remote state. Vault and key, plus partial Atlas SSO source held for full ownership review. |
 | `modules/state-bootstrap/` | One private, versioned Standard Object Storage bucket, with a namespace check and replacement/destruction guard |
-| `environments/staging/bootstrap/` | Staging compartment and state bucket. Uses shared non-production settings and holds delivery activation pending client-bound federation. |
+| `environments/staging/bootstrap/` | Staging compartment, state bucket and staging-only trust in the dedicated non-production exchange domain. Apply is held for first-plan review. |
 | `environments/production/bootstrap/` | Production compartment, state bucket, GitHub delivery trust, and independent domain settings and identity policy |
 | `environments/staging/infrastructure/` | One staging root/state for Vault, generated DB credential, network, OKE, PostgreSQL, IAM and SSO. Live use held. |
 | `environments/production/infrastructure/` | One production root/state with independent delivery and same-source staging acceptance. Live use held. |

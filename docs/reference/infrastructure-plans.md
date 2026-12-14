@@ -77,6 +77,13 @@ GitHub credentials and OTM secrets are removed from the Terraform child environm
 uses an empty private Terraform CLI configuration, its own data directory and the default workspace.
 Pinned provider lockfiles remain read-only. A different installed Terraform version is rejected.
 
+The staging-only `verify-exchange` dispatch uses the same protected Environment, exact
+workflow and source, and sealed exchange inputs as planning. It can run with the plan and
+apply flags off. It verifies staging bucket scope, privacy and versioning, and checks for
+legacy state keys. It also requires a 403 or 404 when reading development bucket metadata.
+Verify that bucket exists independently to qualify isolation. It returns fixed status fields
+and performs no state writes.
+
 Before activation, configure the trust for the exact GitHub issuer/JWKS and audience. Five exact
 claim validations can bind immutable `repository_id`, `repository_owner_id`, `environment`,
 `ref=refs/heads/master` and the environment's exact `workflow_ref`. Do not assume a legacy default
@@ -112,6 +119,9 @@ All settings below are documented configuration, not actual configured values.
 | `OTM_PUBLIC_HOSTNAME` | Hosted Environment variable; lowercase DNS hostname for the Caddy handoff |
 | `OTM_WORKER_CLOUD_INIT` | Optional hosted Environment variable; Bash syntax checked without execution and base64-encoded only for OCI node metadata |
 | `OTM_HOSTED_INPUT_READER_TOKEN` | Hosted Environment secret; fine-grained token bound to this repository with Environments read access, used only for the three variable GETs |
+
+Staging additionally requires an exact `sso_identity_domain_url` HTTPS origin in the private JSON.
+It must differ from the GitHub exchange endpoint and identifies the Default corporate SSO domain.
 
 The JSON `target` has exactly `environment`, `tenancy_ocid`,
 `object_storage_namespace` and `region`. The workflow currently accepts `us-ashburn-1`.
@@ -269,13 +279,12 @@ needs separate approval for the [tenancy-root application policy](../how-to/terr
 and the [compartment database-provisioning policy](../how-to/terraform-state-bootstrap.md#hosted-reader-policy-writes).
 OCI cannot restrict the contents of a policy by its resource name.
 
-Development owns the GitHub issuer trust in the shared non-production domain. Staging
-declares no duplicate trust and requires its trust activation, plan and apply switches
-to remain false until client-bound federation is qualified. Production uses a separate
-domain. Development and production bootstrap each own the
-[`otm-github-identity` tenancy-root policy](../how-to/terraform-state-bootstrap.md#domain-owned-github-identity-policy)
-for their domains. The development copy covers development and staging with distinct
-workflow/environment and native group bindings. The policy leaves the staging holds in effect.
+Development retains its Default-domain GitHub issuer trust. Staging uses a separate
+`otm-staging-exchange` domain in the same non-production tenancy and owns the root
+`otm-staging-github-identity` policy. The staging workflow uses the dedicated domain for token
+exchange and requires a distinct `sso_identity_domain_url` in the protected input JSON for
+Default-domain corporate SSO. The reviewed-input digest binds both origins. Production retains its
+own domain and state. Staging apply remains held during the first plan rollout.
 See the [exchange rollout gates](../how-to/terraform-state-bootstrap.md#github-exchange-client-rollout).
 Hosted plan and apply stop for migration if either legacy security or platform state object exists.
 

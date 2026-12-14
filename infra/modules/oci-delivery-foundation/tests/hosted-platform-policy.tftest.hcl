@@ -45,6 +45,10 @@ run "reader_policies_are_read_only_by_default" {
 
 run "approved_writes_are_bound_to_exact_staging_policies" {
   command = plan
+  override_data {
+    target = data.oci_identity_domain.selected
+    values = { compartment_id = "ocid1.tenancy.oc1..synthetic", state = "ACTIVE", display_name = "otm-staging-exchange", url = "https://idcs-synthetic.identity.oraclecloud.com" }
+  }
 
   variables {
     environment                 = "staging"

@@ -19,13 +19,13 @@ data "oci_identity_domain" "selected" {
         self.display_name == local.identity_domain_name &&
         can(regex("^https://idcs-[a-z0-9]+[.]identity[.]oraclecloud[.]com(:443)?$", trimsuffix(self.url, "/")))
       )
-      error_message = "Expected the active Default identity domain at the selected tenancy root."
+      error_message = "Expected the active named exchange domain at the selected tenancy root."
     }
   }
 }
 
 locals {
-  identity_domain_name = "Default"
+  identity_domain_name = var.environment == "staging" ? "otm-staging-exchange" : "Default"
   # OCI can report the default HTTPS port; downstream endpoints use a canonical origin.
   domain_url    = trimsuffix(trimsuffix(data.oci_identity_domain.selected.url, "/"), ":443")
   display_name  = "otm-github-${var.environment}"
@@ -63,10 +63,10 @@ resource "oci_identity_domains_app" "exchange" {
   }
 }
 
-# The non-production domain has a single GitHub issuer trust, owned by development.
-# The provider's independent audience/client lists cannot bind a staging client to a staging JWT.
+# Each exchange domain accepts one exact workflow/client pair for the GitHub issuer.
+# Staging uses its own domain so the issuer trust never overlaps development.
 resource "oci_identity_domains_identity_propagation_trust" "github" {
-  count                  = var.environment == "staging" ? 0 : 1
+  count                  = 1
   idcs_endpoint          = local.domain_url
   schemas                = ["urn:ietf:params:scim:schemas:oracle:idcs:IdentityPropagationTrust"]
   name                   = local.display_name

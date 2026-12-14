@@ -156,6 +156,20 @@ def development_exchange_metadata(query):
     return {"id": app["id"], "name": app["name"]}
 
 
+# Resolve only the active staging exchange identity for credential-free Terraform adoption.
+def staging_exchange_metadata(query):
+    if query["environment"] != "staging" or query["oci_auth"] not in (
+        "SecurityToken",
+        "ResourcePrincipal",
+        "InstancePrincipal",
+    ):
+        raise ValueError("EXACT_EXCHANGE_APP_REQUIRED")
+    app = verified_exchange(query, "active")
+    if app["active"] is not True:
+        raise ValueError("ACTIVE_EXCHANGE_APP_REQUIRED")
+    return {"id": app["id"], "name": app["name"]}
+
+
 # Export only the optional native group OCID from the protected development settings.
 def development_group_adoption_pin(query):
     settings = read_settings(query["settings_file"])
@@ -234,7 +248,9 @@ def seal(query):
 def main():
     try:
         query = json.loads(sys.stdin.buffer.read(131_073))
-        if sys.argv[1:] == ["--development-exchange-metadata"]:
+        if sys.argv[1:] == ["--exchange-metadata"]:
+            result = staging_exchange_metadata(query)
+        elif sys.argv[1:] == ["--development-exchange-metadata"]:
             result = development_exchange_metadata(query)
         elif sys.argv[1:] == ["--development-group-adoption-pin"]:
             result = development_group_adoption_pin(query)

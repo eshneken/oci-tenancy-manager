@@ -72,7 +72,7 @@ resource "oci_identity_policy" "workflow_platform" {
     # cannot call the underlying Compute mutation APIs directly through this grant.
     "Allow ${local.workflow_grantee} to manage instance-family ${local.hosted_scope}, any {request.operation = 'CreateNodePool', request.operation = 'UpdateNodePool'}}",
     "Allow ${local.workflow_grantee} to inspect instances ${local.hosted_scope}, request.operation = 'GetNodePoolOptions'}",
-    "Allow ${local.workflow_grantee} to read instance-images ${local.hosted_scope}, request.operation = 'ListImages'}",
+    "Allow ${local.workflow_grantee} to read instance-images ${local.hosted_scope}, any {request.operation = 'GetImage', request.operation = 'ListImageShapeCompatibilityEntries'}}",
     "Allow ${local.workflow_grantee} to read clusters ${local.hosted_scope}, any {request.operation = 'GetCluster', request.operation = 'GetClusterOptions', request.operation = 'GetWorkRequest', request.operation = 'ListWorkRequestErrors'}}",
     "Allow ${local.workflow_grantee} to manage clusters ${local.hosted_scope}, any {request.operation = 'CreateCluster', request.operation = 'UpdateCluster', request.operation = 'UpdateClusterEndpointConfig'}}",
     "Allow ${local.workflow_grantee} to read cluster-node-pools ${local.hosted_scope}, any {request.operation = 'GetNodePool', request.operation = 'GetWorkRequest', request.operation = 'ListWorkRequestErrors'}}",

@@ -20,7 +20,7 @@ oci_profile = "DEFAULT"
 #
 # Set github_delivery privately with the exact verified identifiers before provisioning federation.
 # github_delivery = {
-#   identity_domain_ocid = "ocid1.domain.oc1..syntheticstaging"
+#   identity_domain_ocid = "ocid1.domain.oc1..syntheticstagingexchange"
 #   repository          = "example/tenancy-manager"
 #   repository_id       = "1001"
 #   repository_owner_id = "1002"
@@ -31,8 +31,8 @@ oci_profile = "DEFAULT"
 github_environment = {
   reviewer_user_ids = [1003]
   settings_file     = "staging-workflow.json"
-  kubernetes_version = "v1.34.1"
-  postgresql_version = "16"
+  kubernetes_version = "v1.37.1"
+  postgresql_version = "18"
 }
 
 # Enable only after approval of the reviewed hosted runtime IAM statements.
