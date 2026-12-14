@@ -96,7 +96,7 @@ Termination grace alone does not prove safe shutdown, external-effect reconcilia
 
 This is source inspection; no OCI tenancy or kubeconfig is needed. From the repository root, prepare
 a private reviewed staging settings candidate using the existing release renderer. Set
-`OTM_ALLOWED_SOURCE_CIDRS` privately and `OTM_IMAGE_DIGEST` to the selected digest-qualified image
+`OTM_ALLOWED_CIDRS` privately and `OTM_IMAGE_DIGEST` to the selected digest-qualified image
 reference; neither variable is supplied by an untrusted pull request.
 
 ```sh

@@ -1100,7 +1100,7 @@ allows; other users retain MFA. No new human recovery account, per-window except
 TOTP broker. D40 first-authorized-disclosure four-hour password rotation and D54 CURRENT/manual restore
 remain unchanged. This refines D39's exception scope; provider implementation/qualification is pending.
 
-Expose `OTM_ALLOWED_SOURCE_CIDRS` through protected GitHub Environment variables and map it to
+Expose `OTM_ALLOWED_CIDRS` through protected GitHub Environment variables and map it to
 `recovery_console.allowed_cidrs` in the strict rendered configuration. Use the existing configuration-only
 rolling release, retaining the image; no new settings UI/hot reload. Variable edits alone do not apply.
 Validate nonempty canonical lists and reject unrestricted unions. Review/confirm widening and lockout

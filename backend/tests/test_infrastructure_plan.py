@@ -69,7 +69,7 @@ def environment_values(environment="staging"):
         "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "synthetic" + "-job-credential",
         "ACTIONS_RUNTIME_TOKEN": "synthetic" + "-artifact-credential",
         "OTM_HOSTING_COMPARTMENT_OCID": COMPARTMENT,
-        "OTM_ALLOWED_SOURCE_CIDRS": "192.0.2.1/32",
+        "OTM_ALLOWED_CIDRS": "192.0.2.1/32",
         "OTM_OKE_KUBERNETES_VERSION": "v1.37.1",
         "OTM_POSTGRESQL_VERSION": "16",
         "OTM_WORKER_CLOUD_INIT": "#!/bin/bash\ntrue\n",
@@ -88,7 +88,7 @@ def mock_hosted_variables(monkeypatch):
         module,
         "hosted_variables",
         lambda values, environment: {
-            "OTM_ALLOWED_CIDRS": values["OTM_ALLOWED_SOURCE_CIDRS"],
+            "OTM_ALLOWED_CIDRS": values["OTM_ALLOWED_CIDRS"],
             "OTM_PUBLIC_HOSTNAME": f"{environment}.example.test",
             "OTM_WORKER_CLOUD_INIT": values["OTM_WORKER_CLOUD_INIT"],
         },
@@ -974,7 +974,7 @@ def test_workflow_contract(environment):
         == "${{ secrets.OTM_INFRASTRUCTURE_INPUTS_JSON }}"
     )
     # Actions prints step variables before execution. Fetch sensitive inputs only inside Python.
-    for key in ("OTM_ALLOWED_CIDRS", "OTM_ALLOWED_SOURCE_CIDRS", "OTM_WORKER_CLOUD_INIT"):
+    for key in ("OTM_ALLOWED_CIDRS", "OTM_WORKER_CLOUD_INIT"):
         assert key not in path.read_text()
     assert final["env"]["OTM_HOSTED_INPUT_READER_TOKEN"] == (
         "${{ secrets.OTM_HOSTED_INPUT_READER_TOKEN }}"

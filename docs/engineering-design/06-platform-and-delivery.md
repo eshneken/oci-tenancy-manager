@@ -25,10 +25,10 @@ and disposable targets. Terraform manages hosting; application handlers manage b
 
 ## Shared inbound source allowlist — 13 November 2026
 
-Use one protected GitHub Environment Secret, **`OTM_ALLOWED_SOURCE_CIDRS`**, for both
+Use one protected GitHub Environment variable, **`OTM_ALLOWED_CIDRS`**, for both
 hosted app ingress and each child tenancy's recovery-console perimeter. Values are a comma-separated
-list of canonical CIDRs, with multiple network ranges and individual addresses represented as IPv4
-`/32` or IPv6 `/128`. Reuse the [existing strict parser and bounds](22-credential-security-lifecycles.md#configuration-contract-and-github-actions):
+list of canonical IPv4 CIDRs, with individual hosts represented as `/32` and up to 20 ranges
+when Bastion is enabled. The recovery-only parser separately supports IPv6. Reuse the [existing strict parser and bounds](22-credential-security-lifecycles.md#configuration-contract-and-github-actions):
 reject the whole candidate on missing/empty/malformed entries, host bits, or an unrestricted union;
 never default to public access. Operational values stay in environment variables/private deployment
 inputs, not source, examples, plan artifacts or logs. The approved initial three-entry list is retained
