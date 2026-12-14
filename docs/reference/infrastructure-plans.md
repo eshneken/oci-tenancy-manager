@@ -153,8 +153,8 @@ also a hosted-runner custody qualification item; this is not secure erasure or i
 During development group adoption, a failed Terraform plan also checks native group get, exact-name list, and the Identity Domains metadata lookup with the same workflow principal. Each check reports only a match result or bounded error status. The plan remains failed and no plan is published.
 
 When the development or staging Terraform plan command fails, `terraform_plan_errors`
-reports allowlisted resource addresses, OCI operation names, HTTP statuses and fixed diagnostic
-categories. Repeated combinations appear once. Unrecognized addresses and operations appear
+reports allowlisted resource addresses, OCI operation names, HTTP statuses, fixed diagnostic
+categories and bounded line numbers for recognized source files. Repeated combinations appear once. Unrecognized addresses and operations appear
 as `unknown`. A missing status appears as `null`. The workflow keeps provider messages,
 Terraform expressions and private inputs out of the log. The workflow uploads no
 GitHub artifacts, database data, source feed, private configuration or state.

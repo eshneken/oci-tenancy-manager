@@ -1220,6 +1220,12 @@ def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
                     "summary": summary,
                     "detail": detail,
                     "address": addr,
+                    "range": {
+                        "filename": "../../../modules/postgresql/main.tf"
+                        if summary == "Invalid value for input variable"
+                        else "/private/path.tf",
+                        "start": {"line": 15},
+                    },
                 },
             }
         ).encode()
@@ -1251,6 +1257,8 @@ def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
                 "operation": "unknown",
                 "http_status": None,
                 "kind": "invalid_input",
+                "source": "modules/postgresql/main.tf",
+                "line": 15,
             },
             {"resource": "unknown", "operation": "unknown", "http_status": 404},
         ]

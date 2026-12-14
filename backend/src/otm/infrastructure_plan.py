@@ -500,6 +500,23 @@ _PLAN_DIAGNOSTIC_KINDS = {
     "Invalid index": "invalid_index",
 }
 
+# Only reviewed relative Terraform paths can appear in public diagnostics.
+_PLAN_DIAGNOSTIC_FILES = {
+    "atlas-sso.tf": "atlas-sso.tf",
+    "main.tf": "main.tf",
+    "security.tf": "security.tf",
+    "variables.tf": "variables.tf",
+    **{
+        f"../../../modules/{name}/{filename}": f"modules/{name}/{filename}"
+        for name, filenames in {
+            "networking": ("main.tf", "database-bastion.tf", "oke-rules.tf"),
+            "oke": ("main.tf", "image.tf"),
+            "postgresql": ("main.tf",),
+        }.items()
+        for filename in filenames
+    },
+}
+
 
 # Read Terraform JSON UI events individually so parallel resource failures retain their addresses.
 # Unknown fields and entire provider messages stay private, even for malformed diagnostics.
@@ -530,6 +547,15 @@ def plan_diagnostics(output):
                 safe_address = addr
         summary = diag.get("summary")
         kind = _PLAN_DIAGNOSTIC_KINDS.get(summary, "") if isinstance(summary, str) else ""
+        location = diag.get("range")
+        location = location if isinstance(location, dict) else {}
+        filename = location.get("filename")
+        source = _PLAN_DIAGNOSTIC_FILES.get(filename, "") if isinstance(filename, str) else ""
+        start = location.get("start")
+        line_number = start.get("line") if isinstance(start, dict) else None
+        line_number = (
+            line_number if source and type(line_number) is int and 0 < line_number <= 9999 else 0
+        )
         rows.add(
             (
                 safe_address,
@@ -538,6 +564,8 @@ def plan_diagnostics(output):
                 else "unknown",
                 int(status[1] or status[2]) if status else 0,
                 kind,
+                source,
+                line_number,
             )
         )
     return [
@@ -546,8 +574,9 @@ def plan_diagnostics(output):
             "operation": op,
             "http_status": code or None,
             **({"kind": kind} if kind else {}),
+            **({"source": source, "line": line_number or None} if source else {}),
         }
-        for addr, op, code, kind in sorted(rows)
+        for addr, op, code, kind, source, line_number in sorted(rows)
     ]
 
 
