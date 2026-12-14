@@ -1,5 +1,5 @@
 import {layoutSnapshot} from "./layout";
-import {expectRequiredUsersPresent} from "./required-user-observation";
+import {expectPendingRequiredUsers, expectRequiredUsersPresent} from "./required-user-observation";
 import {recoveryAccess} from "./recovery-access";
 import {keepOwnershipRoundTrip,removeFormerOwner} from "./ownership-transfer";
 import {tenancyOverrides} from "./tenancy-overrides";
@@ -40,21 +40,23 @@ function authenticatorCode() {
     .padStart(6, "0");
 }
 
+// Every selected case signs into its own installed workspace and checks browser exceptions.
+const simulatorTest = test.extend<{ signedIn: Page }>({
+  signedIn: async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.name));
+    page.setDefaultTimeout(10_000);
+    await page.goto("/login");
+    await page.getByLabel("Password", { exact: true }).fill(process.env.OTM_E2E_PASSWORD!);
+    await page.getByLabel("Authenticator code", { exact: true }).fill(authenticatorCode());
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await use(page);
+    expect(errors).toEqual([]);
+  },
+});
+
 // Submit through real HTTPS/SQL admission and wait for an independent native worker's publication.
-test("submit simulated success and access failure through a real separate worker", async ({
-  page,
-}) => {
-  test.setTimeout(210_000);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.name));
-  await page.goto("/login");
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill(process.env.OTM_E2E_PASSWORD!);
-  await page
-    .getByLabel("Authenticator code", { exact: true })
-    .fill(authenticatorCode());
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+simulatorTest("inspection: publish simulated success and access denial", async ({ signedIn: page }) => {
   await page.getByRole("link", { name: "Operations", exact: true }).click();
   await page
     .getByRole("button", { name: "Run simulated inspection", exact: true })
@@ -145,21 +147,20 @@ test("submit simulated success and access failure through a real separate worker
   await page.goBack();
   await page.reload();
   await expect(page.getByText("ACCESS_DENIED", { exact: true })).toHaveCount(2);
-  await organizationFlows(page);
-  expect(errors).toEqual([]);
 });
 
-// Exercise the actual organization UI, restricted API role and native lifecycle worker with synthetic feeds.
-async function organizationFlows(page: Page) {
-  let userRefreshCaptured=false;
-  page.setDefaultTimeout(10_000);
-  const rows = [
-    "Root,root@example.test,,",
-    "Leader One,one@example.test,root@example.test,root@example.test",
-    "Leader Two,two@example.test,root@example.test,root@example.test",
-    "Delegate,delegate@example.test,one@example.test,one@example.test",
-    "Engineer,engineer@example.test,one@example.test,one@example.test",
-  ];
+const rows = [
+  "Root,root@example.test,,",
+  "Leader One,one@example.test,root@example.test,root@example.test",
+  "Leader Two,two@example.test,root@example.test,root@example.test",
+  "Delegate,delegate@example.test,one@example.test,one@example.test",
+  "Engineer,engineer@example.test,one@example.test,one@example.test",
+];
+const joinedRows = [...rows, "New Employee,new@example.test,one@example.test,one@example.test"];
+
+// Share UI actions across independent scenarios. Versions and prior observations belong to each case.
+function organizationActions(page: Page, { advanceBaseline = false } = {}) {
+  let userRefreshCaptured = false;
   let uploadIndex = 0;
   const modal = page.getByRole("dialog");
   const employeeReview = page.getByRole("row").filter({hasText:"new@example.test"});
@@ -197,15 +198,14 @@ async function organizationFlows(page: Page) {
     ).toBeVisible();
   }
 
-  let sharedName = "",
-    personalName = "";
   // Acceptance closes the handoff; verified completion is observed separately in real Operations.
   let defaultAdvanced=false;
   let latestVersion=1;
   let assignmentRenderReviewed=false;
   const reviewedLayoutActions = new Map<string, number>();
   // Recheck functional setup every time; repeat layouts retain the narrowest stress case.
-  async function finish(action: string) {
+  async function finish(action: string, { rejectFirstHandoff = false } = {}) {
+    let tenancyName = "";
     const invocation = (reviewedLayoutActions.get(action) ?? 0) + 1;
     const repeatedLayout = invocation > 1;
     const screenshotSuffix = repeatedLayout ? `-repeat-${invocation}` : "";
@@ -278,7 +278,7 @@ async function organizationFlows(page: Page) {
       await expect(panel).toBeVisible({ timeout: 20_000 });
       const expectedVersion=latestVersion;
       await expect(panel.getByRole("link",{name:`Version ${expectedVersion}`,exact:true})).toBeVisible();
-      if (!defaultAdvanced) {
+      if (advanceBaseline && !defaultAdvanced) {
         const originalUrl=page.url();
         await page.getByRole("link",{name:"Configuration",exact:true}).click();
         await page.getByRole("button",{name:"Publish",exact:true}).click();
@@ -369,7 +369,7 @@ async function organizationFlows(page: Page) {
       await panel
         .getByRole("button", { name: "Use simulated handoff" })
         .click();
-      if (!sharedName) {
+      if (rejectFirstHandoff) {
         await panel
           .getByLabel("Bootstrap user OCID", { exact: true })
           .fill("ocid1.user.oc1..otmsimwrong");
@@ -406,22 +406,14 @@ async function organizationFlows(page: Page) {
         ).toBeVisible();
       // Read the named discovery fact; read-only contact fields may appear earlier in this panel.
       const text = await review.getByText("Tenancy name",{exact:true}).locator("..").locator("dd").textContent();
-      if (!sharedName) sharedName = text!.trim();
-      else personalName = text!.trim();
+      tenancyName = text!.trim();
       await page.reload();
       await expect(review).toBeVisible();
       await expect(
         review.getByRole("button", { name: "Start setup" }),
       ).toBeDisabled();
-      // The pending child has no registered account identities; a GET must not invent them.
       const setupUrl = page.url();
-      const operationId = new URL(setupUrl).pathname.split("/").at(-1)!;
-      const setupData = await (await page.request.get("/api/tenancy-onboarding/" + operationId)).json();
-      await page.goto("/tenancies/" + setupData.tenancy_id);
-      const pendingUsers = page.getByRole("region", { name: "Required users", exact: true });
-      await expect(pendingUsers.getByText("Not recorded", { exact: true })).toHaveCount(4);
-      await expect(pendingUsers.getByText(/Setup is still in progress/)).toBeVisible();
-      await expect(pendingUsers.locator("details.required-user-details")).toHaveCount(0);
+      await expectPendingRequiredUsers(page, setupUrl);
       await page.goto(setupUrl);
       await expect(review).toBeVisible();
       await reviewCheckboxControl(
@@ -459,11 +451,7 @@ async function organizationFlows(page: Page) {
       await expect(link).toHaveCount(1);
       await expect(link).toHaveAttribute("href", /\/tenancies\/[a-f0-9-]+$/);
       await link.click();
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-        action === "Create tenancy" && sharedName && !personalName
-          ? sharedName
-          : personalName,
-      );
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(tenancyName);
       const users = page.getByRole("region", { name: "Required users", exact: true });
       await expect(users.getByText("Recorded", { exact: true })).toHaveCount(2);
       await expect(users.getByText("Not checked", { exact: true })).toHaveCount(9);
@@ -712,8 +700,16 @@ async function organizationFlows(page: Page) {
       await page.setViewportSize({ width: 1280, height: 900 });
     }
     reviewedLayoutActions.set(action, invocation);
+    return tenancyName;
   }
 
+  return { employeeReview, finish, modal, upload };
+}
+
+// Author the mapping and baseline in the UI before exercising shared and individual creation.
+simulatorTest("provisioning: create shared and individual tenancies", async ({ signedIn: page }) => {
+  simulatorTest.setTimeout(120_000);
+  const { employeeReview, finish, modal, upload } = organizationActions(page, { advanceBaseline: true });
   await initialMapping(page);
   await baselineAuthoring(page);
   await upload(rows);
@@ -745,13 +741,8 @@ async function organizationFlows(page: Page) {
   await modal
     .getByRole("combobox", { name: "Tenancy type", exact: true })
     .selectOption("shared");
-  await finish("Create tenancy");
+  const sharedName = await finish("Create tenancy", { rejectFirstHandoff: true });
   await mappingInventory(page, sharedName);
-
-  const joinedRows = [
-    ...rows,
-    "New Employee,new@example.test,one@example.test,one@example.test",
-  ];
   await upload(joinedRows);
   await page
     .getByRole("link", { name: "Organization drift", exact: true })
@@ -788,6 +779,13 @@ async function organizationFlows(page: Page) {
   await expect(
     page.getByText("No actionable organization drift", { exact: true }),
   ).toBeVisible();
+});
+
+// Open two pre-existing tenancies and exercise membership, inventory filters and ownership.
+simulatorTest("membership: add members and transfer ownership", async ({ signedIn: page }) => {
+  const { finish, modal } = organizationActions(page);
+  const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
+  const personalName = process.env.OTM_E2E_INDIVIDUAL_TENANCY!;
   await page.getByRole("link", { name: "Tenancies", exact: true }).click();
   await page.getByRole("link", { name: sharedName, exact: true }).click();
   const membersToolbar=page.locator(".tenancy-members-toolbar");
@@ -867,9 +865,22 @@ async function organizationFlows(page: Page) {
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await keepOwnershipRoundTrip(page,sharedName);
-  await configurationUpdates(page,sharedName);latestVersion=3;
-  latestVersion=await tenancyOverrides(page,sharedName);
-  await existingCompartmentMembership(page,sharedName);
+  await existingCompartmentMembership(page, sharedName);
+});
+
+// Start with two v1 assignments and a published v2 to cover individual rollout and fleet review.
+simulatorTest("baseline: roll out configuration and review overrides", async ({ signedIn: page }) => {
+  const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
+  await page.getByRole("link", { name: "Tenancies", exact: true }).click();
+  await configurationUpdates(page, sharedName);
+  await tenancyOverrides(page, sharedName);
+});
+
+// Use an employee with both kinds of association to verify removal, restoration and import.
+simulatorTest("offboarding: remove selected access, restore the employee and import", async ({ signedIn: page }) => {
+  const { employeeReview, finish, modal, upload } = organizationActions(page);
+  const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
+  const personalName = process.env.OTM_E2E_INDIVIDUAL_TENANCY!;
   await upload(rows);
   await page
     .getByRole("link", { name: "Organization drift", exact: true })
@@ -960,7 +971,13 @@ async function organizationFlows(page: Page) {
   await expect(
     page.getByRole("button", { name: "Delegate", exact: true }),
   ).toHaveCount(0);
-  // Whole-tenancy deletion is distinct from member removal and uses the installed API/worker roles.
+});
+
+// Join the employee to a shared tenancy before deleting both of their associated tenancies.
+simulatorTest("deletion: terminate shared and individual tenancies", async ({ signedIn: page }) => {
+  const { finish, modal } = organizationActions(page);
+  const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
+  const personalName = process.env.OTM_E2E_INDIVIDUAL_TENANCY!;
   await page.getByRole("link", { name: "Organization", exact: true }).click();
   await page.getByRole("button", { name: "New Employee", exact: true }).click();
   await modal
@@ -1065,7 +1082,11 @@ async function organizationFlows(page: Page) {
     await expect(page.getByRole("button",{name:"New Employee",exact:true})).toBeVisible();
     await expect(page.getByRole("button",{name:"Leader One",exact:true})).toBeVisible();
   }
-  // Accept onboarding without exemption or provider work, then retain later provisioning choices.
+});
+
+// Accept onboarding without provider work, then provision and exercise administrator recovery.
+simulatorTest("recovery: keep an employee, remove the former owner and request access", async ({ signedIn: page }) => {
+  const { finish, modal, upload } = organizationActions(page);
   const unassignedRows=[...joinedRows,"Unassigned Engineer,unassigned@example.test,one@example.test,one@example.test"];
   await upload(unassignedRows);
   await page.getByRole("link",{name:"Organization drift",exact:true}).click();
@@ -1098,8 +1119,7 @@ async function organizationFlows(page: Page) {
   await finish("Create tenancy");
   await removeFormerOwner(page);
   await recoveryAccess(page);
-
-}
+});
 
 // Inspect real native picker geometry and pointer/keyboard behavior inside the scrolling dialog.
 async function reviewSelectControl(page: Page) {

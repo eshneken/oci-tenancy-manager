@@ -50,15 +50,15 @@ variable "network" {
   }
 }
 
-# Private operator-owned cloud-init; no default or arbitrary node metadata override.
+# Optional operator-owned Bash. Null preserves native OCI bootstrap; metadata overrides stay fixed.
 variable "worker_cloud_init" {
-  description = "Operator-approved plain Bash cloud-init from OTM_WORKER_CLOUD_INIT secret; base64 size <=16384 bytes. Retain OKE bootstrap."
+  description = "Operator-approved plain Bash cloud-init from the protected GitHub environment; base64 size <=16384 bytes. Retain OKE bootstrap."
   type        = string
   sensitive   = true
-  nullable    = false
+  default     = null
   # This validates format/size only; private review and live sensor/bootstrap checks remain required.
   validation {
-    condition     = startswith(var.worker_cloud_init, "#!/bin/bash\n") && !strcontains(var.worker_cloud_init, "\u0000") && length(base64encode(var.worker_cloud_init)) <= 16384
+    condition     = var.worker_cloud_init == null ? true : startswith(var.worker_cloud_init, "#!/bin/bash\n") && !strcontains(var.worker_cloud_init, "\u0000") && length(base64encode(var.worker_cloud_init)) <= 16384
     error_message = "Provide approved plain Bash cloud-init with a /bin/bash shebang, no NULs and base64 size <=16384 bytes."
   }
 }

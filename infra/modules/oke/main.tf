@@ -92,10 +92,11 @@ resource "oci_containerengine_node_pool" "workers" {
   node_shape         = "VM.Standard.A1.Flex"
   freeform_tags      = local.tags
   # Sensitive marks both script and derived base64 private in normal plans, not encrypted in state.
-  node_metadata = {
-    "areLegacyImdsEndpointsDisabled" = "true"
-    "user_data"                      = base64encode(var.worker_cloud_init)
-  }
+  node_metadata = merge({
+    areLegacyImdsEndpointsDisabled = "true"
+    }, var.worker_cloud_init == null ? {} : {
+    user_data = base64encode(var.worker_cloud_init)
+  })
   node_shape_config {
     ocpus         = var.oke.node_ocpus
     memory_in_gbs = var.oke.node_memory_gib

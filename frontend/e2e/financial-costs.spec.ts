@@ -79,16 +79,8 @@ test("check a qualified child through HTTPS and the separate native worker", asy
   }
   await page.setViewportSize({width:1280,height:900});await row.getByRole("link",{name,exact:true}).click();
   await expect(page.getByRole("heading",{name:"Current month costs",exact:true})).toBeVisible();
-  // Use a single prefetched response to check the OCI label. Subsequent refreshes use the live API.
-  const detailUrl=new URL("/api"+new URL(page.url()).pathname,page.url()).href;
-  const detailFixture=await page.request.get(detailUrl);
-  expect(detailFixture.ok()).toBe(true);
-  const detailBody=await detailFixture.json();
-  await page.route(detailUrl,route=>route.fulfill({
-    json:{...detailBody,tenancy:{...detailBody.tenancy,provider_mode:"oci"}},
-  }),{times:1});
-  await page.reload();await expect(page.getByRole("heading",{name:"Current month costs",exact:true})).toBeVisible();
-  await expect(page.getByText("OCI Budget · USD",{exact:true})).toBeVisible();
+  // Assert the installed worker's provider mode. The OCI label is covered by the cost panel unit test.
+  await expect(page.getByText("Simulated Budget read · USD",{exact:true})).toBeVisible();
   const refreshed=page.waitForResponse(response=>response.url().endsWith("/api/costs/refresh")&&response.request().method()==="POST");
   await page.getByRole("button",{name:"Refresh costs",exact:true}).click();
   const detailResponse=await refreshed;expect(detailResponse.status()).toBe(202);const detailReceipt=await detailResponse.json();

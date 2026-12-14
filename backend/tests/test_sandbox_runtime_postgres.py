@@ -4,9 +4,12 @@ import os
 import secrets
 import subprocess
 import time
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pyotp
@@ -54,8 +57,8 @@ class RuntimeFixture:
 
 
 # Create only this run's private, labeled Docker installation and remove only that owned container.
-@pytest.fixture(scope="module")
-def runtime(tmp_path_factory):
+@contextmanager
+def installed_runtime(tmp_path_factory):
     root = tmp_path_factory.mktemp("owned-simulator") / "application"
     try:
         setup(PROJECT, root)
@@ -124,8 +127,22 @@ def runtime(tmp_path_factory):
             remove_owned(docker(), name, "otm.local.instance", str(state.instance_id))
 
 
-# The browser access journey requires real durable notices and an owned non-relaying SMTP capture.
+# Share one installation for the existing non-browser installer cases and callers.
+@pytest.fixture(scope="module")
+def runtime(tmp_path_factory):
+    with installed_runtime(tmp_path_factory) as case:
+        yield case
+
+
+# Each selected simulator browser case owns its database, processes and private provider state.
 @pytest.fixture
+def simulation_runtime(tmp_path_factory):
+    with installed_runtime(tmp_path_factory) as case:
+        yield case
+
+
+# The browser access journey requires real durable notices and an owned non-relaying SMTP capture.
+@contextmanager
 def browser_mail(runtime):
     from test_notification_mailpit_postgres import captured_runtime, mail_capture
 
@@ -245,13 +262,125 @@ def test_worker_never_consumes_foreign_queue(runtime, monkeypatch):
     )
 
 
-# The broad lifecycle regression retains its existing real-process browser coverage.
-def test_browser_submission_and_live_worker(runtime, browser_mail):
-    run_browser_runtime(runtime, "e2e/simulation.spec.ts", responsive_polling=True)
+# Seed only the prerequisites for each browser journey through normal SQL and lifecycle services.
+def seed_simulation(c, scenario, monkeypatch):
+    from test_baseline_pinning_postgres import publish
+    from test_organization_fixtures import example_config, example_records
+    from test_organization_workflows_postgres import action, complete_setup
+
+    from otm.organization.web import OrganizationWeb
+    from otm.providers.lifecycle_simulator import SimulatedLifecycleFacade
+    from otm.storage.organization import SqlOrganizationStore
+    from otm.tenancies.workflows import OrganizationWorkflows
+
+    if scenario in {"inspection", "provisioning"}:
+        return {}
+
+    # Follow the real server clock and put the initial census before any browser upload.
+    def clock():
+        return datetime.now(UTC)
+
+    store = SqlOrganizationStore(c.owner, c.sessions, clock)
+    store.configure_initial(c.principal, example_config())
+    # Keep the initial source IDs compatible with the browser's subsequent CSV deliveries.
+    csv_rows = ["EMPLOYEE_FULL_NAME,EMAIL,MGR,TOP_MGR"]
+    for person in example_records():
+        manager = person.manager_email or ""
+        csv_rows.append(f"{person.full_name},{person.email},{manager},{manager}")
+    csv_rows.append("New Employee,new@example.test,one@example.test,one@example.test")
+    outcome = OrganizationWeb(store, clock).upload(
+        c.principal,
+        ("\n".join(csv_rows) + "\n").encode(),
+        clock() - timedelta(hours=1),
+        uuid4(),
+        True,
+    )
+    assert outcome.state == "published"
+    prepared = SimpleNamespace(store=store, principal=c.principal)
+    publish(prepared)
+    if scenario == "recovery":
+        return {}
+
+    sandbox = load_sandbox(c.root / "simulation.json", c.settings.local_auth.workspace_id)
+    member_directory = c.root / "member-access-inventory"
+    member_directory.mkdir(mode=0o700)
+    workflow = OrganizationWorkflows(
+        store,
+        policy=sandbox.policy,
+        policy_loader=Mock(return_value=sandbox),
+        facade=SimulatedLifecycleFacade(sandbox.policy, member_inventory=member_directory),
+        enqueuer=InspectionEnqueuer(
+            workspace_queue(sandbox.policy.workspace_id), task=ORGANIZATION_TASK
+        ),
+        automation_key_inventory_enabled=True,
+        signing_key_setup_enabled=True,
+    )
+
+    # Consume each eligible setup job with the installed worker and its own database role.
+    def run_setup_job(_identifier):
+        drain(c, monkeypatch)
+
+    prepared.workflow = workflow
+    prepared.worker = SimpleNamespace(run=run_setup_job)
+    people = {person.email: person.id for person in store.head(c.principal).people}
+    tenancies = {}
+    for kind, person, name in (
+        ("shared", "one@example.test", "sharedteam"),
+        ("individual", "new@example.test", "individualteam"),
+    ):
+        if scenario == "deletion" and kind == "individual":
+            _, receipt = action(
+                prepared,
+                people[person],
+                "import_tenancy",
+                import_ocid="ocid1.tenancy.oc1..otmsimexactimport",
+            )
+        else:
+            _, receipt = action(
+                prepared, people[person], "create_tenancy", name=name, tenancy_kind=kind
+            )
+        complete_setup(prepared, receipt.operation_id)
+        setup_view = workflow.onboarding(c.principal, receipt.operation_id)
+        tenancies[kind] = workflow.tenancy_detail(c.principal, setup_view.tenancy_id).tenancy
+    if scenario == "offboarding":
+        shared = tenancies["shared"]
+        action(
+            prepared,
+            people["new@example.test"],
+            "join_shared",
+            tenancy_id=shared.id,
+            parent_compartment_ocid=shared.tenancy_ocid,
+            compartment_name="departing-member",
+        )
+        drain(c, monkeypatch)
+        assert workflow.tenancy_detail(c.principal, shared.id).tenancy.member_count == 2
+    if scenario == "baseline":
+        publish(prepared, "750")
+    return {f"OTM_E2E_{kind.upper()}_TENANCY": child.name for kind, child in tenancies.items()}
 
 
-# Share real HTTPS/worker startup between broad flows and focused independently seeded scenarios.
-def run_browser_runtime(c, script, extra=None, *, responsive_polling=False):
+# Run each browser case against a fresh installed database and require its own Playwright result.
+@pytest.mark.parametrize(
+    "scenario",
+    ["inspection", "provisioning", "membership", "baseline", "offboarding", "deletion", "recovery"],
+)
+def test_browser_submission_and_live_worker(simulation_runtime, scenario, monkeypatch):
+    c = simulation_runtime
+    # Installed worker environment overrides are needed only during fixture setup.
+    with monkeypatch.context() as seed_env:
+        extra = seed_simulation(c, scenario, seed_env)
+    with browser_mail(c) if scenario == "recovery" else nullcontext():
+        run_browser_runtime(
+            c,
+            "e2e/simulation.spec.ts",
+            extra,
+            responsive_polling=True,
+            grep=f"\\b{scenario}:",
+        )
+
+
+# Share real HTTPS and worker startup across independently seeded browser cases.
+def run_browser_runtime(c, script, extra=None, *, responsive_polling=False, grep=None):
     if responsive_polling and script != "e2e/simulation.spec.ts":
         raise ValueError("RESPONSIVE_POLLING_REQUIRES_SIMULATION_JOURNEY")
     import socket
@@ -354,19 +483,16 @@ def run_browser_runtime(c, script, extra=None, *, responsive_polling=False):
                 "test:ui",
                 "--",
                 script,
+                *(["--grep", grep] if grep else []),
                 "--output=" + str(c.root / "browser-results" / Path(script).stem),
             ],
             cwd=PROJECT / "frontend",
             env=browser_env,
             capture_output=True,
             text=True,
-            # Include the deliberate four-minute signer wait only in its own journey. Other
-            # journeys retain their existing bounds, and the aggregate suite budget is unchanged.
-            timeout=360
-            if script == "e2e/signing-key-rotation.spec.ts"
-            else 240
-            if script == "e2e/simulation.spec.ts"
-            else 180,
+            # Only the signing journey needs extra time for the configured propagation wait.
+            # Each split simulator scenario fits the standard browser subprocess budget.
+            timeout=360 if script == "e2e/signing-key-rotation.spec.ts" else 180,
         )
         output = result.stdout + result.stderr + (c.root / "browser-worker.log").read_text()
         for private in (
@@ -407,7 +533,9 @@ def test_installed_organization_permissions_and_literal_source(runtime):
         return datetime.now(UTC)
 
     store = SqlOrganizationStore(c.api, c.sessions, clock)
-    web = OrganizationWeb(store, clock, example_config(required_root_profile=True))
+    config = example_config(required_root_profile=True)
+    store.configure_initial(c.principal, config)
+    web = OrganizationWeb(store, clock, config)
     source = (
         b"EMPLOYEE_FULL_NAME,EMAIL,MGR,TOP_MGR\n"
         b"Root,root@example.test,,\n"
@@ -417,7 +545,11 @@ def test_installed_organization_permissions_and_literal_source(runtime):
         b"Robert'); DROP TABLE org_person;--,engineer@example.test,"
         b"one@example.test,one@example.test\n"
     )
-    # The earlier browser lifecycle leaves a legitimate retained identity in this owned fixture.
+    # Establish this case's own census before updating an employee with literal search text.
+    baseline = source.replace(b"Robert'); DROP TABLE org_person;--", b"Engineer")
+    assert web.upload(
+        c.principal, baseline, clock() - timedelta(minutes=1), uuid4(), True
+    ).state == ("published")
     expected_count = sum(p.profile == "employee" for p in store.head(c.principal).people)
     result = web.upload(c.principal, source, clock(), uuid4(), True)
     assert result.state == "published"

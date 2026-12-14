@@ -8,6 +8,7 @@ import runpy
 import stat
 import tarfile
 import time
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -74,6 +75,97 @@ def environment_values(environment="staging"):
         "TF_CLI_ARGS": "unapproved",
         "OCI_PRIVATE_KEY": "unapproved",
     }
+
+
+# Substitute the protected GitHub Environment only for orchestration tests, never another API.
+@pytest.fixture(autouse=True)
+def mock_hosted_variables(monkeypatch):
+    reader = module.hosted_variables
+    monkeypatch.setattr(
+        module,
+        "hosted_variables",
+        lambda values, environment: {
+            "OTM_ALLOWED_CIDRS": values["OTM_ALLOWED_SOURCE_CIDRS"],
+            "OTM_PUBLIC_HOSTNAME": f"{environment}.example.test",
+            "OTM_WORKER_CLOUD_INIT": values["OTM_WORKER_CLOUD_INIT"],
+        },
+    )
+    return reader
+
+
+# Verify bounded private reads, exact bytes and optional cloud-init without a real GitHub token.
+@pytest.mark.parametrize("missing", [None, "OTM_ALLOWED_CIDRS", "OTM_WORKER_CLOUD_INIT"])
+def test_read_hosted_variables(monkeypatch, capsys, mock_hosted_variables, missing):
+    secret_values = {
+        "OTM_ALLOWED_CIDRS": "192.0.2.4/32",
+        "OTM_PUBLIC_HOSTNAME": "staging.example.test",
+        "OTM_WORKER_CLOUD_INIT": "#!/bin/bash\ntrue\n",
+    }
+    values = environment_values() | {"OTM_HOSTED_INPUT_READER_TOKEN": "synthetic-reader"}
+
+    # Match only the exact only-read API endpoint and model GitHub's absent-variable response.
+    def read(url, headers):
+        assert url.startswith(
+            "https://api.github.com/repos/example/tenancy-manager/environments/staging/variables/"
+        )
+        assert headers["Authorization"] == "Bearer synthetic-reader"
+        name = url.rsplit("/", 1)[1]
+        if name == missing:
+            raise urllib.error.HTTPError(url, 404, "private", {}, None)
+        return {"name": name, "value": secret_values[name]}
+
+    monkeypatch.setattr(module, "request_json", read)
+    if missing == "OTM_ALLOWED_CIDRS":
+        with pytest.raises(urllib.error.HTTPError):
+            mock_hosted_variables(values, "staging")
+    else:
+        assert mock_hosted_variables(values, "staging") == {
+            key: value for key, value in secret_values.items() if key != missing
+        }
+    assert capsys.readouterr() == ("", "")
+
+
+# Hosted reads require a dedicated credential and reject malformed private responses without output.
+def test_hosted_reader_rejects_invalid_credentials_and_payload(
+    monkeypatch, mock_hosted_variables, capsys
+):
+    values = environment_values()
+    with pytest.raises(ValueError, match="HOSTED_INPUT_READER_REQUIRED"):
+        mock_hosted_variables(values, "staging")
+    values["OTM_HOSTED_INPUT_READER_TOKEN"] = "synthetic-reader"
+    request = Mock(return_value={"name": "OTM_ALLOWED_CIDRS", "value": None})
+    monkeypatch.setattr(module, "request_json", request)
+    with pytest.raises(ValueError, match="HOSTED_INPUT_INVALID"):
+        mock_hosted_variables(values, "staging")
+    assert request.call_count == 1 and capsys.readouterr() == ("", "")
+
+
+# A mismatched approved hostname stops before candidate files or provider tokens are created.
+def test_render_rejects_mismatched_hosted_callback(tmp_path):
+    values = environment_values()
+    inputs = module.context("staging", "infrastructure", values)
+    inputs["atlas_sso"]["callback_url"] = "https://other.example.test/api/auth/sso/callback"
+    with pytest.raises(ValueError, match="HOSTED_CALLBACK_HOST_MISMATCH"):
+        module.render_inputs(tmp_path, inputs, values)
+    assert not list(tmp_path.iterdir())
+
+
+# An omitted customization preserves OCI's default native bootstrap without a worker tfvars file.
+def test_render_hosted_without_cloud_init(tmp_path, monkeypatch):
+    values = environment_values()
+    inputs = module.context("staging", "infrastructure", values)
+    monkeypatch.setattr(
+        module,
+        "hosted_variables",
+        lambda *_: {
+            "OTM_ALLOWED_CIDRS": "192.0.2.4/32",
+            "OTM_PUBLIC_HOSTNAME": "staging.example.test",
+        },
+    )
+    files, _ = module.render_inputs(tmp_path, inputs, values)
+    assert "worker.tfvars.json" not in {path.name for path in files}
+    rendered = json.loads((tmp_path / "inputs.tfvars.json").read_text())
+    assert rendered["ingress_hostname"] == "staging.example.test"
 
 
 # Opaque signatures are never treated as locally verified; the exchange response is a TLS fixture.
@@ -191,6 +283,10 @@ def test_render_inputs(tmp_path, environment):
     files, digest = module.render_inputs(tmp_path, inputs, values)
     assert len(files) == (2 if environment == "development" else 5)
     assert len(digest) == 64
+    if environment != "development":
+        assert json.loads((tmp_path / "worker.tfvars.json").read_text()) == {
+            "worker_cloud_init": values["OTM_WORKER_CLOUD_INIT"]
+        }
     assert (
         json.loads((tmp_path / "inputs.tfvars.json").read_text())["oci_auth"] == "ResourcePrincipal"
     )
@@ -444,7 +540,7 @@ def test_federation_response_guards(tmp_path, monkeypatch, fault):
 
 
 # Subprocess failures remain private and use one deadline without executing shell input.
-def test_terraform_command_and_budget(tmp_path, monkeypatch):
+def test_terraform_command_and_budget(tmp_path, monkeypatch, capsys):
     execute = Mock(
         return_value=SimpleNamespace(
             stdout=b"private-output", stderr=b"private-error", returncode=0
@@ -453,23 +549,19 @@ def test_terraform_command_and_budget(tmp_path, monkeypatch):
     monkeypatch.setattr(module.subprocess, "run", execute)
     deadline = time.monotonic() + 10
     assert (
-        module.terraform(
-            "/usr/bin/terraform", ["version", "-json"], tmp_path, {}, tmp_path, deadline
-        )
+        module.terraform("/usr/bin/terraform", ["version", "-json"], tmp_path, {}, deadline)
         == b"private-output"
     )
     assert execute.call_args.args[0] == ["/usr/bin/terraform", "version", "-json"]
     assert execute.call_args.kwargs["shell"] is False
     assert 0 < execute.call_args.kwargs["timeout"] <= 10
-    assert (tmp_path / "terraform.log").read_bytes() == b"private-error"
     execute.return_value.returncode = 1
     with pytest.raises(ValueError, match="TERRAFORM_PLAN_COMMAND_FAILED"):
-        module.terraform("/usr/bin/terraform", ["plan"], tmp_path, {}, tmp_path, deadline)
+        module.terraform("/usr/bin/terraform", ["plan"], tmp_path, {}, deadline)
     with pytest.raises(TimeoutError):
-        module.terraform(
-            "/usr/bin/terraform", ["plan"], tmp_path, {}, tmp_path, time.monotonic() - 1
-        )
-    assert (tmp_path / "terraform.log").read_bytes().count(b"private-error") == 2
+        module.terraform("/usr/bin/terraform", ["plan"], tmp_path, {}, time.monotonic() - 1)
+    assert not list(tmp_path.iterdir())
+    assert capsys.readouterr() == ("", "")
 
 
 # Only complete known action shapes are summarized; raw resource identities never leave the plan.
@@ -610,7 +702,8 @@ def test_prepare_full_plan(monkeypatch, environment, component, fault):
     monkeypatch.setattr(module, "plan_storage", bucket_preflight)
 
     # Assert the real orchestration's command arguments and create only a synthetic binary plan.
-    def fake_terraform(executable, arguments, root, child_env, directory, deadline):
+    def fake_terraform(executable, arguments, root, child_env, deadline):
+        directory = Path(child_env["TF_DATA_DIR"]).parent
         assert (
             executable == "/usr/bin/terraform"
             and root == module.ROOT / "infra/environments" / environment / component
@@ -799,6 +892,12 @@ def test_workflow_contract(environment):
         final["env"]["OTM_INFRASTRUCTURE_INPUTS_JSON"]
         == "${{ secrets.OTM_INFRASTRUCTURE_INPUTS_JSON }}"
     )
+    # Actions prints step variables before execution. Fetch sensitive inputs only inside Python.
+    for key in ("OTM_ALLOWED_CIDRS", "OTM_ALLOWED_SOURCE_CIDRS", "OTM_WORKER_CLOUD_INIT"):
+        assert key not in path.read_text()
+    assert final["env"]["OTM_HOSTED_INPUT_READER_TOKEN"] == (
+        "${{ secrets.OTM_HOSTED_INPUT_READER_TOKEN }}"
+    )
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
     assert inputs["operation"]["options"] == ["plan", "apply"]
     assert inputs["operation"]["default"] == "plan"
@@ -820,7 +919,6 @@ def test_workflow_contract(environment):
         "OTM_INFRA_IDENTITY_DOMAIN_URL",
         "OTM_INFRA_CLIENT_ID",
         "OTM_HOSTING_COMPARTMENT_OCID",
-        "OTM_ALLOWED_SOURCE_CIDRS",
     ):
         assert final["env"][field] == "${{ secrets." + field + " }}"
     assert all("${{" not in step.get("run", "") for step in job["steps"])
@@ -1039,16 +1137,14 @@ def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
         Mock(return_value=SimpleNamespace(stdout=output, stderr=b"private-stderr", returncode=1)),
     )
     with pytest.raises(ValueError, match="TERRAFORM_PLAN_COMMAND_FAILED"):
-        module.terraform(
-            "terraform", ["plan", "-json"], tmp_path, {}, tmp_path, time.monotonic() + 5
-        )
+        module.terraform("terraform", ["plan", "-json"], tmp_path, {}, time.monotonic() + 5)
     assert json.loads(capsys.readouterr().out) == {
         "terraform_plan_errors": [
             {"resource": address, "operation": "GetGrant", "http_status": 403},
             {"resource": "unknown", "operation": "unknown", "http_status": 404},
         ]
     }
-    assert (tmp_path / "terraform.log").read_bytes() == b"private-stderr"
+    assert not list(tmp_path.iterdir())
 
 
 # Only a protected development boolean can enable the existing federated-user permission.

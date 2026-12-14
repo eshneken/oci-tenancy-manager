@@ -2,6 +2,7 @@
 mock_provider "oci" {
   override_during = plan
   mock_resource "oci_containerengine_cluster" { defaults = { id = "ocid1.cluster.oc1.iad.syntheticproduction" } }
+  mock_resource "oci_bastion_bastion" { defaults = { id = "ocid1.bastion.oc1.iad.synthetic", private_endpoint_ip_address = "10.80.3.8" } }
   mock_data "oci_objectstorage_namespace" {
     defaults = { namespace = "syntheticproduction" }
   }
@@ -12,7 +13,7 @@ mock_provider "oci" {
     defaults = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic OKE ARM", source_type = "IMAGE" }] }
   }
   mock_data "oci_identity_availability_domains" {
-    defaults = { availability_domains = [{ name = "synthetic:US-ASHBURN-AD-1", id = "ad-synthetic", compartment_id = "ocid1.tenancy.oc1..synthetic" }] }
+    defaults = { availability_domains = [{ name = "synthetic:US-ASHBURN-AD-1", id = "ad-synthetic-1", compartment_id = "ocid1.tenancy.oc1..synthetic" }, { name = "synthetic:US-ASHBURN-AD-2", id = "ad-synthetic-2", compartment_id = "ocid1.tenancy.oc1..synthetic" }, { name = "synthetic:US-ASHBURN-AD-3", id = "ad-synthetic-3", compartment_id = "ocid1.tenancy.oc1..synthetic" }] }
   }
   mock_data "oci_core_images" {
     defaults = { images = [{ id = "ocid1.image.oc1.iad.syntheticarmimage", display_name = "Synthetic ARM image", operating_system = "Oracle Linux", operating_system_version = "8", state = "AVAILABLE", time_created = "2026-11-13T00:00:00Z" }] }
@@ -60,7 +61,7 @@ variables {
   atlas_sso                = { corporate_idp_id = "dddddddddddddddddddddddddddddddd", callback_url = "https://atlas.example.test/api/auth/sso/callback" }
   hosting_compartment_ocid = "ocid1.compartment.oc1..syntheticproduction"
   database_administrator   = { username = "otm_provisioner" }
-  database                 = { backup_start_utc = "02:00", maintenance_start_utc = "SUN 04:00" }
+  database                 = { backup_start_utc = "07:00", maintenance_start_utc = "SUN 09:00" }
   oke_kubernetes_version   = "v1.37.1"
   postgresql_version       = "18"
   qualified_node_image     = { image_ocid = "ocid1.image.oc1.iad.syntheticarmimage", kubernetes_version = "v1.37.1", architecture = "AARCH64", os_major = "8" }
@@ -71,7 +72,8 @@ variables {
     object_storage_namespace = "syntheticproduction"
   }
   oke = {
-    availability_domains = ["synthetic:US-ASHBURN-AD-1"]
+    node_count           = 3
+    availability_domains = ["synthetic:US-ASHBURN-AD-1", "synthetic:US-ASHBURN-AD-2", "synthetic:US-ASHBURN-AD-3"]
   }
   vcn_cidr                  = "10.81.0.0/16"
   app_ingress_allowed_cidrs = ["198.51.100.0/24", "203.0.113.7/32"]
@@ -175,10 +177,17 @@ run "workload_identity_composition" {
 
 run "caddy_handoff_composition" {
   command = plan
-  variables { caddy_ingress_enabled = true }
+  variables {
+    caddy_ingress_enabled = true
+    ingress_hostname      = "production.example.test"
+  }
   assert {
-    condition     = output.ingress.environment == var.target.environment && output.ingress.compartment_ocid == var.hosting_compartment_ocid && output.ingress.https_allowed_cidrs == var.app_ingress_allowed_cidrs
+    condition     = output.ingress.environment == var.target.environment && output.ingress.compartment_ocid == var.hosting_compartment_ocid && output.ingress.https_allowed_cidrs == var.app_ingress_allowed_cidrs && output.ingress_hostname == "production.example.test"
     error_message = "The root must carry this environment's exact source policy and compartment."
+  }
+  assert {
+    condition     = output.database_bastion == null
+    error_message = "Verify this hosted environment’s selected database tunnel default."
   }
 }
 

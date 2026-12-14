@@ -35,6 +35,21 @@ during the same infrastructure apply. Record the run IDs, exact plan hash, state
 readback/acceptance evidence. Use the
 [acceptance design](../engineering-design/24-environments-and-promotion.md#staging-infrastructure-acceptance).
 
+Select three approved Ashburn availability domains and three private ARM nodes for both hosted
+profiles. Verify one worker in each AD, IMDSv2 success and IMDSv1 refusal on each, and Falcon
+inventory and health when the custom bootstrap is supplied. The first staging plan enables the
+private database Bastion. Supply the approved DNS name through `OTM_PUBLIC_HOSTNAME` and set
+`caddy_ingress_enabled=true` in the protected infrastructure inputs for the Caddy qualification.
+After an approved apply, run the disposable Caddy proof with the reviewed ingress handoff, publish
+only the external IPv4 A record, and confirm HTTP-01, allowed client HTTPS, and denied client HTTPS.
+Run a fresh Terraform plan while the OKE-created NLB is still attached and inspect any drift.
+
+Before approving apply, verify the plan receipt and review the private plan with authorized tools.
+Open the public plan workflow log separately and verify that CIDRs, cloud-init and encoded bytes,
+OCI resource IDs, provider diagnostics and credentials do not appear. Review the bootstrap plan
+separately when the compartment or delivery foundation does not yet exist.
+
+
 ## One-time setup in each hosted environment
 
 1. Review the [operator bootstrap](terraform-state-bootstrap.md) and preserve its private state.
@@ -92,6 +107,23 @@ occurs before federation.
    [parity whitelist](../reference/infrastructure-plans.md#production-staging-gate-and-exact-parity-whitelist).
 5. Production apply also requires the successful `staging_apply_run_id` and
    `staging_tests_confirmed=true` after those tests pass. This is a human confirmation.
+
+## Inspect staging in the OCI Console
+
+Use the reviewed plan receipt and action counts to approve the exact plan. The Console inspection
+checks the resulting resources and effective settings after the approved apply. Use the staging
+compartment and Ashburn region for each view.
+
+| OCI Console view | Check after apply |
+| --- | --- |
+| Identity & Security → Compartments and Vault | Staging is a direct child compartment. Application and database provisioning use separate active Vaults and keys. |
+| Networking → Virtual Cloud Networks | The edge and API admission rules use the approved source ranges. Only the edge admits public TCP80 for HTTP-01. Worker, pod, database and Bastion subnets are private, and the Bastion endpoint reaches only database TCP5432. |
+| Developer Services → Kubernetes Clusters | Verify the configured version, three Ready ARM workers in distinct availability domains, private worker addresses, and IMDSv1 disabled on their backing instances. Check Falcon enrollment separately when custom bootstrap is supplied. |
+| Databases → PostgreSQL | Verify the database subnet, two instances, backup and maintenance windows, first backup and PITR window. Qualify pgAdmin through a short-lived Bastion session. |
+| Networking → Network Load Balancers | After the disposable Caddy Service creates the NLB, verify it uses the reserved address and intended NSG. Check external DNS, HTTP-01 and allowed and denied HTTPS, then plan again with the NLB still attached. |
+
+Record the reviewed plan and apply run IDs and the Console evidence in private operator notes.
+Share only sanitized findings and counts in public workflow logs or repository comments.
 
 ## Failed or interrupted apply: investigate, never replay
 

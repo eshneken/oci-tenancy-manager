@@ -25,6 +25,7 @@ module "network" {
   app_ingress_allowed_cidrs = var.app_ingress_allowed_cidrs
   smtp_egress               = var.smtp_egress
   caddy_ingress_enabled     = var.caddy_ingress_enabled
+  database_bastion_enabled  = var.database_bastion_enabled
   depends_on                = [data.oci_objectstorage_namespace.target]
 }
 
@@ -96,4 +97,20 @@ output "ingress" {
   value       = module.network.ingress
   sensitive   = true
   description = "Exact firewall/address handoff, null while ingress infrastructure is disabled."
+}
+
+# The hostname is a separate handoff so the existing network binding stays compatible.
+output "ingress_hostname" {
+  description = "Reviewed DNS hostname for the Caddy deployment handoff. Terraform does not manage external DNS."
+  value       = var.caddy_ingress_enabled ? var.ingress_hostname : null
+  precondition {
+    condition     = !var.caddy_ingress_enabled || var.ingress_hostname != null
+    error_message = "Provide OTM_PUBLIC_HOSTNAME when Caddy ingress is enabled."
+  }
+}
+
+output "database_bastion" {
+  description = "Private Bastion handoff for operator-created database tunnels."
+  value       = module.network.database_bastion
+  sensitive   = true
 }

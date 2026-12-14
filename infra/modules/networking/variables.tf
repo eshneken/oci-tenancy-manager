@@ -103,3 +103,11 @@ variable "caddy_ingress_enabled" {
   default     = false
   description = "Enable the approved HTTP-01/public80 and source-restricted443 Caddy network handoff."
 }
+
+# Optional private database operator entry point. Sessions are created separately by operators.
+variable "database_bastion_enabled" {
+  description = "Create a PostgreSQL Bastion for short-lived sessions from approved source CIDRs."
+  type        = bool
+  default     = false
+  nullable    = false
+}

@@ -21,7 +21,7 @@ remain separate tenancies, Vaults and credentials. See the [Vault foundation](..
 | Parent/hosting API signing key | Only where static credentials are explicitly configured instead of qualified workload identity |
 | SSO client secret or signing key | Conditional on the chosen federation flow; never exposed to the SPA |
 | Registry credentials / TLS private key | Conditional on registry/certificate integration; selected service or protected runtime custody |
-| Private worker cloud-init / installer access URL | Per-environment GitHub secret OTM_WORKER_CLOUD_INIT; not public source or an ordinary TOML setting |
+| Private worker cloud-init / installer access URL | Hosted GitHub Environment variable OTM_WORKER_CLOUD_INIT; fetched in memory, excluded from public source and logs |
 
 OTM stores its local recovery-administrator password hash in PostgreSQL, not retrievable plaintext.
 Owner/member console passwords and their MFA seeds are not OTM-managed secrets. Public PEMs, UUIDs,

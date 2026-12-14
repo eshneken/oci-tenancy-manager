@@ -125,4 +125,11 @@ def test_ci_browser_failure_kinds_distinguish_timeouts(monkeypatch):
             " private detail</failure></testcase></testsuite>"
         )
     ) == ["required_users_present_after_failure"]
+    assert classify(
+        fromstring(
+            "<testsuite><testcase><failure>E2E_PENDING_REQUIRED_USERS_HTTP"
+            " private response</failure></testcase><testcase><failure>"
+            "E2E_PENDING_REQUIRED_USERS_RENDER private selector</failure></testcase></testsuite>"
+        )
+    ) == ["pending_required_users_http", "pending_required_users_render"]
     assert classify([]) == []

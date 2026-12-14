@@ -59,6 +59,7 @@ run "enhanced_public_api_and_private_arm_attachments" {
   assert {
     condition = (
       oci_containerengine_node_pool.workers.node_shape == "VM.Standard.A1.Flex" &&
+      oci_containerengine_node_pool.workers.node_config_details[0].size == 3 &&
       toset(oci_containerengine_node_pool.workers.node_config_details[0].nsg_ids) == toset(["nsg-nodes"]) &&
       alltrue([for placement in oci_containerengine_node_pool.workers.node_config_details[0].placement_configs : placement.subnet_id == "subnet-nodes" && toset(placement.fault_domains) == toset(["FAULT-DOMAIN-1", "FAULT-DOMAIN-2", "FAULT-DOMAIN-3"])]) &&
       toset([for placement in oci_containerengine_node_pool.workers.node_config_details[0].placement_configs : placement.availability_domain]) == toset(var.oke.availability_domains) &&
@@ -182,4 +183,15 @@ run "reject_oversized_worker_script" {
   command = plan
   variables { worker_cloud_init = "#!/bin/bash\n#${join("", [for index in range(0, 1024) : "synthetic-padding"])}" }
   expect_failures = [var.worker_cloud_init]
+}
+
+run "native_bootstrap_keeps_imdsv2_only" {
+  command = plan
+  variables { worker_cloud_init = null }
+  assert {
+    condition = oci_containerengine_node_pool.workers.node_metadata == tomap({
+      areLegacyImdsEndpointsDisabled = "true"
+    })
+    error_message = "Omitting customization must preserve the native bootstrap and disable IMDSv1."
+  }
 }

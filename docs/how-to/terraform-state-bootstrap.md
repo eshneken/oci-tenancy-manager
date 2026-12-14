@@ -51,6 +51,31 @@ Qualify a design that binds each staging assertion to its intended staging clien
 changing these gates. Production uses a separate identity domain and remains held pending
 its own qualifications.
 
+### Qualify development and staging in the shared domain
+
+Use separate exchange clients, integrated applications and groups. The development workflow uses
+`otm-github-development`; staging uses `otm-github-staging`. Preserve `otm-sso-staging`,
+`otm-staging-users` and `otm-staging-database-provisioners` as staging-specific identities.
+
+Before considering a change to the active issuer trust, confirm a supported OCI configuration
+can bind **the authenticated OAuth client and the incoming GitHub workflow assertion together**.
+Matching an audience list and a client list independently is insufficient. Use an isolated test
+configuration for any trust experiment and leave the active development assertion route available.
+Test the exact protected workflow claims and audience for each environment:
+
+| Workflow assertion | OAuth client | Required OCI result |
+| --- | --- | --- |
+| Development | Development | Issue a short-lived development principal |
+| Staging | Staging | Issue a short-lived staging principal |
+| Development | Staging | Reject at token exchange |
+| Staging | Development | Reject at token exchange |
+
+Also reject assertions from an unapproved branch, repository or workflow. For successful
+exchanges, verify only authorized environment reads succeed and the other environment’s
+state-bucket read is denied. Log only the case, verdict and bounded status. In particular,
+keep assertion values, OAuth credentials and OCI session tokens out of workflow logs.
+An unexpected success or an unavailable negative control keeps staging dispatch held.
+
 ## OCI IAM names and Identity Domains permissions
 
 Use the checked top-level `otm-<environment>` name in the policy location. Use the exact group,
@@ -259,11 +284,17 @@ Environment configuration at the end of the window. Bootstrap reviewer defaults 
 Environment protections remain in force.
 
 Set `settings_file` to a JSON filename under the checkout's ignored `.local-dev` directory.
-Use one owner-only regular file per environment, mode `0600`, at most 256,000 bytes. For development,
-the file contains only an `inputs` object with the development `atlas_sso` fields. For staging and
-production, it also contains top-level `allowed_source_cidrs` and `worker_cloud_init` strings.
-Place the remaining [workflow inputs](../reference/infrastructure-plans.md#inputs) under
-`inputs`. Bootstrap inserts the verified target automatically. Keep credentials out of that file.
+Use one owner-only regular file per environment, mode `0600`, at most 256,000 bytes. Place the
+[workflow inputs](../reference/infrastructure-plans.md#inputs) under the sole `inputs` key.
+Bootstrap inserts the verified target automatically. Keep credentials out of that file.
+
+In each protected hosted GitHub Environment, set `OTM_ALLOWED_CIDRS` and `OTM_PUBLIC_HOSTNAME`
+as variables. Set `OTM_WORKER_CLOUD_INIT` as a variable when using a custom bootstrap. Use the
+same allowlist for recovery-console configuration. Remove old allowlist and worker script fields
+from the local bootstrap JSON before reviewing it. Configure `OTM_HOSTED_INPUT_READER_TOKEN`
+as an Environment secret with a fine-grained token for this repository, Environments read only.
+The token can read this repository’s Environment variables. The GitHub permission is repository-wide.
+The workflow requests only three named variables from its fixed Environment, in memory.
 
 Use an operator `GITHUB_TOKEN` authorized to administer the repository and write its environment
 settings, plus `uv`, Python and the OCI CLI. Bootstrap validates the exact `master` deployment
