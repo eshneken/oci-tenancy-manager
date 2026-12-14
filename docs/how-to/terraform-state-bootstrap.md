@@ -51,6 +51,31 @@ Qualify a design that binds each staging assertion to its intended staging clien
 changing these gates. Production uses a separate identity domain and remains held pending
 its own qualifications.
 
+### Qualify development and staging in the shared domain
+
+Use separate exchange clients, integrated applications and groups. The development workflow uses
+`otm-github-development`; staging uses `otm-github-staging`. Preserve `otm-sso-staging`,
+`otm-staging-users` and `otm-staging-database-provisioners` as staging-specific identities.
+
+Before considering a change to the active issuer trust, confirm a supported OCI configuration
+can bind **the authenticated OAuth client and the incoming GitHub workflow assertion together**.
+Matching an audience list and a client list independently is insufficient. Use an isolated test
+configuration for any trust experiment and leave the active development assertion route available.
+Test the exact protected workflow claims and audience for each environment:
+
+| Workflow assertion | OAuth client | Required OCI result |
+| --- | --- | --- |
+| Development | Development | Issue a short-lived development principal |
+| Staging | Staging | Issue a short-lived staging principal |
+| Development | Staging | Reject at token exchange |
+| Staging | Development | Reject at token exchange |
+
+Also reject assertions from an unapproved branch, repository or workflow. For successful
+exchanges, verify only authorized environment reads succeed and the other environment’s
+state-bucket read is denied. Log only the case, verdict and bounded status. In particular,
+keep assertion values, OAuth credentials and OCI session tokens out of workflow logs.
+An unexpected success or an unavailable negative control keeps staging dispatch held.
+
 ## OCI IAM names and Identity Domains permissions
 
 Use the checked top-level `otm-<environment>` name in the policy location. Use the exact group,
