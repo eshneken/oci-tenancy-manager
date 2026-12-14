@@ -25,8 +25,9 @@ data "oci_containerengine_node_pool_option" "supported" {
   }
 }
 
+# A hosting-compartment read returns tenancy-specific AD names within the existing IAM grant.
 data "oci_identity_availability_domains" "hosting" {
-  compartment_id = var.tenancy_ocid
+  compartment_id = var.compartment_ocid
   lifecycle {
     postcondition {
       condition     = alltrue([for name in var.oke.availability_domains : contains([for ad in self.availability_domains : ad.name], name)])

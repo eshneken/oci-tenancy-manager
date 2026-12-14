@@ -456,6 +456,11 @@ _PLAN_DIAGNOSTIC_ADDRESSES = {
         for name in ("idp", "signon")
     ),
 }
+# Image data sources are keyed by OCI IDs. Report their static address and discard the key.
+_PLAN_DIAGNOSTIC_IMAGE_ADDRESSES = {
+    "module.oke.data.oci_core_image.node",
+    "module.oke.data.oci_core_image_shapes.node",
+}
 _PLAN_DIAGNOSTIC_OPERATIONS = {
     "GetGroup",
     "GetNamespace",
@@ -516,11 +521,18 @@ def plan_diagnostics(output):
         operation = re.search(r"(?m)^Operation Name:[ \t]*(\w+)[ \t]*$", message)
         status = re.search(r"(?m)^([45][0-9]{2})-|Http Status Code: ([45][0-9]{2})[.]", message)
         addr = diag.get("address")
+        safe_address = "unknown"
+        if isinstance(addr, str):
+            image_address = addr.partition("[")[0]
+            if image_address in _PLAN_DIAGNOSTIC_IMAGE_ADDRESSES:
+                safe_address = image_address
+            elif addr in _PLAN_DIAGNOSTIC_ADDRESSES:
+                safe_address = addr
         summary = diag.get("summary")
         kind = _PLAN_DIAGNOSTIC_KINDS.get(summary, "") if isinstance(summary, str) else ""
         rows.add(
             (
-                addr if isinstance(addr, str) and addr in _PLAN_DIAGNOSTIC_ADDRESSES else "unknown",
+                safe_address,
                 operation[1]
                 if operation and operation[1] in _PLAN_DIAGNOSTIC_OPERATIONS
                 else "unknown",

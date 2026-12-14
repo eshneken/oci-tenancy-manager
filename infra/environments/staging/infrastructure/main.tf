@@ -40,7 +40,6 @@ output "network" {
 module "oke" {
   source               = "../../../modules/oke"
   environment          = "staging"
-  tenancy_ocid         = var.target.tenancy_ocid
   compartment_ocid     = var.hosting_compartment_ocid
   network              = module.network.network
   oke                  = merge(var.oke, { kubernetes_version = var.oke_kubernetes_version })

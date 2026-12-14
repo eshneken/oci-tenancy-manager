@@ -1204,6 +1204,11 @@ def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
             "403-Forbidden, private value",
             "Operation Name: GetNodePoolOptions",
         ),
+        (
+            'module.oke.data.oci_core_image.node["private-image-id"]',
+            "404-NotFound, private value",
+            "Operation Name: GetImage",
+        ),
         ("unpublished-address", "Invalid value for input variable", "Private Terraform expression"),
     ]
     events = [
@@ -1235,6 +1240,11 @@ def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
                 "resource": "module.oke.data.oci_containerengine_node_pool_option.supported",
                 "operation": "GetNodePoolOptions",
                 "http_status": 403,
+            },
+            {
+                "resource": "module.oke.data.oci_core_image.node",
+                "operation": "GetImage",
+                "http_status": 404,
             },
             {
                 "resource": "unknown",

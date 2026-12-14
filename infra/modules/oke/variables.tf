@@ -8,19 +8,9 @@ variable "environment" {
   }
 }
 
-# Region-local discovery must use the intended hosting tenancy, not a managed child.
-variable "tenancy_ocid" {
-  description = "Hosting tenancy OCID for availability-domain discovery; syntax is not authorization."
-  type        = string
-  validation {
-    condition     = can(regex("^ocid1[.]tenancy[.][a-z0-9]+[.][.][a-z0-9]+$", var.tenancy_ocid))
-    error_message = "Provide the hosting tenancy OCID."
-  }
-}
-
 # All cluster/node resources stay in the reviewed existing hosting compartment.
 variable "compartment_ocid" {
-  description = "Existing hosting compartment OCID; independently verify tenancy ancestry."
+  description = "Existing hosting compartment OCID for resources and availability-domain discovery."
   type        = string
   validation {
     condition     = can(regex("^ocid1[.]compartment[.][a-z0-9]+[.][.][a-z0-9]+$", var.compartment_ocid))
