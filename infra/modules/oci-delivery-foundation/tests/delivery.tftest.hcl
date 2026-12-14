@@ -146,9 +146,14 @@ run "development_binds_exact_workflow_claims" {
 
 run "staging_owns_exact_storage_only" {
   command = plan
+  override_data {
+    target = data.oci_identity_domain.selected
+    values = { compartment_id = "ocid1.tenancy.oc1..synthetic", state = "ACTIVE", display_name = "otm-staging-exchange", url = "https://idcs-synthetic.identity.oraclecloud.com" }
+  }
 
   variables {
-    environment = "staging"
+    environment  = "staging"
+    trust_active = true
     storage_policy = {
       compartment_ocid = "ocid1.compartment.oc1..syntheticstaging"
       bucket_name      = "otm-staging-tfstate"
@@ -159,9 +164,17 @@ run "staging_owns_exact_storage_only" {
   assert {
     condition = (
       length(oci_identity_domains_setting.signing_keys) == 0 &&
-      length(oci_identity_policy.github_identity) == 0 &&
-      length(oci_identity_domains_identity_propagation_trust.github) == 0 &&
-      !oci_identity_domains_app.exchange[0].active &&
+      oci_identity_policy.github_identity[0].name == "otm-staging-github-identity" &&
+      alltrue([for statement in oci_identity_policy.github_identity[0].statements :
+        strcontains(statement, "target.resource.domain.name = 'Default'") &&
+        strcontains(statement, "request.principal.ext_environment = 'staging'") &&
+        !strcontains(statement, "manage domains")
+      ]) &&
+      oci_identity_domains_identity_propagation_trust.github[0].active &&
+      one(oci_identity_domains_identity_propagation_trust.github[0].client_claim_values) == "otm-infrastructure-staging" &&
+      one(oci_identity_domains_identity_propagation_trust.github[0].oauth_clients) == oci_identity_domains_app.exchange[0].name &&
+      length(oci_identity_domains_identity_propagation_trust.github[0].claim_validations) == 5 &&
+      oci_identity_domains_app.exchange[0].active &&
       oci_identity_domains_app.exchange[0].display_name == "otm-github-staging" &&
       oci_identity_policy.workflow_storage[0].name == "otm-staging-github-infrastructure" &&
       oci_identity_policy.workflow_storage[0].compartment_id == var.storage_policy.compartment_ocid &&
@@ -175,7 +188,7 @@ run "staging_owns_exact_storage_only" {
         strcontains(statement, "target.bucket.name = 'otm-staging-tfstate'")
       ])
     )
-    error_message = "Staging reuses shared Settings and may only access its verified workflow storage."
+    error_message = "Staging owns one dedicated trust, its separate root policy and isolated state access."
   }
 
   assert {
@@ -278,6 +291,10 @@ run "production_owns_its_settings" {
 
 run "staging_cannot_own_shared_settings" {
   command = plan
+  override_data {
+    target = data.oci_identity_domain.selected
+    values = { compartment_id = "ocid1.tenancy.oc1..synthetic", state = "ACTIVE", display_name = "otm-staging-exchange", url = "https://idcs-synthetic.identity.oraclecloud.com" }
+  }
 
   variables {
     environment          = "staging"
@@ -303,15 +320,13 @@ run "reject_non_default_domain" {
   expect_failures = [data.oci_identity_domain.selected]
 }
 
-run "reject_staging_exchange_activation" {
+run "reject_default_domain_for_staging" {
   command = plan
-
   variables {
     environment  = "staging"
     trust_active = true
   }
-
-  expect_failures = [var.trust_active]
+  expect_failures = [data.oci_identity_domain.selected]
 }
 
 run "preserve_existing_working_exchange" {
@@ -390,6 +405,10 @@ run "production_cannot_grant_staging_domain_management" {
 
 run "staging_cannot_grant_domain_management" {
   command = plan
+  override_data {
+    target = data.oci_identity_domain.selected
+    values = { compartment_id = "ocid1.tenancy.oc1..synthetic", state = "ACTIVE", display_name = "otm-staging-exchange", url = "https://idcs-synthetic.identity.oraclecloud.com" }
+  }
 
   variables {
     environment                          = "staging"
@@ -604,6 +623,10 @@ run "nonproduction_cannot_delegate_production_discovery_policy" {
 
 run "staging_cannot_own_discovery_policy_delegation" {
   command = plan
+  override_data {
+    target = data.oci_identity_domain.selected
+    values = { compartment_id = "ocid1.tenancy.oc1..synthetic", state = "ACTIVE", display_name = "otm-staging-exchange", url = "https://idcs-synthetic.identity.oraclecloud.com" }
+  }
   variables {
     environment                                        = "staging"
     runtime_application_policy_management_environments = ["staging"]

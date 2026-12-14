@@ -108,15 +108,19 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
-# Require the fixed workflow/environment and explicit enablement before generating or fetching
-# secrets.
-def context(environment, component, values):
-    if environment not in ENVIRONMENTS or component != COMPONENT:
+# Require the fixed workflow and environment. Only the read-only staging exchange check can
+# run before an operator enables infrastructure planning.
+def context(environment, component, values, *, verify_exchange=False):
+    if (
+        environment not in ENVIRONMENTS
+        or component != COMPONENT
+        or (verify_exchange and environment != "staging")
+    ):
         raise ValueError("FIXED_INFRASTRUCTURE_TARGET_REQUIRED")
     repository = values.get("GITHUB_REPOSITORY", "")
     source = values.get("GITHUB_SHA", "")
     if (
-        values.get("OTM_INFRASTRUCTURE_ENABLED") != "true"
+        (not verify_exchange and values.get("OTM_INFRASTRUCTURE_ENABLED") != "true")
         or values.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
         or values.get("GITHUB_REF") != "refs/heads/master"
         or re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None
@@ -133,6 +137,8 @@ def context(environment, component, values):
         if environment == "development"
         else HOSTED_FIELDS | {"application_tenancy_onboarding"}
     )
+    if environment == "staging":
+        fields |= {"sso_identity_domain_url"}
     if not isinstance(inputs, dict) or not inputs or inputs.keys() - fields:
         raise ValueError("INFRASTRUCTURE_INPUT_FIELDS_REJECTED")
     if (
@@ -158,6 +164,15 @@ def context(environment, component, values):
         or re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,254}", target["object_storage_namespace"]) is None
     ):
         raise ValueError("INFRASTRUCTURE_TARGET_REJECTED")
+    if environment == "staging":
+        sso_origin = inputs.get("sso_identity_domain_url")
+        if (
+            not isinstance(sso_origin, str)
+            or re.fullmatch(r"https://idcs-[a-z0-9]+[.]identity[.]oraclecloud[.]com", sso_origin)
+            is None
+            or sso_origin == values.get("OTM_INFRA_IDENTITY_DOMAIN_URL")
+        ):
+            raise ValueError("STAGING_SSO_DOMAIN_REQUIRED")
     refs = inputs.get("atlas_sso")
     if (
         not isinstance(refs, dict)
@@ -362,7 +377,9 @@ def render_inputs(directory, inputs, values):
         if inputs["atlas_sso"]["callback_url"] != f"https://{hostname}/api/auth/sso/callback":
             raise ValueError("HOSTED_CALLBACK_HOST_MISMATCH")
         candidate["ingress_hostname"] = hostname
-    candidate["identity_domain_url"] = values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
+    candidate["identity_domain_url"] = candidate.pop(
+        "sso_identity_domain_url", values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
+    )
     private_write(directory / "inputs.tfvars.json", canonical(candidate))
     render_hosting_input(
         directory / "hosting.tfvars.json", values.get("OTM_HOSTING_COMPARTMENT_OCID")
@@ -377,9 +394,12 @@ def render_inputs(directory, inputs, values):
         if "OTM_WORKER_CLOUD_INIT" in hosted:
             render_worker_inputs(directory / "worker.tfvars.json", hosted["OTM_WORKER_CLOUD_INIT"])
     files = sorted(directory.glob("*.tfvars.json"))
-    digest = hashlib.sha256(
-        canonical({path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files})
-    ).hexdigest()
+    context_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+    if environment == "staging":
+        context_hashes["staging-exchange-origin"] = hashlib.sha256(
+            values["OTM_INFRA_IDENTITY_DOMAIN_URL"].encode()
+        ).hexdigest()
+    digest = hashlib.sha256(canonical(context_hashes)).hexdigest()
     return files, digest
 
 
@@ -712,6 +732,35 @@ def group_read_checks(credentials, target, domain, group):
     }
 
 
+# Prove staging can use the actual GitHub-issued assertion and read only its own state boundary.
+# This path creates no Terraform plan, lock, or saved object and does not enable plan or apply.
+def verify_staging_exchange(environment, component, values):
+    with plan_stage("workflow_preflight"):
+        inputs = context(environment, component, values, verify_exchange=True)
+        checked_source(values)
+    target = inputs["target"]
+    with tempfile.TemporaryDirectory(prefix="otm-staging-exchange-") as temporary:
+        credentials = federate(Path(temporary), target, environment, values)
+        with plan_stage("state_bucket"):
+            client, namespace, _ = plan_storage(
+                credentials, target, environment, values["OTM_HOSTING_COMPARTMENT_OCID"]
+            )
+        with plan_stage("state_isolation"):
+            try:
+                client.get_bucket(namespace, "otm-development-tfstate")
+            except oci.exceptions.ServiceError as error:
+                if error.status not in (403, 404):
+                    raise
+            else:
+                raise ValueError("CROSS_ENVIRONMENT_STATE_READ_ALLOWED")
+    return {
+        "status": "verified",
+        "check": "staging_exchange",
+        "staging_state": "verified",
+        "development_state": "not_readable",
+    }
+
+
 # Generate a plan without applying; shared setup does not introduce a mutable command selector.
 def prepare_plan(environment, component, values):
     with plan_stage("workflow_preflight"):
@@ -826,13 +875,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=ENVIRONMENTS, required=True)
     parser.add_argument("--component", choices=(COMPONENT,), required=True)
+    parser.add_argument("--verify-exchange", action="store_true")
     options = parser.parse_args(argv)
+    operation = verify_staging_exchange if options.verify_exchange else prepare_plan
     try:
-        result = prepare_plan(options.environment, options.component, dict(os.environ))
+        result = operation(options.environment, options.component, dict(os.environ))
     except Exception as error:
         report = {
             "status": "fail",
-            "code": "INFRASTRUCTURE_PLAN_FAILED",
+            "code": "STAGING_EXCHANGE_FAILED"
+            if options.verify_exchange
+            else "INFRASTRUCTURE_PLAN_FAILED",
             "stage": error.stage if isinstance(error, PlanStageError) else "unknown",
             "guidance": "Use the failure stage to troubleshoot. No infrastructure was applied.",
         }

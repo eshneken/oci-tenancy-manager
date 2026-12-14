@@ -37,7 +37,7 @@ not public repository examples or public workflow artifacts.
 ## Workflow entry points and ownership
 
 Each environment supplies the [shared inbound allowlist](06-platform-and-delivery.md#shared-inbound-source-allowlist--13-november-2026)
-through `OTM_ALLOWED_SOURCE_CIDRS`. One validated value feeds both the app load-balancer restriction
+through `OTM_ALLOWED_CIDRS`. One validated value feeds both the app load-balancer restriction
 and recovery-console settings; do not hardcode operational addresses or maintain divergent copies.
 Network and application/settings delivery must qualify both consumers before enabling hosted access.
 
@@ -105,11 +105,11 @@ endpoints or state. Until protected workflow transfer/provenance is implemented,
 must verify and retain staging acceptance evidence and pass that file to the production plan.
 
 The owner-selected Kubernetes API is public with source-restricted TCP6443. Human sources reuse
-`OTM_ALLOWED_SOURCE_CIDRS`; a separate deployment NSG reserves owned job `/32` admission without
+`OTM_ALLOWED_CIDRS`; a separate deployment NSG reserves owned job `/32` admission without
 widening app/recovery access. Deployment authentication/RBAC, cleanup and actual workflow qualification
-remain pending. The [OKE guide](../how-to/oke-foundation.md) specifies the required per-environment
-`OTM_WORKER_CLOUD_INIT` secret and private renderer. Infrastructure releases must validate that script
-without executing or publishing it, then review the exact secret-bearing plan. Cloud-init updates
+remain pending. The [OKE guide](../how-to/oke-foundation.md) describes the optional per-environment
+`OTM_WORKER_CLOUD_INIT` variable and private renderer. Infrastructure releases validate a supplied
+script without executing or publishing it and keep the reviewed plan private. Cloud-init updates
 require worker replacement/cycling and staging sensor verification, not an application image rebuild.
 
 ```mermaid

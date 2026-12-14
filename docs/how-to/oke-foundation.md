@@ -30,7 +30,7 @@ The `oke` configuration otherwise has these fields, requiring staging qualificat
 | Field | Meaning and bounds |
 | --- | --- |
 | `kubernetes_version` | Required exact `vMAJOR.MINOR.PATCH`; review newest GA supported in target region, then pin; never resolve floating latest during apply |
-| `node_os_major` | Explicit Oracle Linux major `8` or `9`, default `8`; image OCID is derived, not entered manually |
+| `node_os_major` | Explicit Oracle Linux major `8` or `9`. Staging defaults to `9`. Production uses the major recorded in its approved staging image handoff. |
 | `availability_domains` | Required 1–3 distinct tenancy-specific AD names, checked against discovery; each placement includes all three fault domains |
 | `node_count` | Integer3–9, default3; node distribution/capacity and one-node-loss behavior require live tests |
 | `node_ocpus` | Integer1–8 per node, default2 |

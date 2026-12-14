@@ -68,7 +68,7 @@ def main(argv=None):
             render_candidate(
                 options.config,
                 path,
-                os.environ.get("OTM_ALLOWED_SOURCE_CIDRS"),
+                os.environ.get("OTM_ALLOWED_CIDRS"),
                 validate=lambda candidate: validate_release_settings(
                     candidate, options.expected_environment, options.release_kind
                 ),

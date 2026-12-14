@@ -32,9 +32,9 @@ variable "vcn_cidr" {
   }
 }
 
-# Render only from OTM_ALLOWED_SOURCE_CIDRS; first hosted topology deliberately has no IPv6.
+# Render only from OTM_ALLOWED_CIDRS; first hosted topology deliberately has no IPv6.
 variable "app_ingress_allowed_cidrs" {
-  description = "Required 1-64 canonical IPv4 source networks, <=4096 serialized bytes, ORed for TCP443 only."
+  description = "Required 1-64 canonical IPv4 source networks, <=4096 serialized bytes, used for HTTPS, Kubernetes API and optional Bastion client access."
   type        = set(string)
   validation {
     condition     = length(var.app_ingress_allowed_cidrs) >= 1 && length(var.app_ingress_allowed_cidrs) <= 64 && length(jsonencode(var.app_ingress_allowed_cidrs)) <= 4096

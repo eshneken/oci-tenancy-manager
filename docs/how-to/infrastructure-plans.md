@@ -22,8 +22,13 @@ IAM and SSO inside their own `infrastructure` roots and remote states. Developme
 smaller infrastructure root and retains its existing state. Staging can use the previously
 established shared non-production foundation and external Oracle SSO. Production uses independent
 delivery and OCI state. Hosted source is implemented and remains held pending live qualification.
-Staging dispatch stays disabled until the shared domain has a qualified
-[client-bound exchange](terraform-state-bootstrap.md#github-exchange-client-rollout).
+Staging plan and apply stay disabled until the [dedicated exchange](terraform-state-bootstrap.md#qualify-staging-in-its-dedicated-exchange-domain)
+and protected GitHub inputs are qualified. After bootstrap, dispatch **Staging infrastructure**
+on protected `master` with `operation=verify-exchange`. The staging reviewer approves the
+job. It exchanges a real GitHub-issued assertion, verifies the private staging state bucket,
+and checks that the development bucket is unreadable from the staging principal. Confirm that
+bucket exists independently before treating a 404 as an authorization denial. The check creates
+no Terraform plan or state lock.
 
 ### Staging composed plan and apply
 

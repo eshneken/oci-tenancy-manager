@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Plan first; apply consumes one separately reviewed saved plan.
+        description: Verify exchange or plan infrastructure. Apply consumes one separately reviewed saved plan.
         required: true
         type: choice
         default: plan
-        options: [plan, apply]
+        options: [plan, verify-exchange, apply]
       plan_run_id:
         description: Successful plan run ID; required only for apply.
         type: string
@@ -84,6 +84,9 @@ jobs:
           OTM_POSTGRESQL_VERSION: ${{ vars.OTM_POSTGRESQL_VERSION }}
         run: |
           case "$OTM_OPERATION" in
+            verify-exchange)
+              uv run --project backend python -m otm.infrastructure_plan --environment staging --component infrastructure --verify-exchange
+              ;;
             plan)
               uv run --project backend python -m otm.infrastructure_plan --environment staging --component infrastructure
               ;;

@@ -67,7 +67,7 @@ resource "oci_containerengine_cluster" "app" {
   lifecycle {
     prevent_destroy = true
     precondition {
-      condition     = length(local.selected_candidates) == 1 && length(local.eligible_images) == length(local.image_rows_by_id)
+      condition     = length(local.selected_candidates) == 1 && length(local.eligible_images) == length(local.eligible_image_rows)
       error_message = "Image resolution requires exactly one newest compatible image, or the exact still-compatible staging selection."
     }
     precondition {

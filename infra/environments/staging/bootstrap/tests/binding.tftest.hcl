@@ -12,7 +12,7 @@ mock_provider "oci" {
     defaults = {
       compartment_id = "ocid1.tenancy.oc1..syntheticstaging"
       state          = "ACTIVE"
-      display_name   = "Default"
+      display_name   = "otm-staging-exchange"
       url            = "https://idcs-syntheticstaging.identity.oraclecloud.com"
     }
   }
@@ -42,7 +42,7 @@ override_data {
   values = {
     compartment_id = "ocid1.tenancy.oc1..syntheticstaging"
     state          = "ACTIVE"
-    display_name   = "Default"
+    display_name   = "otm-staging-exchange"
     url            = "https://idcs-syntheticstaging.identity.oraclecloud.com"
   }
 }
@@ -189,4 +189,42 @@ run "fresh_staging_bootstrap_uses_no_existing_compartment" {
     )
     error_message = "First bootstrap must plan the staging compartment and its dedicated state bucket without adopting a compartment."
   }
+}
+
+run "reject_plan_without_active_exchange" {
+  command = plan
+  variables {
+    github_environment = { settings_file = "synthetic.json", reviewer_user_ids = [1003], plan_enabled = true }
+  }
+  expect_failures = [var.github_environment]
+}
+
+run "reject_apply_during_first_staging_rollout" {
+  command = plan
+  variables {
+    github_environment = { settings_file = "synthetic.json", reviewer_user_ids = [1003], plan_enabled = true, apply_enabled = true }
+  }
+  expect_failures = [var.github_environment]
+}
+
+run "reject_adoption_of_unmanaged_environment_variable" {
+  command = plan
+  variables {
+    github_environment = {
+      settings_file  = "synthetic.json", reviewer_user_ids = [1003],
+      adopt_existing = true, adopt_version_variables = ["OTM_ALLOWED_CIDRS"]
+    }
+  }
+  expect_failures = [var.github_environment]
+}
+
+run "reject_version_adoption_without_environment_adoption" {
+  command = plan
+  variables {
+    github_environment = {
+      settings_file           = "synthetic.json", reviewer_user_ids = [1003],
+      adopt_version_variables = ["OTM_OKE_KUBERNETES_VERSION"]
+    }
+  }
+  expect_failures = [var.github_environment]
 }
