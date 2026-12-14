@@ -896,6 +896,18 @@ def test_verify_staging_exchange_checks_only_private_state(monkeypatch):
     assert client.mock_calls == [call.get_bucket("synthetic", "otm-development-tfstate")]
     assert not federation.call_args.args[0].exists()
 
+    catalog = Mock(return_value={"get_tenancy": {"status": 404}})
+    monkeypatch.setattr(module, "staging_catalog_checks", catalog)
+    report = module.verify_staging_exchange("staging", "infrastructure", values, catalog=True)
+    assert report["status"] == "diagnosed"
+    assert report["catalog"] == {"get_tenancy": {"status": 404}}
+    catalog.assert_called_once_with(
+        {"synthetic": "credentials"},
+        json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])["target"],
+        COMPARTMENT,
+        values["OTM_OKE_KUBERNETES_VERSION"],
+    )
+
     client.get_bucket.side_effect = None
     with pytest.raises(module.PlanStageError, match="state_isolation"):
         module.verify_staging_exchange("staging", "infrastructure", values)
@@ -904,6 +916,88 @@ def test_verify_staging_exchange_checks_only_private_state(monkeypatch):
     with pytest.raises(module.PlanStageError, match="state_isolation") as error:
         module.verify_staging_exchange("staging", "infrastructure", values)
     assert error.value.http_status == 429
+
+
+# The catalog probe emits fixed outcomes and uses the approved compartment only for scoped reads.
+def test_staging_catalog_checks_hide_private_oci_details(monkeypatch, tmp_path):
+    identity, oke, database = Mock(), Mock(), Mock()
+    identity.get_tenancy.return_value.status = 200
+    identity.get_compartment.side_effect = oci.exceptions.RequestException(
+        "private transport error"
+    )
+    oke.get_node_pool_options.side_effect = oci.exceptions.ServiceError(
+        400,
+        "RelatedResourceNotAuthorizedOrNotFound",
+        {},
+        "Unable to retrieve required tenancy details in private.example",
+    )
+    database.list_shapes.side_effect = [
+        oci.exceptions.ServiceError(404, "unpublished-code", {}, "private reason"),
+        SimpleNamespace(status=200),
+    ]
+    token_path = tmp_path / "rpst"
+    token_path.write_text("synthetic")
+    read_key = Mock()
+    signer = Mock()
+    monkeypatch.setattr(module.oci.signer, "load_private_key_from_file", read_key)
+    monkeypatch.setattr(module.oci.auth.signers, "SecurityTokenSigner", signer)
+    monkeypatch.setattr(module.oci.identity, "IdentityClient", Mock(return_value=identity))
+    monkeypatch.setattr(
+        module.oci.container_engine, "ContainerEngineClient", Mock(return_value=oke)
+    )
+    monkeypatch.setattr(module.oci.psql, "PostgresqlClient", Mock(return_value=database))
+    assert module.staging_catalog_checks(
+        {
+            "OCI_RESOURCE_PRINCIPAL_RPST": str(token_path),
+            "OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM": "key",
+        },
+        {"region": "us-ashburn-1", "tenancy_ocid": TENANCY},
+        COMPARTMENT,
+        "v1.37.1",
+    ) == {
+        "get_tenancy": {"status": 200},
+        "get_compartment": {"status": "transport_error"},
+        "get_node_pool_options": {
+            "status": 400,
+            "code": "RelatedResourceNotAuthorizedOrNotFound",
+            "reason": "oke_tenancy_details",
+        },
+        "list_postgres_shapes_scoped": {"status": 404, "code": "other"},
+        "list_postgres_shapes_regional": {"status": 200},
+    }
+    read_key.assert_called_once_with("key")
+    signer.assert_called_once_with("synthetic", read_key.return_value)
+    identity.get_tenancy.assert_called_once_with(tenancy_id=TENANCY)
+    identity.get_compartment.assert_called_once_with(compartment_id=COMPARTMENT)
+    oke.get_node_pool_options.assert_called_once_with(
+        node_pool_option_id="all",
+        compartment_id=COMPARTMENT,
+        node_pool_k8s_version="v1.37.1",
+        node_pool_os_arch="AARCH64",
+        should_list_all_patch_versions=True,
+    )
+    assert database.mock_calls == [
+        call.list_shapes(compartment_id=COMPARTMENT, id="PostgreSQL.VM.Standard.E5.Flex"),
+        call.list_shapes(id="PostgreSQL.VM.Standard.E5.Flex"),
+    ]
+
+
+# Exercise the real SDK dispatch layer so a 401 cannot refresh and resend a catalog read.
+def test_staging_catalog_401_has_one_send_per_read(monkeypatch, tmp_path):
+    token = tmp_path / "rpst"
+    token.write_text("synthetic-token")
+    key = tmp_path / "private.pem"
+    key.write_bytes(module.signing_pair()[0])
+    send = Mock(side_effect=oci.exceptions.ServiceError(401, "NotAuthenticated", {}, "private"))
+    monkeypatch.setattr(oci.base_client.BaseClient, "request", send)
+    result = module.staging_catalog_checks(
+        {"OCI_RESOURCE_PRINCIPAL_RPST": str(token), "OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM": str(key)},
+        {"region": "us-ashburn-1", "tenancy_ocid": TENANCY},
+        COMPARTMENT,
+        "v1.37.1",
+    )
+    assert send.call_count == len(result) == 5
+    assert all(row == {"status": 401, "code": "NotAuthenticated"} for row in result.values())
 
 
 # Non-staging and unprotected workflow runs cannot use the verification-only bypass.
@@ -968,7 +1062,7 @@ def test_workflow_contract(environment):
     assert f"otm.infrastructure_plan --environment {environment}" in final["run"]
     assert f"otm.infrastructure_apply --environment {environment}" in final["run"]
     assert final["run"].count("--component infrastructure") == (
-        3 if environment == "staging" else 2
+        4 if environment == "staging" else 2
     )
     assert (
         final["env"]["OTM_INFRASTRUCTURE_INPUTS_JSON"]
@@ -982,7 +1076,9 @@ def test_workflow_contract(environment):
     )
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
     assert inputs["operation"]["options"] == (
-        ["plan", "verify-exchange", "apply"] if environment == "staging" else ["plan", "apply"]
+        ["plan", "verify-exchange", "verify-catalog", "apply"]
+        if environment == "staging"
+        else ["plan", "apply"]
     )
     assert inputs["operation"]["default"] == "plan"
     assert inputs["plan_run_id"]["type"] == "string"
