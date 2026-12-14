@@ -426,8 +426,19 @@ def terraform_environment(directory, credentials, values):
 
 
 # Only repository-defined addresses and public SDK operation names may enter CI logs.
-_DEV_ADDRESSES = {
+_PLAN_DIAGNOSTIC_ADDRESSES = {
     "oci_identity_policy.runtime_application",
+    "data.oci_objectstorage_namespace.target",
+    "module.network.data.oci_core_services.regional",
+    "module.network.oci_bastion_bastion.database[0]",
+    "module.oke.data.oci_containerengine_cluster_option.supported",
+    "module.oke.data.oci_containerengine_node_pool_option.supported",
+    "module.oke.data.oci_identity_availability_domains.hosting",
+    "module.oke.oci_containerengine_cluster.app",
+    "module.oke.oci_containerengine_node_pool.workers",
+    "module.postgresql.data.oci_psql_shapes.available",
+    "module.postgresql.data.oci_psql_default_configurations.available",
+    "module.postgresql.oci_psql_db_system.app",
     "data.oci_identity_domains_groups.local_application",
     "oci_kms_key.application_software",
     "oci_kms_vault.application",
@@ -445,8 +456,22 @@ _DEV_ADDRESSES = {
         for name in ("idp", "signon")
     ),
 }
-_DEV_READS = {
+# Image data sources are keyed by OCI IDs. Report their static address and discard the key.
+_PLAN_DIAGNOSTIC_IMAGE_ADDRESSES = {
+    "module.oke.data.oci_core_image.node",
+    "module.oke.data.oci_core_image_shapes.node",
+}
+_PLAN_DIAGNOSTIC_OPERATIONS = {
     "GetGroup",
+    "GetNamespace",
+    "GetClusterOptions",
+    "GetNodePoolOptions",
+    "GetImage",
+    "ListImageShapeCompatibilityEntries",
+    "ListAvailabilityDomains",
+    "ListServices",
+    "ListShapes",
+    "ListDefaultConfigurations",
     "ListGroups",
     "GetApp",
     "GetGrant",
@@ -457,6 +482,22 @@ _DEV_READS = {
     "GetKey",
     "ListKeyVersions",
     "GetKeyVersion",
+}
+
+_PLAN_DIAGNOSTIC_KINDS = {
+    "Invalid value for input variable": "invalid_input",
+    "Invalid value for variable": "invalid_input",
+    "No value for required variable": "missing_input",
+    "Reference to undeclared input variable": "undeclared_input",
+    "Resource precondition failed": "precondition",
+    "Resource postcondition failed": "postcondition",
+    "Invalid function argument": "invalid_function_argument",
+    "Invalid combination of arguments": "invalid_arguments",
+    "Unsupported argument": "unsupported_argument",
+    "Invalid for_each argument": "invalid_for_each",
+    "Invalid count argument": "invalid_count",
+    "Error acquiring the state lock": "state_lock",
+    "Invalid index": "invalid_index",
 }
 
 
@@ -480,16 +521,33 @@ def plan_diagnostics(output):
         operation = re.search(r"(?m)^Operation Name:[ \t]*(\w+)[ \t]*$", message)
         status = re.search(r"(?m)^([45][0-9]{2})-|Http Status Code: ([45][0-9]{2})[.]", message)
         addr = diag.get("address")
+        safe_address = "unknown"
+        if isinstance(addr, str):
+            image_address = addr.partition("[")[0]
+            if image_address in _PLAN_DIAGNOSTIC_IMAGE_ADDRESSES:
+                safe_address = image_address
+            elif addr in _PLAN_DIAGNOSTIC_ADDRESSES:
+                safe_address = addr
+        summary = diag.get("summary")
+        kind = _PLAN_DIAGNOSTIC_KINDS.get(summary, "") if isinstance(summary, str) else ""
         rows.add(
             (
-                addr if isinstance(addr, str) and addr in _DEV_ADDRESSES else "unknown",
-                operation[1] if operation and operation[1] in _DEV_READS else "unknown",
+                safe_address,
+                operation[1]
+                if operation and operation[1] in _PLAN_DIAGNOSTIC_OPERATIONS
+                else "unknown",
                 int(status[1] or status[2]) if status else 0,
+                kind,
             )
         )
     return [
-        {"resource": addr, "operation": op, "http_status": code or None}
-        for addr, op, code in sorted(rows)
+        {
+            "resource": addr,
+            "operation": op,
+            "http_status": code or None,
+            **({"kind": kind} if kind else {}),
+        }
+        for addr, op, code, kind in sorted(rows)
     ]
 
 
@@ -791,7 +849,7 @@ def prepare_plan(environment, component, values):
                     command,
                     [
                         "plan",
-                        *(["-json"] if environment == "development" else []),
+                        *(["-json"] if environment in {"development", "staging"} else []),
                         "-input=false",
                         "-no-color",
                         "-lock-timeout=60s",

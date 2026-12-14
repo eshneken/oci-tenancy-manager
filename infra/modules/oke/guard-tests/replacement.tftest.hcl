@@ -29,7 +29,6 @@ mock_provider "oci" {
 variables {
   worker_cloud_init = "#!/bin/bash\n# Synthetic only; no live installation.\ntrue\n"
   environment       = "staging"
-  tenancy_ocid      = "ocid1.tenancy.oc1..synthetic"
   compartment_ocid  = "ocid1.compartment.oc1..synthetichosting"
   network = {
     environment = "staging", vcn_id = "vcn-synthetic", vcn_cidr = "10.80.0.0/16"
