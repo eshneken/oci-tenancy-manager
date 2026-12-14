@@ -3,7 +3,7 @@ mock_provider "oci" {
   override_during = apply
   mock_data "oci_psql_shapes" {
     defaults = { shape_collection = [{ items = [{
-      shape                = "PostgreSQL.VM.Standard.E5.Flex", is_flexible = true,
+      id                   = "PostgreSQL.VM.Standard.E5.Flex", shape = "VM.Standard.E5.Flex", is_flexible = true,
       shape_ocpu_options   = [{ min = 1, max = 64 }],
       shape_memory_options = [{ min_in_gbs = 16, max_in_gbs = 1024, min_per_ocpu_in_gbs = 1, max_per_ocpu_in_gbs = 64 }]
     }] }] }
@@ -11,7 +11,7 @@ mock_provider "oci" {
   mock_data "oci_psql_default_configurations" {
     defaults = { default_configuration_collection = [{ items = [{
       id    = "configuration-synthetic", db_version = "16", state = "ACTIVE", is_flexible = true,
-      shape = "PostgreSQL", compatible_shapes = ["PostgreSQL.VM.Standard.E5.Flex"]
+      shape = "PostgreSQL", compatible_shapes = ["VM.Standard.E5.Flex"]
     }] }] }
   }
   mock_data "oci_psql_db_system_connection_detail" {
@@ -35,7 +35,7 @@ run "reviewed_major_upgrade_inputs" {
   }
   override_data {
     target = data.oci_psql_default_configurations.available
-    values = { default_configuration_collection = [{ items = [{ id = "configuration-next", db_version = "18", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["PostgreSQL.VM.Standard.E5.Flex"] }] }] }
+    values = { default_configuration_collection = [{ items = [{ id = "configuration-next", db_version = "18", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["VM.Standard.E5.Flex"] }] }] }
   }
   assert {
     condition     = oci_psql_db_system.app.db_version == "18" && oci_psql_db_system.app.config_id == "configuration-next" && oci_psql_db_system.app.allow_major_version_upgrade

@@ -3,7 +3,7 @@ mock_provider "oci" {
   override_during = plan
   mock_data "oci_psql_shapes" {
     defaults = { shape_collection = [{ items = [{
-      shape                = "PostgreSQL.VM.Standard.E5.Flex", is_flexible = true,
+      id                   = "PostgreSQL.VM.Standard.E5.Flex", shape = "VM.Standard.E5.Flex", is_flexible = true,
       shape_ocpu_options   = [{ min = 1, max = 64 }],
       shape_memory_options = [{ min_in_gbs = 16, max_in_gbs = 1024, min_per_ocpu_in_gbs = 1, max_per_ocpu_in_gbs = 64 }]
     }] }] }
@@ -11,7 +11,7 @@ mock_provider "oci" {
   mock_data "oci_psql_default_configurations" {
     defaults = { default_configuration_collection = [{ items = [{
       id    = "configuration-synthetic", db_version = "18", state = "ACTIVE", is_flexible = true,
-      shape = "PostgreSQL", compatible_shapes = ["PostgreSQL.VM.Standard.E5.Flex"]
+      shape = "PostgreSQL", compatible_shapes = ["VM.Standard.E5.Flex"]
     }] }] }
   }
   mock_data "oci_psql_db_system_connection_detail" {
@@ -30,6 +30,8 @@ run "private_ha_backup_and_vault_reference" {
   command = plan
   assert {
     condition = (
+      data.oci_psql_shapes.available.id == "PostgreSQL.VM.Standard.E5.Flex" &&
+      oci_psql_db_system.app.shape == "PostgreSQL.VM.Standard.E5.Flex" &&
       oci_psql_db_system.app.db_version == "18" && oci_psql_db_system.app.instance_count == 2 &&
       oci_psql_db_system.app.instance_ocpu_count == 1 && oci_psql_db_system.app.instance_memory_size_in_gbs == 16 &&
       oci_psql_db_system.app.config_id == "configuration-synthetic" && !oci_psql_db_system.app.allow_major_version_upgrade &&
@@ -110,9 +112,23 @@ run "reject_service_resource_limits" {
   command = plan
   override_data {
     target = data.oci_psql_shapes.available
-    values = { shape_collection = [{ items = [{ shape = "PostgreSQL.VM.Standard.E5.Flex", is_flexible = true, shape_ocpu_options = [{ min = 2, max = 64 }], shape_memory_options = [{ min_in_gbs = 16, max_in_gbs = 1024, min_per_ocpu_in_gbs = 1, max_per_ocpu_in_gbs = 64 }] }] }] }
+    values = { shape_collection = [{ items = [{ id = "PostgreSQL.VM.Standard.E5.Flex", shape = "VM.Standard.E5.Flex", is_flexible = true, shape_ocpu_options = [{ min = 2, max = 64 }], shape_memory_options = [{ min_in_gbs = 16, max_in_gbs = 1024, min_per_ocpu_in_gbs = 1, max_per_ocpu_in_gbs = 64 }] }] }] }
   }
   expect_failures = [oci_psql_db_system.app]
+}
+run "ignore_incomplete_unrelated_catalog_row" {
+  command = plan
+  override_data {
+    target = data.oci_psql_default_configurations.available
+    values = { default_configuration_collection = [{ items = [
+      { id = "configuration-incomplete", db_version = null, state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = null },
+      { id = "configuration-synthetic", db_version = "18", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["VM.Standard.E5.Flex"] }
+    ] }] }
+  }
+  assert {
+    condition     = oci_psql_db_system.app.config_id == "configuration-synthetic"
+    error_message = "Malformed optional fields on an unrelated row cannot mask the exact compatible configuration."
+  }
 }
 run "reject_unavailable_configuration" {
   command = plan
@@ -122,11 +138,19 @@ run "reject_unavailable_configuration" {
   }
   expect_failures = [oci_psql_db_system.app]
 }
-run "reject_incompatible_configuration" {
+run "reject_wrong_major_configuration" {
   command = plan
   override_data {
     target = data.oci_psql_default_configurations.available
-    values = { default_configuration_collection = [{ items = [{ id = "configuration-other", db_version = "17", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["PostgreSQL.VM.Standard.E5.Flex"] }] }] }
+    values = { default_configuration_collection = [{ items = [{ id = "configuration-other", db_version = "17", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["VM.Standard.E5.Flex"] }] }] }
+  }
+  expect_failures = [oci_psql_db_system.app]
+}
+run "reject_incompatible_shape_for_correct_major" {
+  command = plan
+  override_data {
+    target = data.oci_psql_default_configurations.available
+    values = { default_configuration_collection = [{ items = [{ id = "configuration-other", db_version = "18", state = "ACTIVE", is_flexible = true, shape = "VM.Standard.E5.Flex", compatible_shapes = ["VM.Standard.E6.Flex"] }] }] }
   }
   expect_failures = [oci_psql_db_system.app]
 }
@@ -135,8 +159,8 @@ run "reject_ambiguous_configuration" {
   override_data {
     target = data.oci_psql_default_configurations.available
     values = { default_configuration_collection = [{ items = [
-      { id = "configuration-one", db_version = "18", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["PostgreSQL.VM.Standard.E5.Flex"] },
-      { id = "configuration-two", db_version = "18", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["PostgreSQL.VM.Standard.E5.Flex"] }
+      { id = "configuration-one", db_version = "18", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["VM.Standard.E5.Flex"] },
+      { id = "configuration-two", db_version = "18", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["VM.Standard.E5.Flex"] }
     ] }] }
   }
   expect_failures = [oci_psql_db_system.app]

@@ -64,11 +64,11 @@ procedure by itself; qualify provider/service behavior and use reviewed database
 
 ## Discovery and version upgrades
 
-Terraform queries service shapes and active default configurations. It requires exactly one flexible
-E5 shape and exactly one active flexible configuration for the selected major and compatible shape.
-The configuration can report its exact E5 shape or list it in `compatible_shapes` for a multi-shape
-configuration. Zero or multiple matches stop the plan; no API-order choice, guessed ID or fallback
-major is used. Apply the reviewed saved plan. Catalog changes on replan require renewed review.
+Terraform reads the exact `PostgreSQL.VM.Standard.E5.Flex` shape ID and active default
+configurations. It requires a single flexible E5 shape and a single active flexible configuration
+for the approved PostgreSQL major. OCI lists the unprefixed `VM.Standard.E5.Flex` name in
+`compatible_shapes`. Zero or multiple matches stop the plan. Apply the reviewed saved plan.
+Catalog changes on replan require renewed review.
 These reads validate declared compatibility, not quota, provisioning success, performance or GA policy.
 
 The platform root now consumes `postgresql_version` in a real `oci_psql_db_system` resource and exposes
