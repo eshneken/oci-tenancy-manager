@@ -110,7 +110,17 @@ def browser_failure_locations(cases):
 def browser_failure_kinds(cases):
     patterns = {
         "playwright_test_timeout": r"\bTest timeout of [1-9][0-9]{0,7}ms exceeded\.",
-        "playwright_assertion_timeout": r"\bTimed out [1-9][0-9]{0,7}ms waiting for expect\(",
+        "playwright_assertion_timeout": (
+            r"\b(?:Timed out [1-9][0-9]{0,7}ms waiting for expect\(|Timeout:\s+[1-9][0-9]{0,7}ms\b)"
+        ),
+        "cost_directory_http": r"\bE2E_COST_DIRECTORY_HTTP\b",
+        "cost_directory_tenancy": r"\bE2E_COST_DIRECTORY_TENANCY\b",
+        "cost_directory_state": r"\bE2E_COST_DIRECTORY_STATE\b",
+        "cost_directory_render": r"\bE2E_COST_DIRECTORY_RENDER\b",
+        "override_editor_http": r"\bE2E_OVERRIDE_EDITOR_HTTP\b",
+        "override_editor_baseline": r"\bE2E_OVERRIDE_EDITOR_BASELINE\b",
+        "override_editor_editable": r"\bE2E_OVERRIDE_EDITOR_EDITABLE\b",
+        "override_editor_render": r"\bE2E_OVERRIDE_EDITOR_RENDER\b",
         "chromium_connection_retry_limit": r"\bnet::ERR_TOO_MANY_RETRIES\b",
         "pending_onboarding_http": r"\bE2E_PENDING_ONBOARDING_HTTP\b",
         "pending_onboarding_tenancy": r"\bE2E_PENDING_ONBOARDING_TENANCY\b",

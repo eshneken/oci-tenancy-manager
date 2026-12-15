@@ -4,12 +4,23 @@ import {resolve} from "node:path";
 // Exercise independent overrides, durable conflict review and async application using real API/worker roles.
 export async function tenancyOverrides(page:Page,name:string){
  await page.getByRole("link",{name:"Tenancies",exact:true}).click();
- await page.getByRole("link",{name,exact:true}).click();
- const tenancyPath=new URL(page.url()).pathname;
+ const tenancy=page.getByRole("link",{name,exact:true});
+ await expect(tenancy).toBeVisible();
+ const tenancyPath=(await tenancy.getAttribute("href"))!;
+ expect(tenancyPath).toMatch(/^\/tenancies\//);
+ await tenancy.click();
+ await expect(page).toHaveURL(url=>url.pathname===tenancyPath);
  const id=tenancyPath.split("/").at(-1)!;
- await page.getByRole("button",{name:"Manage overrides",exact:true}).click();
+ const [configuration]=await Promise.all([
+  page.waitForResponse(response=>response.request().method()==="GET"&&new URL(response.url()).pathname===`/api/configuration/overrides/${id}`),
+  page.getByRole("button",{name:"Manage overrides",exact:true}).click(),
+ ]);
+ expect(configuration.status(),"E2E_OVERRIDE_EDITOR_HTTP").toBe(200);
+ const assignedEditor=await configuration.json();
+ expect(assignedEditor.baseline.version_number,"E2E_OVERRIDE_EDITOR_BASELINE").toBe(3);
+ expect(assignedEditor.can_edit,"E2E_OVERRIDE_EDITOR_EDITABLE").toBe(true);
  const editor=page.getByRole("dialog",{name:"Tenancy overrides",exact:true});
- await expect(editor.getByRole("link",{name:"baseline v3",exact:true})).toBeVisible();
+ await expect(editor.getByRole("link",{name:"baseline v3",exact:true}),"E2E_OVERRIDE_EDITOR_RENDER").toBeVisible();
  await editor.getByRole("checkbox",{name:"Override policy statements",exact:true}).check();
  await editor.getByRole("textbox",{name:"Policy statement override",exact:true}).fill("Allow group SpecialPolicy to inspect instances in tenancy");
  await editor.getByRole("checkbox",{name:"Override quota statements",exact:true}).check();

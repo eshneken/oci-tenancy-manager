@@ -121,6 +121,13 @@ def test_ci_browser_failure_kinds_distinguish_timeouts(monkeypatch):
     ]
     assert classify(
         fromstring(
+            "<testsuite><testcase><failure>Timeout: 5000ms E2E_COST_DIRECTORY_RENDER"
+            " private selector</failure></testcase><testcase><failure>"
+            " E2E_OVERRIDE_EDITOR_HTTP private response</failure></testcase></testsuite>"
+        )
+    ) == ["playwright_assertion_timeout", "cost_directory_render", "override_editor_http"]
+    assert classify(
+        fromstring(
             "<testsuite><testcase><failure>Error: E2E_REQUIRED_USERS_PRESENT_AFTER_FAILURE"
             " private detail</failure></testcase></testsuite>"
         )

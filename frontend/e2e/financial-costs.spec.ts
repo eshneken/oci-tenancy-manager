@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
+import type { TenancyDirectory } from "../src/contracts";
 
 // Hold fixture factors only in memory; no live enrollment, browser storage, URLs or traces.
 function authenticatorCode() {
@@ -29,11 +30,20 @@ test("check a qualified child through HTTPS and the separate native worker", asy
   await page.goto("/login");
   await page.getByLabel("Password",{exact:true}).fill(process.env.OTM_E2E_PASSWORD!);
   await page.getByLabel("Authenticator code",{exact:true}).fill(authenticatorCode());
-  await page.getByRole("button",{name:"Sign in",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"Tenancies",exact:true})).toBeVisible();
+  // Observe the browser's authenticated inventory request before asserting its rendered cost state.
+  const [inventory]=await Promise.all([
+    page.waitForResponse(response=>response.request().method()==="GET"&&new URL(response.url()).pathname==="/api/tenancies"),
+    page.getByRole("button",{name:"Sign in",exact:true}).click(),
+  ]);
+  expect(inventory.status(),"E2E_COST_DIRECTORY_HTTP").toBe(200);
+  const data:TenancyDirectory=await inventory.json();
   const name=process.env.OTM_E2E_TENANCY_NAME!;
+  const seeded=data.items.find(tenancy=>tenancy.name===name);
+  expect(Boolean(seeded),"E2E_COST_DIRECTORY_TENANCY").toBe(true);
+  expect(seeded?.costs?.state,"E2E_COST_DIRECTORY_STATE").toBe("not_collected");
+  await expect(page.getByRole("heading",{name:"Tenancies",exact:true})).toBeVisible();
   const row=page.getByRole("row").filter({has:page.getByRole("link",{name,exact:true})});
-  await expect(row.getByText("Not collected",{exact:true})).toBeVisible();
+  await expect(row.getByText("Not collected",{exact:true}),"E2E_COST_DIRECTORY_RENDER").toBeVisible();
   const tenancySearch = page.getByRole("searchbox", { name: "Search tenancies", exact: true });
   // Fleet scope must not shrink to the current filtered page.
   await tenancySearch.fill("no-matching-tenancy");

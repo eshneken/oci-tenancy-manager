@@ -298,6 +298,10 @@ def seed_simulation(c, scenario, monkeypatch):
     assert outcome.state == "published"
     prepared = SimpleNamespace(store=store, principal=c.principal)
     publish(prepared)
+    if scenario == "overrides":
+        # Register both children against v3 so override editing starts with verified assignments.
+        publish(prepared, "750")
+        publish(prepared, "900")
     if scenario == "recovery":
         return {}
 
@@ -362,7 +366,16 @@ def seed_simulation(c, scenario, monkeypatch):
 # Run each browser case against a fresh installed database and require its own Playwright result.
 @pytest.mark.parametrize(
     "scenario",
-    ["inspection", "provisioning", "membership", "baseline", "offboarding", "deletion", "recovery"],
+    [
+        "inspection",
+        "provisioning",
+        "membership",
+        "baseline",
+        "overrides",
+        "offboarding",
+        "deletion",
+        "recovery",
+    ],
 )
 def test_browser_submission_and_live_worker(simulation_runtime, scenario, monkeypatch):
     c = simulation_runtime

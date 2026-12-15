@@ -878,11 +878,15 @@ simulatorTest("membership: add members and transfer ownership", async ({ signedI
 });
 
 // Start with two v1 assignments and a published v2 to cover individual rollout and fleet review.
-simulatorTest("baseline: roll out configuration and review overrides", async ({ signedIn: page }) => {
+simulatorTest("baseline: roll out configuration", async ({ signedIn: page }) => {
   const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
   await page.getByRole("link", { name: "Tenancies", exact: true }).click();
   await configurationUpdates(page, sharedName);
-  await tenancyOverrides(page, sharedName);
+});
+
+// The assigned v3 fixture keeps override editing independent of the rollout journey and its worker.
+simulatorTest("overrides: edit assigned configuration and review conflicts", async ({ signedIn: page }) => {
+  await tenancyOverrides(page, process.env.OTM_E2E_SHARED_TENANCY!);
 });
 
 // Use an employee with both kinds of association to verify removal, restoration and import.
