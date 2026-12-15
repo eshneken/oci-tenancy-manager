@@ -52,11 +52,14 @@ def checkpoint():
         "Backend unit coverage",
         "Frontend unit coverage",
         "PostgreSQL and Playwright",
+        "Integration / database",
+        "Integration / browser",
+        "Integration / installer",
         "Security and publication",
         "Documentation and contracts",
     ]
     jobs = {
-        "total_count": 5,
+        "total_count": 8,
         "jobs": [{"name": name, "status": "completed", "conclusion": "success"} for name in names],
     }
     return run, jobs
@@ -142,6 +145,18 @@ def test_candidate_contract_rejections(fault):
 def test_complete_checkpoint():
     run, jobs = checkpoint()
     assert validate_checkpoint(run, jobs, repository=REPOSITORY, source_sha=SHA) == 1
+
+
+# A legacy five-job receipt is valid only within the pre-matrix workflow history.
+def test_historical_checkpoint_layout():
+    run, jobs = checkpoint()
+    jobs["jobs"] = [job for job in jobs["jobs"] if not job["name"].startswith("Integration /")]
+    jobs["total_count"] = len(jobs["jobs"])
+    run["run_number"] = 190
+    assert validate_checkpoint(run, jobs, repository=REPOSITORY, source_sha=SHA) == run["id"]
+    run["run_number"] = 191
+    with pytest.raises(ValueError, match="RELEASE_REQUIRED_CHECKS_INCOMPLETE"):
+        validate_checkpoint(run, jobs, repository=REPOSITORY, source_sha=SHA)
 
 
 # PR/fork/manual/spoofed-workflow and mismatched-SHA runs cannot activate publication authority.

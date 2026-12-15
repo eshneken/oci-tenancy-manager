@@ -57,14 +57,19 @@ it does not authorize building a newer commit or spoofing standard attestation c
 The helper fetches the run and latest-job evidence from fixed GitHub API endpoints over verified TLS.
 It checks repository/head repository, source SHA, master branch, push event, completed/success state,
 exact `.github/workflows/checkpoint.yml` path and positive run ID. Trigger/run IDs must agree.
-Exactly these five jobs must be present once, completed and successful, with total_count 5:
+The five protected gates and their three integration lanes must each appear once and succeed:
 
 - Backend unit coverage
 - Frontend unit coverage
 - PostgreSQL and Playwright
+- Integration / database
+- Integration / browser
+- Integration / installer
 - Security and publication
 - Documentation and contracts
 
+Checkpoint runs through workflow number 190 used the five protected jobs before integration was split.
+Their original evidence remains verifiable. Later runs also require the three named integration jobs.
 Skipped, duplicate, renamed, missing or incomplete job evidence fails. A successful event payload
 alone is insufficient. API reads have bounded response/time limits and fail closed.
 
@@ -197,7 +202,7 @@ The implementation:
 
 Publishing attempts use the exact attempt endpoint so later reruns cannot substitute metadata for
 an earlier immutable candidate. The Checkpoint contract intentionally remains conservative: its
-current run and latest five jobs must all be successful; a pending/failed rerun blocks verification.
+current run and latest checkpoint jobs must all be successful; a pending/failed rerun blocks verification.
 
 Only successful verification emits these nine report fields:
 

@@ -12,7 +12,7 @@ deploys, modifies application data or declares a candidate accepted by staging.
 `.github/workflows/build-application.yml` follows a successful same-repository master-push
 Checkpoint. There is no manual dispatch input for an arbitrary SHA or pass flag. The triggering
 head SHA must equal the publishing workflow SHA, and the helper independently checks the exact
-Checkpoint run and all five required successful jobs. A delayed Checkpoint for older master may
+Checkpoint run and all five protected gates and their three integration lanes. A delayed Checkpoint for older master may
 be skipped; do not remove that source check to force publication.
 
 The native ARM runner builds app and Caddy images once each from a committed Git archive. It checks
@@ -74,7 +74,7 @@ Each CLI call has a 120-second timeout; six attestation checks may take several 
 
 Publishing run metadata is read for its exact attempt, so a later publishing rerun does not silently
 substitute its metadata. Checkpoint deliberately keeps the publisher's conservative **current successful
-run and latest five successful jobs** rule: a pending/failed Checkpoint rerun blocks verification until
+run and latest successful checkpoint jobs** rule: a pending/failed Checkpoint rerun blocks verification until
 it succeeds. No failed or incomplete evidence is treated as a previous pass.
 
 ## Download and verify a successful run automatically

@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {expect,type Page} from "@playwright/test";
 import {resolve} from "node:path";
 
@@ -25,7 +26,7 @@ export async function recoveryAccess(page:Page){
  for(const width of [1280,1024,768,390,320]){
   await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await modal.getByRole("heading",{name:"Administrator access",exact:true}).scrollIntoViewIfNeeded();
-  await page.screenshot({path:resolve(".local-dev/browser",`recovery-access-consent-${width}.png`),fullPage:false});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`recovery-access-consent-${width}.png`),fullPage:false});
   await submit.scrollIntoViewIfNeeded();await expect(submit).toBeVisible();
  }
  await page.setViewportSize({width:1280,height:900});
@@ -53,7 +54,7 @@ export async function recoveryAccess(page:Page){
  await expect(page.getByLabel("Recovery password",{exact:true})).toHaveCount(0);
  for(const width of [1280,1024,390,320]){
   await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await progress.screenshot({path:resolve(".local-dev/browser",`recovery-password-progress-${width}.png`)});
+  await captureLocalScreenshot(progress, {path:resolve(".local-dev/browser",`recovery-password-progress-${width}.png`)});
  }
  await page.setViewportSize({width:1280,height:900});
  await progress.getByRole("link",{name:"Open tenancy",exact:true}).click();await expect(launcher).toBeVisible();
@@ -97,7 +98,7 @@ export async function recoveryAccess(page:Page){
  for(const width of [1280,320]){
   await page.setViewportSize({width,height:900});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await signing.screenshot({path:resolve(".local-dev/browser",`signing-recovery-wait-${width}.png`)});
+  await captureLocalScreenshot(signing, {path:resolve(".local-dev/browser",`signing-recovery-wait-${width}.png`)});
  }
  await page.setViewportSize({width:1280,height:900});
 }

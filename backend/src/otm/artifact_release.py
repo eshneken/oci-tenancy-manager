@@ -122,6 +122,12 @@ def validate_checkpoint(run, jobs, *, repository, source_sha):
         "Security and publication",
         "Documentation and contracts",
     }
+    # Runs through Checkpoint 190 used five jobs. Keep older published builds verifiable.
+    number = run.get("run_number")
+    if not (type(number) is int and 1 <= number <= 190):
+        required.update(
+            {"Integration / database", "Integration / browser", "Integration / installer"}
+        )
     entries = jobs.get("jobs", [])
     if (
         jobs.get("total_count") != len(required)

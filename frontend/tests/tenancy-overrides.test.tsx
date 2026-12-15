@@ -167,6 +167,22 @@ it("restores focus to Manage overrides while the linked dialog is loading",async
  client.clear();
 });
 
+// Native closure can arrive without an application Cancel click. Reconcile the linked URL and allow reopening.
+it("reconciles native dialog closure with the linked editor",async()=>{
+ history.replaceState(null,"","/tenancies/"+id+"?override=1");
+ const c=mount();
+ await screen.findByText("Example shared child");
+ const dialog=screen.getByRole("dialog") as HTMLDialogElement;
+ dialog.close();
+ fireEvent(dialog,new Event("close"));
+ expect(c.navigate).toHaveBeenCalledWith("/tenancies/"+id);
+ const trigger=screen.getByRole("button",{name:"Manage overrides"});
+ expect(trigger).toHaveFocus();
+ await userEvent.click(trigger);
+ expect(await screen.findByRole("dialog")).toHaveAttribute("open");
+ c.client.clear();
+});
+
 // Final review exposes exact resolved statement blocks and inherited tags before any apply call.
 it("shows resolved effective blocks and provenance in the confirmation",async()=>{
  const c=mount();await userEvent.click(screen.getByRole("button",{name:"Manage overrides"}));await screen.findByText("Example shared child");
