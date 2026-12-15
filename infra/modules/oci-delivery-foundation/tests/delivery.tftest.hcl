@@ -237,6 +237,8 @@ run "staging_owns_exact_storage_only" {
       alltrue([for operation in ["CreateVcn", "CreateCluster", "CreateNodePool", "CreateDbSystem", "CreateVault", "CreateKey", "CreateSecret"] :
         anytrue([for statement in oci_identity_policy.workflow_platform[0].statements : strcontains(statement, "request.operation = '${operation}'")])
       ]) &&
+      one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "use network-security-groups")]) ==
+      "Allow any-user to use network-security-groups in compartment otm-staging where all {${local.workflow_subject}, request.operation = 'ListNetworkSecurityGroupSecurityRules', request.permission = 'NETWORK_SECURITY_GROUP_LIST_SECURITY_RULES'}" &&
       one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "manage secrets")]) ==
       "Allow any-user to manage secrets in compartment otm-staging where all {${local.workflow_subject}, target.secret.name = 'otm-staging-database-admin', request.operation = 'CreateSecret', request.permission = 'SECRET_CREATE'}" &&
       one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "inspect policies")]) ==

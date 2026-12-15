@@ -62,6 +62,8 @@ resource "oci_identity_policy" "workflow_platform" {
   statements = concat(local.hosted_network_statements, [
     "Allow ${local.workflow_grantee} to inspect compartments ${local.hosted_scope}, any {request.operation = 'GetCompartment', request.operation = 'ListAvailabilityDomains', request.operation = 'ListFaultDomains', request.operation = 'GetNodePoolOptions'}}",
     "Allow ${local.workflow_grantee} to read virtual-network-family ${local.hosted_scope}}",
+    # Terraform refreshes each rule through this list call. OCI classifies it under use.
+    "Allow ${local.workflow_grantee} to use network-security-groups ${local.hosted_scope}, request.operation = 'ListNetworkSecurityGroupSecurityRules', request.permission = 'NETWORK_SECURITY_GROUP_LIST_SECURITY_RULES'}",
 
     # Scope Bastion provisioning to this workflow. Operators own session creation and access.
     "Allow ${local.workflow_grantee} to read bastion ${local.hosted_scope}, request.operation = 'GetBastion'}",

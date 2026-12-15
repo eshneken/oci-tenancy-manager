@@ -133,6 +133,15 @@ Share only sanitized findings and counts in public workflow logs or repository c
 
 ## Failed or interrupted apply: investigate, never replay
 
+When reconciling network security rules, compare each immutable rule ID within its owning NSG
+against the remote staging state. The OCI provider refreshes rules with
+`ListNetworkSecurityGroupSecurityRules`. OCI classifies this read under the `use` verb. A signer
+that can read the group itself can still receive a 404 for its rules. If live rule IDs are
+present but the plan proposes to recreate them, hold that plan, restore the workflow's scoped
+list permission, and generate a fresh plan. A Bastion ingress rule sourced from the endpoint's
+private IP can only be created after Bastion returns that address.
+[OCI networking permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/corepolicyreference.htm)
+
 The conditional `apply-attempt.json` beside the producer's plan is permanent. Never delete it to
 retry, change the consuming run ID to evade it or assume a failed job rolled infrastructure back.
 Inspect actual OCI effects, remote state/locks and the selected run with authorized private tools;
