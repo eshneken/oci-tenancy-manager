@@ -69,6 +69,7 @@ def browser_failure_locations(cases):
         "baseline-authoring.ts",
         "configuration-drift.ts",
         "shared-membership.ts",
+        "ownership-transfer.ts",
         "required-user-observation.ts",
     }
     pattern = re.compile(
@@ -121,6 +122,8 @@ def browser_failure_kinds(cases):
         "override_editor_baseline": r"\bE2E_OVERRIDE_EDITOR_BASELINE\b",
         "override_editor_editable": r"\bE2E_OVERRIDE_EDITOR_EDITABLE\b",
         "override_editor_render": r"\bE2E_OVERRIDE_EDITOR_RENDER\b",
+        "ownership_transfer_http": r"\bE2E_OWNERSHIP_TRANSFER_HTTP\b",
+        "ownership_transfer_completion": r"\bE2E_OWNERSHIP_TRANSFER_COMPLETION\b",
         "chromium_connection_retry_limit": r"\bnet::ERR_TOO_MANY_RETRIES\b",
         "pending_onboarding_http": r"\bE2E_PENDING_ONBOARDING_HTTP\b",
         "pending_onboarding_tenancy": r"\bE2E_PENDING_ONBOARDING_TENANCY\b",

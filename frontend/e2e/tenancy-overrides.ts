@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {expect,type Page} from "@playwright/test";
 import {resolve} from "node:path";
 
@@ -141,7 +142,7 @@ async function capture(page:Page,name:string){
    expect(geometry.difference).toBeLessThanOrEqual(2);expect(geometry.target).toBeGreaterThanOrEqual(44);
   }
   if(await dialog.count())await dialog.evaluate(node=>{node.scrollTop=0;});
-  await page.screenshot({path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:true});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:true});
  }
  await page.setViewportSize({width:1280,height:900});
 }

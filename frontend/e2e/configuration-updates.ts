@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {expect,type Locator,type Page} from "@playwright/test";
 import {resolve} from "node:path";
 
@@ -88,7 +89,7 @@ export async function configurationUpdates(page:Page,firstName:string){
   await openUpdate.scrollIntoViewIfNeeded();
   await expect(openUpdate).toBeInViewport();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser",`configuration-oci-open-update-${width}.png`)});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`configuration-oci-open-update-${width}.png`)});
  }
  await page.setViewportSize({width:1280,height:900});
  await openUpdate.click();
@@ -127,7 +128,7 @@ async function capture(page:Page,name:string,dialog?:Locator){
    await expect(dialog.getByRole("heading",{level:2})).toBeInViewport();
    await expect(dialog.getByRole("button",{name:"Start update",exact:true})).toBeInViewport();
   }
-  await page.screenshot({path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:!dialog});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:!dialog});
  }
  await page.setViewportSize({width:1280,height:900});
 }

@@ -346,7 +346,7 @@ def seed_simulation(c, scenario, monkeypatch):
         complete_setup(prepared, receipt.operation_id)
         setup_view = workflow.onboarding(c.principal, receipt.operation_id)
         tenancies[kind] = workflow.tenancy_detail(c.principal, setup_view.tenancy_id).tenancy
-    if scenario == "offboarding":
+    if scenario in {"offboarding", "ownership", "compartment"}:
         shared = tenancies["shared"]
         action(
             prepared,
@@ -354,7 +354,7 @@ def seed_simulation(c, scenario, monkeypatch):
             "join_shared",
             tenancy_id=shared.id,
             parent_compartment_ocid=shared.tenancy_ocid,
-            compartment_name="departing-member",
+            compartment_name="departing-member" if scenario == "offboarding" else "existing-member",
         )
         drain(c, monkeypatch)
         assert workflow.tenancy_detail(c.principal, shared.id).tenancy.member_count == 2
@@ -370,6 +370,8 @@ def seed_simulation(c, scenario, monkeypatch):
         "inspection",
         "provisioning",
         "membership",
+        "ownership",
+        "compartment",
         "baseline",
         "overrides",
         "offboarding",

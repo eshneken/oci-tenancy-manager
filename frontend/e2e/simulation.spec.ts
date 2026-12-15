@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {layoutSnapshot} from "./layout";
 import {expectPendingRequiredUsers, expectRequiredUsersPresent} from "./required-user-observation";
 import {recoveryAccess} from "./recovery-access";
@@ -8,17 +9,9 @@ import {configurationUpdates} from "./configuration-updates";
 import { baselineAuthoring } from "./baseline-authoring";
 import { auditSelectPickers } from "./select-audit";
 import { initialMapping, mappingInventory } from "./mapping-helpers";
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
-
-// Keep visual review captures local so CI spends the journey budget exercising assertions.
-async function captureLocalScreenshot(
-  target: Page | Locator,
-  options: { path: string; fullPage?: boolean },
-) {
-  if (!process.env.CI) await target.screenshot(options);
-}
 
 // Hold fixture factors only in memory; no live enrollment, browser storage, URLs or traces.
 function authenticatorCode() {
@@ -790,8 +783,8 @@ simulatorTest("provisioning: create shared and individual tenancies", async ({ s
   ).toBeVisible();
 });
 
-// Open two pre-existing tenancies and exercise membership, inventory filters and ownership.
-simulatorTest("membership: add members and transfer ownership", async ({ signedIn: page }) => {
+// Open two pre-existing tenancies to verify member creation and inventory filters.
+simulatorTest("membership: add a shared member and filter inventory", async ({ signedIn: page }) => {
   const { finish, modal } = organizationActions(page);
   const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
   const personalName = process.env.OTM_E2E_INDIVIDUAL_TENANCY!;
@@ -873,8 +866,15 @@ simulatorTest("membership: add members and transfer ownership", async ({ signedI
     });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await keepOwnershipRoundTrip(page,sharedName);
-  await existingCompartmentMembership(page, sharedName);
+});
+
+// Both journeys start with a verified compartment member and run their own native operations.
+simulatorTest("ownership: transfer ownership and retain both identities", async ({ signedIn: page }) => {
+  await keepOwnershipRoundTrip(page, process.env.OTM_E2E_SHARED_TENANCY!);
+});
+
+simulatorTest("compartment: reuse a compartment and retire its member", async ({ signedIn: page }) => {
+  await existingCompartmentMembership(page, process.env.OTM_E2E_SHARED_TENANCY!);
 });
 
 // Start with two v1 assignments and a published v2 to cover individual rollout and fleet review.
