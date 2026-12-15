@@ -287,7 +287,8 @@ def seed_simulation(c, scenario, monkeypatch):
     for person in example_records():
         manager = person.manager_email or ""
         csv_rows.append(f"{person.full_name},{person.email},{manager},{manager}")
-    csv_rows.append("New Employee,new@example.test,one@example.test,one@example.test")
+    if scenario != "importing":
+        csv_rows.append("New Employee,new@example.test,one@example.test,one@example.test")
     outcome = OrganizationWeb(store, clock).upload(
         c.principal,
         ("\n".join(csv_rows) + "\n").encode(),
@@ -302,7 +303,7 @@ def seed_simulation(c, scenario, monkeypatch):
         # Register both children against v3 so override editing starts with verified assignments.
         publish(prepared, "750")
         publish(prepared, "900")
-    if scenario == "recovery":
+    if scenario in {"importing", "recovery"}:
         return {}
 
     sandbox = load_sandbox(c.root / "simulation.json", c.settings.local_auth.workspace_id)
@@ -375,6 +376,7 @@ def seed_simulation(c, scenario, monkeypatch):
         "baseline",
         "overrides",
         "offboarding",
+        "importing",
         "deletion",
         "recovery",
     ],

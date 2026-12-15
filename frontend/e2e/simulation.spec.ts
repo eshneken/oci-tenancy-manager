@@ -894,8 +894,8 @@ simulatorTest("overrides: edit assigned configuration and review conflicts", asy
   await tenancyOverrides(page, process.env.OTM_E2E_SHARED_TENANCY!);
 });
 
-// Use an employee with both kinds of association to verify removal, restoration and import.
-simulatorTest("offboarding: remove selected access, restore the employee and import", async ({ signedIn: page }) => {
+// Restore directory presence after removing both kinds of tenancy association.
+simulatorTest("offboarding: remove selected access and restore the employee", async ({ signedIn: page }) => {
   const { employeeReview, finish, modal, upload } = organizationActions(page);
   const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
   const personalName = process.env.OTM_E2E_INDIVIDUAL_TENANCY!;
@@ -959,7 +959,16 @@ simulatorTest("offboarding: remove selected access, restore the employee and imp
   await modal
     .getByRole("combobox", { name: "Action", exact: true })
     .selectOption("import_tenancy");
-  await finish("Import tenancy");
+  // Verify admission for the restored employee; the separate import journey completes setup.
+  const importAdmission = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/organization/actions") &&
+      response.request().method() === "POST",
+  );
+  await modal.getByRole("button", { name: "Import tenancy", exact: true }).click();
+  expect((await importAdmission).status()).toBe(202);
+  await expect(modal.getByText("Operation accepted", { exact: true })).toBeVisible();
+  await modal.getByRole("button", { name: "Done", exact: true }).click();
 
   // Exclusion is a real organization decision; the visibility toggle must reach the backend filter.
   await page.getByRole("link", { name: "Organization", exact: true }).click();
@@ -989,6 +998,19 @@ simulatorTest("offboarding: remove selected access, restore the employee and imp
   await expect(
     page.getByRole("button", { name: "Delegate", exact: true }),
   ).toHaveCount(0);
+});
+
+// Start from a new feed review so import and its verification have an independent test budget.
+simulatorTest("importing: import an existing tenancy from a setup review", async ({ signedIn: page }) => {
+  const { employeeReview, finish, modal, upload } = organizationActions(page);
+  await upload(joinedRows);
+  await page.getByRole("link", { name: "Organization drift", exact: true }).click();
+  await employeeReview
+    .filter({ has: page.getByText("New employee", { exact: true }) })
+    .getByRole("button", { name: "Review", exact: true })
+    .click();
+  await modal.getByRole("combobox", { name: "Action", exact: true }).selectOption("import_tenancy");
+  await finish("Import tenancy");
 });
 
 // Join the employee to a shared tenancy before deleting both of their associated tenancies.
