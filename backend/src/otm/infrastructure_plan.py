@@ -684,6 +684,7 @@ def validate_staging_infrastructure_scope(plan, environment):
         item.get("mode") == "managed"
         and (
             item.get("type", "").startswith("oci_identity_domains_")
+            or item.get("type") in {"oci_identity_group", "oci_identity_policy"}
             or any(
                 item.get(field, "").startswith(("module.atlas_sso.", "module.atlas_sso["))
                 for field in ("address", "previous_address")

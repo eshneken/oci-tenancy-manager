@@ -242,12 +242,16 @@ variable "caddy_ingress_enabled" {
   description = "Enable the approved HTTP-01/public80 and source-restricted443 network source."
 }
 
-# Parent creation and application credential writes require explicit environment approval.
+# Retain compatibility with saved staging inputs while runtime policy deployment is deferred.
 variable "application_tenancy_onboarding" {
   type        = bool
   default     = false
   nullable    = false
-  description = "Enable the exact worker's parent onboarding and application Vault write permissions."
+  description = "Must remain false during infrastructure deployment; application IAM is provisioned separately."
+  validation {
+    condition     = !var.application_tenancy_onboarding
+    error_message = "Application onboarding permissions belong to the later application deployment."
+  }
 }
 
 

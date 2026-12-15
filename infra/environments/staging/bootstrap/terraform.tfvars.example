@@ -35,6 +35,6 @@ github_environment = {
   postgresql_version = "18"
 }
 
-# Enable only after approval of the reviewed hosted runtime IAM statements.
-# allow_runtime_policy_writes = true
+# Set the retained database provisioning Vault OCID after its initial creation.
+# database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding"
 # Set github_delivery.exchange_write_response_qualified only after isolated provider response qualification.

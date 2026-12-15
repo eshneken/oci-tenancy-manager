@@ -243,7 +243,21 @@ Keep 8445 runtime configuration, the existing pilot, staging and production outs
 
 ## Hosted reader-policy writes
 
-The staging and production bootstrap option `allow_runtime_policy_writes` defaults to `false`.
+Staging operator bootstrap owns the native database provisioning group and Vault reader policy.
+For a fresh environment, bootstrap creates the empty group. Once infrastructure has created the
+database provisioning Vault, supply its exact OCID in the retained private bootstrap inputs as
+`database_provisioning_vault_ocid`. Review the bootstrap plan and verify the two Vault-scoped
+read statements. Keep the OCID for subsequent plans. The reader group is for operator access;
+the protected workflow has its own CreateDbSystem authorization. Application workload IAM
+is deployed separately after the OKE cluster exists.
+
+For existing staging state, check the group, reader policy and application policy by exact
+resource address and OCID before switching ownership. If present, hold deployment and reconcile
+both state bindings under exclusive access before planning. A change of ownership must preserve
+existing OCI resources and group memberships. The infrastructure workflow rejects native IAM
+group and policy resources, including proposed removals.
+
+The production bootstrap option `allow_runtime_policy_writes` defaults to `false`.
 The default authorizes the protected GitHub workflow to refresh its database-provisioning reader.
 Creating or updating that policy in the hosted workflow requires setting the option to `true`
 in the selected environment's private bootstrap inputs and separately approving that bootstrap

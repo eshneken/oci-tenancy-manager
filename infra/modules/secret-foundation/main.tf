@@ -29,9 +29,16 @@ resource "oci_kms_key" "domain" {
   freeform_tags = { "otm-environment" = var.environment, "otm-component" = each.key }
   lifecycle { prevent_destroy = true }
 }
+# Preserve the existing production binding when the reader is conditionally managed.
+moved {
+  from = oci_identity_policy.database_reader
+  to   = oci_identity_policy.database_reader[0]
+}
+
 # Only existing DB provisioning readers gain this narrowly scoped authority. This does not grant
 # Terraform deployment, secret writes/deletion, application access or a speculative service principal.
 resource "oci_identity_policy" "database_reader" {
+  count          = var.database_provisioner_group_name == null ? 0 : 1
   compartment_id = var.hosting_compartment_ocid
   name           = "otm-${var.environment}-database-provisioning-read"
   description    = "Read initial database provisioning secrets only in the designated Vault"

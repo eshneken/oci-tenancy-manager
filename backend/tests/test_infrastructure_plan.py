@@ -813,19 +813,22 @@ def test_staging_plan_stops_before_publishing_application_identity(tmp_path, mon
     upload.assert_not_called()
 
 
-# The native provisioning group remains in the infrastructure boundary.
-def test_staging_scope_allows_database_provisioning_group():
+# Refuse creating or deleting operator-owned IAM, including stale records from earlier plans.
+@pytest.mark.parametrize("kind", ["oci_identity_group", "oci_identity_policy"])
+@pytest.mark.parametrize("actions", [["create"], ["delete"]])
+def test_staging_scope_excludes_provisioning_iam(kind, actions):
     plan = {
         "resource_changes": [
             {
                 "mode": "managed",
-                "type": "oci_identity_group",
-                "address": "oci_identity_group.database_provisioners",
-                "change": {"actions": ["create"]},
+                "type": kind,
+                "address": f"{kind}.provisioning",
+                "change": {"actions": actions},
             }
         ]
     }
-    module.validate_staging_infrastructure_scope(plan, "staging")
+    with pytest.raises(ValueError, match="OUTSIDE_INFRASTRUCTURE"):
+        module.validate_staging_infrastructure_scope(plan, "staging")
 
 
 # Drive actual rendering, federation/file custody, tar creation and cleanup with only remote effects
