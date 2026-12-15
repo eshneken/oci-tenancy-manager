@@ -164,15 +164,16 @@ def context(environment, component, values, *, verify_exchange=False):
         or re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,254}", target["object_storage_namespace"]) is None
     ):
         raise ValueError("INFRASTRUCTURE_TARGET_REJECTED")
+    if environment != "development":
+        admin = inputs.get("database_administrator")
+        if not isinstance(admin, dict) or admin.keys() != {"username"}:
+            raise ValueError("HOSTED_DATABASE_ADMINISTRATOR_REQUIRED")
     if environment == "staging":
-        sso_origin = inputs.get("sso_identity_domain_url")
-        if (
-            not isinstance(sso_origin, str)
-            or re.fullmatch(r"https://idcs-[a-z0-9]+[.]identity[.]oraclecloud[.]com", sso_origin)
-            is None
-            or sso_origin == values.get("OTM_INFRA_IDENTITY_DOMAIN_URL")
-        ):
-            raise ValueError("STAGING_SSO_DOMAIN_REQUIRED")
+        # Existing sealed inputs may still carry app settings. Exclude them from the staging
+        # Terraform inputs so infrastructure planning needs only the workflow exchange identity.
+        inputs.pop("sso_identity_domain_url", None)
+        inputs.pop("atlas_sso", None)
+        return inputs
     refs = inputs.get("atlas_sso")
     if (
         not isinstance(refs, dict)
@@ -199,9 +200,6 @@ def context(environment, component, values, *, verify_exchange=False):
             )
         ):
             raise ValueError("ATLAS_SSO_REFERENCES_REQUIRED")
-        admin = inputs.get("database_administrator")
-        if not isinstance(admin, dict) or admin.keys() != {"username"}:
-            raise ValueError("HOSTED_DATABASE_ADMINISTRATOR_REQUIRED")
     return inputs
 
 
@@ -389,12 +387,13 @@ def render_inputs(directory, inputs, values):
                 raise ValueError("OPERATOR_IMAGE_PIN_INVALID")
             candidate["operator_qualified_node_image"] = pin
         hostname = hosted["OTM_PUBLIC_HOSTNAME"]
-        if inputs["atlas_sso"]["callback_url"] != f"https://{hostname}/api/auth/sso/callback":
+        if environment == "production" and (
+            inputs["atlas_sso"]["callback_url"] != f"https://{hostname}/api/auth/sso/callback"
+        ):
             raise ValueError("HOSTED_CALLBACK_HOST_MISMATCH")
         candidate["ingress_hostname"] = hostname
-    candidate["identity_domain_url"] = candidate.pop(
-        "sso_identity_domain_url", values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
-    )
+    if environment != "staging":
+        candidate["identity_domain_url"] = values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
     private_write(directory / "inputs.tfvars.json", canonical(candidate))
     render_hosting_input(
         directory / "hosting.tfvars.json", values.get("OTM_HOSTING_COMPARTMENT_OCID")
@@ -663,6 +662,22 @@ def change_counts(plan, *, allow_retired_development_key=False, adopt_group_ocid
         elif actions not in (["no-op"], ["read"]):
             raise ValueError("UNKNOWN_TERRAFORM_PLAN_ACTION")
     return result
+
+
+# Keep deferred application identity work out of both saved staging plans and their consumers.
+def validate_staging_infrastructure_scope(plan, environment):
+    if environment == "staging" and any(
+        item.get("mode") == "managed"
+        and (
+            item.get("type", "").startswith("oci_identity_domains_")
+            or any(
+                item.get(field, "").startswith(("module.atlas_sso.", "module.atlas_sso["))
+                for field in ("address", "previous_address")
+            )
+        )
+        for item in plan.get("resource_changes", [])
+    ):
+        raise ValueError("STAGING_APPLICATION_IDENTITY_OUTSIDE_INFRASTRUCTURE")
 
 
 # The shared private bucket boundary is used for plan upload and later exact-plan consumption.
@@ -984,7 +999,7 @@ def prepare_plan(environment, component, values):
                     deadline,
                 )
             except ValueError:
-                group = inputs["atlas_sso"].get("adopt_group_ocid")
+                group = inputs.get("atlas_sso", {}).get("adopt_group_ocid")
                 if environment == "development" and group:
                     try:
                         checks = group_read_checks(
@@ -1008,6 +1023,12 @@ def prepare_plan(environment, component, values):
                 ),
                 limit=16777216,
             )
+            changes = change_counts(
+                plan,
+                allow_retired_development_key=environment == "development",
+                adopt_group_ocid=inputs.get("atlas_sso", {}).get("adopt_group_ocid"),
+            )
+            validate_staging_infrastructure_scope(plan, environment)
             receipt = {
                 "status": "planned",
                 "environment": environment,
@@ -1017,11 +1038,7 @@ def prepare_plan(environment, component, values):
                 "attempt": values["GITHUB_RUN_ATTEMPT"],
                 "inputs_sha256": digest,
                 "plan_sha256": hashlib.sha256((directory / "plan.tfplan").read_bytes()).hexdigest(),
-                "changes": change_counts(
-                    plan,
-                    allow_retired_development_key=environment == "development",
-                    adopt_group_ocid=inputs["atlas_sso"].get("adopt_group_ocid"),
-                ),
+                "changes": changes,
             }
             key = plan_object_key(
                 environment, component, values["GITHUB_RUN_ID"], values["GITHUB_RUN_ATTEMPT"]

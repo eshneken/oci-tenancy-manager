@@ -114,7 +114,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Application release review](application-releases.md) — manual or automatic four-file verification, qualified master-only Actions dispatch, genuine publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
 
-- [Review and apply an infrastructure plan](infrastructure-plans.md), including [one infrastructure plan per environment](infrastructure-plans.md#one-infrastructure-plan-and-apply-per-environment) — separate environment setup,
+- [Review and apply an infrastructure plan](infrastructure-plans.md), including [one infrastructure plan per environment](infrastructure-plans.md#one-infrastructure-plan-and-apply-per-environment) — staging infrastructure scope and separate environment setup,
   private inputs, held plan/apply workflows, manual staging-test confirmation and single-attempt
   failure/recovery procedure; live OCI qualification remains Pending.
 

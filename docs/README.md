@@ -301,7 +301,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 - [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
 
 - [Private infrastructure plan contract](reference/infrastructure-plans.md) and
-  [operator procedure](how-to/infrastructure-plans.md) — held, fixed-environment staging/production
+  [operator procedure](how-to/infrastructure-plans.md) — staging infrastructure scope and fixed-environment
   plan/review/apply workflows, short-lived federation, private plan custody and permanent single-attempt
   markers; production requires successful staging apply plus manual test confirmation. Live
   trust/IAM/state/storage/apply qualification remains Pending.

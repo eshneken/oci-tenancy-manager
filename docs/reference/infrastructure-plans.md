@@ -128,8 +128,11 @@ All settings below are documented configuration, not actual configured values.
 | `OTM_STAGING_QUALIFIED_NODE_IMAGE` | Optional staging-only Environment variable read privately; JSON of at most 1,024 bytes with string fields `image_ocid`, `image_name`, and `kubernetes_version`. The exact Ashburn Oracle Linux ARM64 pin excludes the promotion pin and changes the reviewed input digest. |
 | `OTM_HOSTED_INPUT_READER_TOKEN` | Hosted Environment secret; fine-grained token bound to this repository with Environments read access, used only for the allowlisted Environment variable GETs |
 
-Staging additionally requires an exact `sso_identity_domain_url` HTTPS origin in the private JSON.
-It must differ from the GitHub exchange endpoint and identifies the Default corporate SSO domain.
+Staging infrastructure uses the dedicated GitHub exchange endpoint for authentication.
+The infrastructure renderer drops historical `atlas_sso` and `sso_identity_domain_url` fields
+from existing staging input JSON. Set corporate SSO inputs when qualifying the later application
+deployment. A staging infrastructure plan containing application Identity Domains resources or
+existing SSO module state is refused before publication and apply.
 
 The JSON `target` has exactly `environment`, `tenancy_ocid`,
 `object_storage_namespace` and `region`. The workflow currently accepts `us-ashburn-1`.
@@ -137,7 +140,7 @@ The JSON `target` has exactly `environment`, `tenancy_ocid`,
 Development also accepts an optional native group OCID in `atlas_sso.adopt_group_ocid` for
 adoption of the exact existing group. The [bootstrap adoption read](../how-to/terraform-state-bootstrap.md#domain-owned-github-identity-policy)
 uses the same protected value after the operator verifies native group metadata.
-Hosted stages require `atlas_sso.callback_url` with an
+Production requires `atlas_sso.callback_url` with an
 exact HTTPS origin from `OTM_PUBLIC_HOSTNAME` plus `/api/auth/sso/callback`, without query, fragment or port.
 
 Hosted JSON also accepts `vcn_cidr`, `oke`, `database_administrator`, `database`,
@@ -292,9 +295,9 @@ OCI cannot restrict the contents of a policy by its resource name.
 Development retains its Default-domain GitHub issuer trust. Staging uses a separate
 `otm-staging-exchange` domain in the same non-production tenancy and owns the root
 `otm-staging-github-identity` policy. The staging workflow uses the dedicated domain for token
-exchange and requires a distinct `sso_identity_domain_url` in the protected input JSON for
-Default-domain corporate SSO. The reviewed-input digest binds both origins. Production retains its
-own domain and state. Staging apply remains held during the first plan rollout.
+exchange. The staging infrastructure input digest binds that exchange origin. The later
+application deployment uses separate Default-domain corporate SSO settings. Production retains
+its own domain and state. Staging apply remains disabled for the infrastructure plan review.
 See the [exchange rollout gates](../how-to/terraform-state-bootstrap.md#github-exchange-client-rollout).
 Hosted plan and apply stop for migration if either legacy security or platform state object exists.
 

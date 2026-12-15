@@ -57,7 +57,7 @@ Verify the staging trust points to one client, one audience, and the exact prote
 workflow claims. Before enabling a hosted plan, exchange a genuine staging workflow assertion
 and verify the returned principal's tenancy and staging exchange domain. Check that the staging
 principal can reach its own plan state and that development state and an unrelated environment
-remain denied. The Default-domain corporate SSO endpoint is a separate protected input.
+remain denied. Corporate SSO uses separate Default-domain settings during application deployment.
 
 The earlier isolated shared-domain trial received HTTP 409 for the second same-issuer trust.
 With both audiences and clients in a single trust, OCI issued tokens for both matched and both

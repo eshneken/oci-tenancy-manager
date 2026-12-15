@@ -17,11 +17,12 @@ state, and one protected GitHub Environment for planning and applying. Follow th
 ## One infrastructure plan and apply per environment
 
 One local [operator bootstrap](terraform-state-bootstrap.md) establishes the delivery foundation
-for each environment. Hosted staging and production compose custody, networking, OKE, PostgreSQL,
-IAM and SSO inside their own `infrastructure` roots and remote states. Development uses its
-smaller infrastructure root and retains its existing state. Staging can use the previously
-established shared non-production foundation and external Oracle SSO. Production uses independent
-delivery and OCI state. Hosted source is implemented and remains held pending live qualification.
+for each environment. The staging root composes custody, networking, OKE, PostgreSQL,
+Bastion and infrastructure IAM. Defer its corporate SSO group, browser client, policies and
+assignment to the later application deployment using the shared `atlas-sso` module after
+qualifying the hosted Identity Domains write path. Development and production use their own
+roots and states. Staging uses the shared non-production foundation, and production uses
+independent delivery and OCI state.
 Staging plan and apply stay disabled until the [dedicated exchange](terraform-state-bootstrap.md#qualify-staging-in-its-dedicated-exchange-domain)
 and protected GitHub inputs are qualified. After bootstrap, dispatch **Staging infrastructure**
 on protected `master` with `operation=verify-exchange`. The staging reviewer approves the

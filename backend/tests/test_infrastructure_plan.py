@@ -154,25 +154,28 @@ def test_hosted_reader_rejects_invalid_credentials_and_payload(
 
 # A mismatched approved hostname stops before candidate files or provider tokens are created.
 def test_render_rejects_mismatched_hosted_callback(tmp_path):
-    values = environment_values()
-    inputs = module.context("staging", "infrastructure", values)
+    values = environment_values("production")
+    inputs = module.context("production", "infrastructure", values)
     inputs["atlas_sso"]["callback_url"] = "https://other.example.test/api/auth/sso/callback"
     with pytest.raises(ValueError, match="HOSTED_CALLBACK_HOST_MISMATCH"):
         module.render_inputs(tmp_path, inputs, values)
     assert not list(tmp_path.iterdir())
 
 
-# Require staging to keep its corporate sign-in domain separate from GitHub federation.
-@pytest.mark.parametrize(
-    "origin", [None, "https://idcs-synthetic.identity.oraclecloud.com", "https://untrusted.test"]
-)
-def test_staging_rejects_missing_or_wrong_sign_in_domain(origin):
+# Stage infrastructure accepts both existing sealed inputs and fresh inputs without SSO settings.
+def test_staging_infrastructure_ignores_legacy_sso_inputs(tmp_path):
     values = environment_values()
-    inputs = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
-    inputs["sso_identity_domain_url"] = origin
-    values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(inputs)
-    with pytest.raises(ValueError, match="STAGING_SSO_DOMAIN_REQUIRED"):
-        module.context("staging", "infrastructure", values)
+    original = module.context("staging", "infrastructure", values)
+    protected = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
+    assert {"atlas_sso", "sso_identity_domain_url"} <= protected.keys()
+    protected.pop("atlas_sso")
+    protected.pop("sso_identity_domain_url")
+    values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(protected)
+    revised = module.context("staging", "infrastructure", values)
+    assert original == revised == protected
+    module.render_inputs(tmp_path, revised, values)
+    rendered = json.loads((tmp_path / "inputs.tfvars.json").read_bytes())
+    assert {"atlas_sso", "sso_identity_domain_url", "identity_domain_url"}.isdisjoint(rendered)
 
 
 # A changed staging exchange origin invalidates review even with identical Terraform inputs.
@@ -207,8 +210,7 @@ def test_render_hosted_without_cloud_init(tmp_path, monkeypatch):
     assert "worker.tfvars.json" not in {path.name for path in files}
     rendered = json.loads((tmp_path / "inputs.tfvars.json").read_text())
     assert rendered["ingress_hostname"] == "staging.example.test"
-    assert rendered["identity_domain_url"] == inputs["sso_identity_domain_url"]
-    assert "sso_identity_domain_url" not in rendered
+    assert "identity_domain_url" not in rendered
 
 
 # Opaque signatures are never treated as locally verified; the exchange response is a TLS fixture.
@@ -753,6 +755,79 @@ def test_private_plan_upload(tmp_path, monkeypatch, fault):
     assert constructor.call_args.kwargs["log_requests"] is False
 
 
+# The producer must reject SSO creation and orphaned SSO state before it can publish a plan.
+@pytest.mark.parametrize(
+    "resource",
+    [
+        {
+            "type": "oci_identity_domains_app",
+            "address": "oci_identity_domains_app.browser",
+            "actions": ["create"],
+        },
+        {
+            "type": "oci_identity_domains_grant",
+            "address": "module.application.oci_identity_domains_grant.browser",
+            "actions": ["no-op"],
+        },
+        {
+            "type": "oci_identity_group",
+            "address": "module.atlas_sso[0].oci_identity_group.users",
+            "actions": ["delete"],
+        },
+        {
+            "type": "oci_identity_group",
+            "address": "oci_identity_group.users",
+            "previous_address": "module.atlas_sso.oci_identity_group.users",
+            "actions": ["no-op"],
+        },
+    ],
+)
+def test_staging_plan_stops_before_publishing_application_identity(tmp_path, monkeypatch, resource):
+    values = environment_values("staging")
+    monkeypatch.setattr(module, "checked_source", Mock(return_value="/usr/bin/terraform"))
+    monkeypatch.setattr(module, "federate", Mock(return_value={}))
+    monkeypatch.setattr(module, "plan_storage", Mock())
+    monkeypatch.setattr(module, "initialize_terraform", Mock(return_value={}))
+    actions = resource["actions"]
+    plan = {
+        "resource_changes": [
+            {
+                "mode": "managed",
+                "address": resource["address"],
+                "type": resource["type"],
+                "change": {"actions": actions},
+                **(
+                    {"previous_address": resource["previous_address"]}
+                    if "previous_address" in resource
+                    else {}
+                ),
+            }
+        ]
+    }
+    upload = Mock()
+    monkeypatch.setattr(module, "terraform", Mock(side_effect=[b"", module.canonical(plan)]))
+    monkeypatch.setattr(module, "upload_plan", upload)
+    with pytest.raises(module.PlanStageError, match="plan_receipt") as error:
+        module.prepare_plan("staging", "infrastructure", values)
+    assert str(error.value.__cause__) == "STAGING_APPLICATION_IDENTITY_OUTSIDE_INFRASTRUCTURE"
+    upload.assert_not_called()
+
+
+# The native provisioning group remains in the infrastructure boundary.
+def test_staging_scope_allows_database_provisioning_group():
+    plan = {
+        "resource_changes": [
+            {
+                "mode": "managed",
+                "type": "oci_identity_group",
+                "address": "oci_identity_group.database_provisioners",
+                "change": {"actions": ["create"]},
+            }
+        ]
+    }
+    module.validate_staging_infrastructure_scope(plan, "staging")
+
+
 # Drive actual rendering, federation/file custody, tar creation and cleanup with only remote effects
 # mocked.
 @pytest.mark.parametrize(
@@ -1257,10 +1332,21 @@ def test_group_import_summary(fault):
         }
 
 
-# Staging and production create the DB credential and accept exactly the installation callback.
-@pytest.mark.parametrize("fault", ["credential", "url", "adoption", "app_group", "vault"])
-def test_fresh_hosted_inputs_guard(fault):
-    values = environment_values()
+# Both hosted roots generate the DB credential; production still validates its application inputs.
+@pytest.mark.parametrize(
+    ("environment", "fault"),
+    [
+        ("staging", "credential"),
+        ("staging", "vault"),
+        ("production", "credential"),
+        ("production", "url"),
+        ("production", "adoption"),
+        ("production", "app_group"),
+        ("production", "vault"),
+    ],
+)
+def test_fresh_hosted_inputs_guard(environment, fault):
+    values = environment_values(environment)
     inputs = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
     if fault == "credential":
         inputs["database_administrator"]["password"] = "synthetic"
@@ -1274,7 +1360,7 @@ def test_fresh_hosted_inputs_guard(fault):
         inputs["application_vault_ocid"] = "ocid1.vault.oc1.iad.synthetic"
     values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(inputs)
     with pytest.raises(ValueError):
-        module.context("staging", "infrastructure", values)
+        module.context(environment, "infrastructure", values)
 
 
 # The existing group is a migration input only, and it must be a single native group OCID.
