@@ -142,22 +142,28 @@ it("synchronizes explicit override links across browser history changes",async()
  expect(c.navigate).toHaveBeenCalledWith("/tenancies/"+id);c.client.clear();
 });
 
-// The shell may focus its heading as the explicit override URL is cleared.
-it("restores focus to Manage overrides after closing the linked dialog",async()=>{
+// Escape restores focus synchronously even when the linked editor is still loading.
+it("restores focus to Manage overrides while the linked dialog is loading",async()=>{
  history.replaceState(null,"","/tenancies/"+id+"?override=1");
- vi.spyOn(api,"overrideEditor").mockResolvedValue(editor);
+ let resolveEditor:(value:OverrideEditor)=>void=()=>{};
+ vi.spyOn(api,"overrideEditor").mockReturnValue(new Promise(resolve=>{resolveEditor=resolve;}));
  const client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
+ // Mirror the shell focus boundary, which follows the pathname independently of the query string.
  function RoutedEditor(){
   const {path,navigate}=useNavigation();
+  const pathname=path.split(/[?#]/)[0];
   const heading=useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{heading.current?.focus();},[path]);
+  useEffect(()=>{heading.current?.focus();},[pathname]);
   return <><h1 ref={heading} tabIndex={-1}>Example tenancy</h1><TenancyOverride tenancyId={id} expired={()=>{}} navigate={navigate}/></>;
  }
  render(<QueryClientProvider client={client}><RoutedEditor/></QueryClientProvider>);
- await screen.findByText("Example shared child");
+ await screen.findByText("Loading assigned configuration…");
  fireEvent(screen.getByRole("dialog"),new Event("cancel",{bubbles:true,cancelable:true}));
  expect(location.search).toBe("");
- await waitFor(()=>expect(screen.getByRole("button",{name:"Manage overrides"})).toHaveFocus());
+ expect(screen.getByRole("button",{name:"Manage overrides"})).toHaveFocus();
+ await act(async()=>resolveEditor(editor));
+ expect(screen.queryByRole("dialog")).toBeNull();
+ expect(screen.getByRole("button",{name:"Manage overrides"})).toHaveFocus();
  client.clear();
 });
 
