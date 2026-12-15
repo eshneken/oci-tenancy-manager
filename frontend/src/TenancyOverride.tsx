@@ -15,7 +15,6 @@ export function TenancyOverride({tenancyId,expired,navigate}:{tenancyId:string;e
  const autoOpen=new URLSearchParams(location.search).get("override")==="1";
  const [open,setOpen]=useState(autoOpen);
  const queryOpen=useRef(autoOpen);
- const restoreLaunchFocus=useRef(false);
  const data=useQuery({queryKey:["tenancy-override",tenancyId],queryFn:({signal})=>api.overrideEditor(tenancyId,signal),enabled:open,retry:false});
  const [snapshot,setSnapshot]=useState<OverrideEditor|null>(null);
  const oci=snapshot?.baseline.publication_mode==="oci";
@@ -28,21 +27,12 @@ export function TenancyOverride({tenancyId,expired,navigate}:{tenancyId:string;e
  useEffect(()=>()=>controller.current?.abort(),[]);
  // Back/Forward tracks explicit editor links without closing ordinarily opened local dialogs.
  useEffect(()=>{if(queryOpen.current===autoOpen)return;queryOpen.current=autoOpen;controller.current?.abort();setBusy(false);setOpen(autoOpen);setSnapshot(null);setReview(null);setValues(null);setError("");if(autoOpen)void data.refetch();},[autoOpen]);
+ // Keep the native dialog in sync when history or successful acceptance closes it.
  useEffect(()=>{
   if(open){
-   restoreLaunchFocus.current=false;
    dialog.current?.showModal();
    heading.current?.focus();
-   return;
-  }
-  dialog.current?.close();
-  if(!restoreLaunchFocus.current)return;
-  // The shell focuses the page heading on URL changes. Restore the dialog trigger after that commit.
-  const frame=requestAnimationFrame(()=>{
-   restoreLaunchFocus.current=false;
-   launch.current?.focus();
-  });
-  return ()=>cancelAnimationFrame(frame);
+  }else dialog.current?.close();
  },[open,Boolean(snapshot),Boolean(review)]);
  useEffect(()=>{if(data.error instanceof ApiError&&[401,403].includes(data.error.status))expired();},[data.error,expired]);
  useEffect(()=>{if(open&&data.data&&!data.isFetching&&!snapshot){const current=data.data;setSnapshot(current);setPolicy(current.values.policy_override_statements!=null);setQuota(current.values.quota_override_statements!=null);setBudget(current.values.monthly_budget_override_amount!=null);setPolicyText((current.values.policy_override_statements??current.baseline.content.policy_statements).join("\n"));setQuotaText((current.values.quota_override_statements??current.baseline.content.quota_statements).join("\n"));setAmount(String(current.values.monthly_budget_override_amount??current.baseline.content.monthly_budget_amount).replace(/\.0+$/,""));}},[open,data.data,data.isFetching,snapshot]);
@@ -50,8 +40,9 @@ export function TenancyOverride({tenancyId,expired,navigate}:{tenancyId:string;e
  // Closing discards only local edits; no live configuration or statement object is deleted.
  function close(){
   if(busy)return;
-  restoreLaunchFocus.current=true;
   dialog.current?.close();
+  // The trigger is focusable as soon as the native modal closes. Clearing the query keeps this page mounted.
+  launch.current?.focus();
   setOpen(false);setSnapshot(null);setReview(null);setValues(null);setError("");
   if(autoOpen)navigate("/tenancies/"+tenancyId);
  }
