@@ -165,7 +165,8 @@ During development group adoption, a failed Terraform plan also checks native gr
 
 When the development or staging Terraform plan command fails, `terraform_plan_errors`
 reports allowlisted resource addresses, OCI operation names, HTTP statuses, fixed diagnostic
-categories and bounded line numbers for recognized source files. Repeated combinations appear once. Unrecognized addresses and operations appear
+categories and bounded line numbers for recognized source files. Staging applies emit the same fields under
+`terraform_apply_errors` when the staging apply command fails, including after partial creation. Repeated combinations appear once. Unrecognized addresses and operations appear
 as `unknown`. A missing status appears as `null`. The workflow keeps provider messages,
 Terraform expressions and private inputs out of the log. The workflow uploads no
 GitHub artifacts, database data, source feed, private configuration or state.
