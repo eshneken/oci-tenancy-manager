@@ -521,8 +521,13 @@ function organizationActions(page: Page, { advanceBaseline = false } = {}) {
       await summary.click();
       await expect(page).toHaveURL(new RegExp("#required-users$"));
       await expect(users.getByRole("heading",{name:"Required users",exact:true})).toBeFocused();
-      await expect(users).toHaveAttribute("aria-busy", "false");
-      await expect(users.getByText("Present", { exact: true })).toHaveCount(2);
+      // A background GET can be busy while the verified presence remains visible.
+      await expectRequiredUsersPresent(page, users, checkId);
+      const presenceLinks = users.getByRole("link", { name: /^View presence check, / });
+      await expect(presenceLinks).toHaveCount(2);
+      for (const link of await presenceLinks.all()) {
+        await expect(link).toHaveAttribute("href", new RegExp(`/operations/${checkId}[?#]`));
+      }
       // Wait for the named disclosure before testing keyboard input on the focused element.
       const automationDetails = automation.locator("details.required-user-details");
       const disclosure = automationDetails.locator("summary");
