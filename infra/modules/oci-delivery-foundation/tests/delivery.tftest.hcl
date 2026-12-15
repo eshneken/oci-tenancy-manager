@@ -152,8 +152,9 @@ run "staging_owns_exact_storage_only" {
   }
 
   variables {
-    environment  = "staging"
-    trust_active = true
+    database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic"
+    environment                      = "staging"
+    trust_active                     = true
     storage_policy = {
       compartment_ocid = "ocid1.compartment.oc1..syntheticstaging"
       bucket_name      = "otm-staging-tfstate"
@@ -223,22 +224,23 @@ run "staging_owns_exact_storage_only" {
         !strcontains(statement, "UpdatePolicy") &&
         !strcontains(statement, "CreatePolicy") &&
         !strcontains(statement, "DeletePolicy") &&
-        !strcontains(statement, "LaunchInstance") &&
-        !strcontains(statement, "GetSecretBundle") &&
         !strcontains(statement, "terraform.tfstate") &&
         !strcontains(statement, "target.bucket.name")
       ])
     )
-    error_message = "Every platform grant must stay bound to this workflow and compartment, without direct IAM mutation, compute launch, or secret-bundle fetch."
+    error_message = "Every platform grant must stay bound to this workflow and compartment, without direct IAM mutation or unrestricted secret-bundle fetch."
   }
 
   assert {
     condition = (
-      alltrue([for operation in ["CreateVcn", "CreateCluster", "CreateNodePool", "CreateDbSystem", "CreateVault", "CreateKey", "CreateSecret"] :
+      alltrue([for operation in ["CreateVault", "CreateKey", "CreateSecret"] :
         anytrue([for statement in oci_identity_policy.workflow_platform[0].statements : strcontains(statement, "request.operation = '${operation}'")])
       ]) &&
-      one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "use network-security-groups")]) ==
-      "Allow any-user to use network-security-groups in compartment otm-staging where all {${local.workflow_subject}, request.operation = 'ListNetworkSecurityGroupSecurityRules', request.permission = 'NETWORK_SECURITY_GROUP_LIST_SECURITY_RULES'}" &&
+      alltrue([for family in ["virtual-network-family", "cluster-family", "instance-family", "bastion-family", "postgres-db-systems"] :
+        contains(oci_identity_policy.workflow_platform[0].statements, "Allow any-user to manage ${family} in compartment otm-staging where all {${local.workflow_subject}}")
+      ]) &&
+      one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "read secret-bundles")]) ==
+      "Allow any-user to read secret-bundles in compartment otm-staging where all {${local.workflow_subject}, target.vault.id = 'ocid1.vault.oc1.iad.synthetic', target.secret.name = 'otm-staging-database-admin', request.operation = 'GetSecretBundle'}" &&
       one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "manage secrets")]) ==
       "Allow any-user to manage secrets in compartment otm-staging where all {${local.workflow_subject}, target.secret.name = 'otm-staging-database-admin', request.operation = 'CreateSecret', request.permission = 'SECRET_CREATE'}" &&
       one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "inspect policies")]) ==

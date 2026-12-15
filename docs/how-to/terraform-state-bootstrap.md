@@ -245,7 +245,7 @@ For a fresh environment, bootstrap creates the empty group. Once infrastructure 
 database provisioning Vault, supply its exact OCID in the retained private bootstrap inputs as
 `database_provisioning_vault_ocid`. Review the bootstrap plan and verify the two Vault-scoped
 read statements. Keep the OCID for subsequent plans. The reader group is for operator access;
-the protected workflow has its own CreateDbSystem authorization. Application workload IAM
+the protected workflow manages the network, OKE, worker instances, Bastion and PostgreSQL systems within its hosting compartment. Staging Audit recorded PostgreSQL calling GetSecretBundle as the workflow principal during database creation. Family management includes delete operations, direct Compute provisioning and Bastion session management. The workflow can also directly retrieve the named database administrator secret in the bound provisioning Vault. Production requires its own Vault OCID before granting this read. Keep its value out of Terraform inputs, state, and logs. Application workload IAM
 is deployed separately after the OKE cluster exists.
 
 For existing staging state, check the group, reader policy and application policy by exact

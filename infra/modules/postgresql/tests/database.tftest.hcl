@@ -49,8 +49,8 @@ run "private_ha_backup_and_vault_reference" {
     condition = (
       oci_psql_db_system.app.management_policy[0].backup_policy[0].kind == "DAILY" &&
       oci_psql_db_system.app.management_policy[0].backup_policy[0].retention_days == 35 &&
-      oci_psql_db_system.app.management_policy[0].backup_policy[0].backup_start == "02:00:00Z" &&
-      oci_psql_db_system.app.management_policy[0].maintenance_window_start == "SUN 04:00:00Z" &&
+      oci_psql_db_system.app.management_policy[0].backup_policy[0].backup_start == "02:00" &&
+      oci_psql_db_system.app.management_policy[0].maintenance_window_start == "SUN 04:00" &&
       oci_psql_db_system.app.management_policy[0].pitr_policy[0].kind == "STANDARD" &&
       oci_psql_db_system.app.management_policy[0].pitr_policy[0].restore_days == 35
     )

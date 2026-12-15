@@ -52,6 +52,7 @@ module "delivery" {
     repository_id       = var.github_delivery.repository_id
     repository_owner_id = var.github_delivery.repository_owner_id
   }
+  database_provisioning_vault_ocid = try(data.oci_kms_vault.database_provisioning[0].id, null)
   storage_policy = {
     compartment_ocid = oci_identity_compartment.hosting.id
     bucket_name      = nonsensitive(module.state.state_backend.bucket)
