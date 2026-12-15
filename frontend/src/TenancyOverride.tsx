@@ -30,7 +30,11 @@ export function TenancyOverride({tenancyId,expired,navigate}:{tenancyId:string;e
  // Keep the native dialog in sync when history or successful acceptance closes it.
  useEffect(()=>{
   if(open){
-   dialog.current?.showModal();
+   if(dialog.current && !dialog.current.open){
+    // Linked entry can start on the page heading. Give native modal restoration the same target as Cancel.
+    launch.current?.focus({preventScroll:true});
+    dialog.current.showModal();
+   }
    heading.current?.focus();
   }else dialog.current?.close();
  },[open,Boolean(snapshot),Boolean(review)]);
@@ -71,7 +75,7 @@ export function TenancyOverride({tenancyId,expired,navigate}:{tenancyId:string;e
  }
 
  return <><button className="button secondary" ref={launch} onClick={()=>{setOpen(true);setError("");void data.refetch();}}>Manage overrides</button>
- <dialog className="workflow-dialog override-dialog" aria-labelledby="tenancy-override-title" ref={dialog} onCancel={event=>{event.preventDefault();close();}}><h2 id="tenancy-override-title" tabIndex={-1} ref={heading}>{review?"Review override changes":"Tenancy overrides"}</h2>
+ <dialog className="workflow-dialog override-dialog" aria-labelledby="tenancy-override-title" ref={dialog} onClose={()=>{if(open&&!dialog.current?.open)close();}} onCancel={event=>{event.preventDefault();close();}}><h2 id="tenancy-override-title" tabIndex={-1} ref={heading}>{review?"Review override changes":"Tenancy overrides"}</h2>
  {data.isPending&&!snapshot?<p role="status">Loading assigned configuration…</p>:data.isError&&!snapshot?<p className="alert" role="alert">Assigned configuration could not be loaded. <button className="button secondary" onClick={()=>void data.refetch()}>Retry</button></p>:snapshot&&<><p><strong>{snapshot.tenancy_name}</strong> · Assigned <a href={baselineHref(snapshot.baseline.id,"/tenancies/"+tenancyId)} target="_blank" rel="noopener noreferrer">baseline v{snapshot.baseline.version_number}</a>{snapshot.configuration?` · Configuration r${snapshot.configuration.revision_number}`:" · Baseline inheritance"}</p><p className="muted">Overrides use this assigned version. A newer published baseline is not applied by editing here.</p>
  <p className="notice">{oci
   ?"Applying changes updates the selected policy, quota, or budget in this OCI tenancy."

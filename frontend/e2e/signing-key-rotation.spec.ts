@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {test,expect} from "@playwright/test";
 import {layoutSnapshot} from "./layout";
 import {createHmac} from "node:crypto";
@@ -50,7 +51,7 @@ test("rotate a managed signing key through the independent native worker",async(
         expect(Math.abs(search.y+search.height/2-link.y-link.height/2),JSON.stringify(layout)).toBeLessThan(2);
         expect(Math.abs(search.y+search.height/2-checkbox.y-checkbox.height/2),JSON.stringify(layout)).toBeLessThan(2);
       }
-      await page.screenshot({path:resolve(".local-dev/browser",`directory-${path}-${width}.png`),fullPage:true});
+      await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`directory-${path}-${width}.png`),fullPage:true});
     }
   }
   await page.setViewportSize({width:1280,height:900});
@@ -65,21 +66,21 @@ test("rotate a managed signing key through the independent native worker",async(
   for(const width of [1280,320]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`signing-scheduled-operation-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`signing-scheduled-operation-${width}.png`),fullPage:true});
   }
   await page.getByRole("link",{name:"← Back to tenancy",exact:true}).click();
   for(const width of [1280,900,390,320]){
     await page.setViewportSize({width,height:900});
     await region.scrollIntoViewIfNeeded();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`signing-key-panel-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`signing-key-panel-${width}.png`),fullPage:true});
     await region.getByRole("button",{name:"Rotate key",exact:true}).click();
     const dialog=page.getByRole("dialog");
     await expect(dialog.getByRole("checkbox")).not.toBeChecked();
     await expect(dialog.getByRole("button",{name:"Rotate now",exact:true})).toBeDisabled();
-    await page.screenshot({path:resolve(".local-dev/browser",`signing-key-dialog-${width}.png`)});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`signing-key-dialog-${width}.png`)});
     await dialog.getByRole("button",{name:"Cancel",exact:true}).scrollIntoViewIfNeeded();
-    await page.screenshot({path:resolve(".local-dev/browser",`signing-key-actions-${width}.png`)});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`signing-key-actions-${width}.png`)});
     await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
   }
   await page.setViewportSize({width:1280,height:900});
@@ -106,12 +107,12 @@ test("rotate a managed signing key through the independent native worker",async(
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.getByText("History",{exact:true}).scrollIntoViewIfNeeded();
-    await page.screenshot({path:resolve(".local-dev/browser",`signing-history-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`signing-history-${width}.png`),fullPage:true});
   }
   await page.setViewportSize({width:1280,height:900});
   await page.getByRole("link",{name:"← Back to tenancy",exact:true}).click();
   await expect(region.getByText(/Current key: generation 2/)).toBeVisible();
-  await page.screenshot({path:resolve(".local-dev/browser","signing-key-completed-1280.png"),fullPage:true});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser","signing-key-completed-1280.png"),fullPage:true});
   // Actual API filtering isolates recurring work without changing the workspace-wide action badge.
   await page.getByRole("link",{name:"Operations",exact:true}).click();
   await page.getByLabel("Operation type",{exact:true}).selectOption("configuration_check");
@@ -127,16 +128,16 @@ test("rotate a managed signing key through the independent native worker",async(
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     const searchBounds=await page.getByRole("searchbox",{name:"Search operations"}).boundingBox();
     expect(searchBounds!.width).toBeGreaterThan(200);
-    await page.screenshot({path:resolve(".local-dev/browser",`operation-type-filter-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`operation-type-filter-${width}.png`),fullPage:true});
     await page.getByLabel("Operation type",{exact:true}).click();
     await page.getByRole("option",{name:"Tenancy & organization workflows",exact:true}).scrollIntoViewIfNeeded();
     await expect(page.getByRole("option",{name:"Tenancy & organization workflows",exact:true})).toBeVisible();
-    await page.screenshot({path:resolve(".local-dev/browser",`operation-type-menu-${width}.png`)});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`operation-type-menu-${width}.png`)});
     await page.keyboard.press("Escape");
     await expect(page.getByLabel("Operation type",{exact:true})).toBeFocused();
     await page.getByLabel("State",{exact:true}).click();
     await expect(page.getByRole("option",{name:"Needs attention",exact:true})).toBeVisible();
-    await page.screenshot({path:resolve(".local-dev/browser",`operation-state-menu-${width}.png`)});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`operation-state-menu-${width}.png`)});
     await page.keyboard.press("Escape");
     await expect(page.getByLabel("State",{exact:true})).toBeFocused();
   }
@@ -156,7 +157,7 @@ test("rotate a managed signing key through the independent native worker",async(
     await route.fulfill({json:{...current,state:simulatedState,available:simulatedState==="attention",preview_hash:simulatedState==="attention"?current.preview_hash:null}});
   });
   await page.reload();await expect(region.getByText("Rotation needs attention",{exact:true})).toBeVisible();
-  await page.screenshot({path:resolve(".local-dev/browser","signing-key-attention-1280.png"),fullPage:true});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser","signing-key-attention-1280.png"),fullPage:true});
   await region.getByRole("button",{name:"Resume rotation",exact:true}).click();
   await page.getByRole("dialog").getByRole("checkbox").check();
   await page.getByRole("dialog").getByRole("button",{name:"Resume rotation",exact:true}).click();
@@ -169,7 +170,7 @@ test("rotate a managed signing key through the independent native worker",async(
   for(const width of [1280,320]){
     await page.setViewportSize({width,height:900});
     await page.getByRole("dialog").getByRole("button",{name:"Retry same request",exact:true}).scrollIntoViewIfNeeded();
-    await page.screenshot({path:resolve(".local-dev/browser",`signing-key-uncertain-${width}.png`)});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`signing-key-uncertain-${width}.png`)});
   }
   await page.unroute(endpoint);
   // A browser-only response fixture covers the accepted OCI resume contract while the PostgreSQL
@@ -195,7 +196,7 @@ test("rotate a managed signing key through the independent native worker",async(
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`signing-resume-progress-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`signing-resume-progress-${width}.png`),fullPage:true});
   }
   resumeComplete=true;
   await expect(region.getByText(new RegExp(`Current key: generation ${current.generation+1}`))).toBeVisible({timeout:10000});

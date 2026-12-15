@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import { baselineAuthoring } from "./baseline-authoring";
 import { auditSelectPickers } from "./select-audit";
 import {
@@ -76,7 +77,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
       ),
     ).toBe(true);
     await expect(logo).toBeVisible();
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `branding-sign-in-${width}.png`),
       fullPage: true,
     });
@@ -130,7 +131,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
       ),
     ).toBe(true);
     await expect(page.locator(".sidebar .brand-logo")).toBeVisible();
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `branding-sidebar-${width}.png`),
       fullPage: true,
     });
@@ -163,7 +164,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     await resetTitle.focus();
     await expect(resetTitle).toBeFocused();
     await expect(resetTitle).toBeInViewport();
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(
         ".local-dev/browser",
         `organization-reset-top-${width}.png`,
@@ -181,7 +182,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     await expect(
       page.getByRole("button", { name: "Close", exact: true }),
     ).toBeVisible();
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `organization-reset-${width}.png`),
       fullPage: true,
     });
@@ -232,7 +233,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     await expect(
       page.getByRole("button", { name: "Process feed", exact: true }),
     ).toBeVisible();
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `organization-upload-${width}.png`),
       fullPage: true,
     });
@@ -266,7 +267,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(
         ".local-dev/browser",
         `organization-directory-${width}.png`,
@@ -301,7 +302,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     .getByRole("link", { name: "Organization drift", exact: true })
     .click();
   await expect(page.getByText("Absence review", { exact: true })).toBeVisible();
-  await page.screenshot({
+  await captureLocalScreenshot(page, {
     path: resolve(".local-dev/browser", "organization-drift-1280.png"),
     fullPage: true,
   });
@@ -319,7 +320,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     expect(await driftLink.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     const box = await badge.boundingBox();
     expect(box?.width).toBeGreaterThanOrEqual(24);
-    await page.screenshot({ path: resolve(".local-dev/browser", `navigation-count-layout-${width}.png`), fullPage: true });
+    await captureLocalScreenshot(page, { path: resolve(".local-dev/browser", `navigation-count-layout-${width}.png`), fullPage: true });
   }
   await badge.evaluate((node, value) => { node.textContent = value; }, actualCount);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -334,7 +335,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: resolve(".local-dev/browser", `organization-history-${width}.png`), fullPage: true });
+    await captureLocalScreenshot(page, { path: resolve(".local-dev/browser", `organization-history-${width}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await historyScope.uncheck();
@@ -375,7 +376,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
       ),
     ).toBe(true);
     await page.getByRole("table").scrollIntoViewIfNeeded();
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `operations-${width}.png`),
       fullPage: true,
     });
@@ -399,7 +400,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `operation-detail-${width}.png`),
       fullPage: true,
     });
@@ -476,7 +477,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
       element.scrollLeft = 0;
     });
     await page.getByRole("table").scrollIntoViewIfNeeded();
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `administrators-${width}.png`),
       fullPage: true,
     });
@@ -514,7 +515,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `audit-category-${width}.png`),
       fullPage: false,
     });
@@ -565,7 +566,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
       ),
     ).toBe(true);
     expect((await disclosure.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `audit-mapping-details-${width}.png`),
       fullPage: false,
     });
@@ -676,7 +677,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
       expect(bounds?.height).toBeGreaterThanOrEqual(44);
       expect(bounds?.height).toBeLessThanOrEqual(64);
     }
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `audit-history-${width}.png`),
       fullPage: true,
     });
@@ -703,7 +704,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
   ).toBeVisible();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(
         ".local-dev/browser",
         `organization-audit-populated-${width}.png`,
@@ -737,7 +738,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     ),
   ).toBe(false);
   expect((await context.request.get("/api/administrators")).status()).toBe(401);
-  await page.screenshot({
+  await captureLocalScreenshot(page, {
     path: resolve(".local-dev/browser/sign-in-320.png"),
     fullPage: true,
   });

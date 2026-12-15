@@ -1,4 +1,5 @@
-import {expect, test} from "@playwright/test";
+import { captureLocalScreenshot } from "./browser-screenshots";
+import {expect, test} from "./oci-fixture";
 import {resolve} from "node:path";
 import type {OnboardingView} from "../src/contracts";
 
@@ -183,7 +184,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
     expect(await target.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
     await page.getByRole("button",{name:"Verify handoff",exact:true}).scrollIntoViewIfNeeded();
     await expect(page.getByRole("button",{name:"Verify handoff",exact:true})).toBeVisible();
-    await page.screenshot({path:resolve(".local-dev/browser",`oci-handoff-fixture-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-handoff-fixture-${width}.png`),fullPage:true});
   }
   await page.getByRole("button",{name:"Verify handoff",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Ready for your review"})).toBeVisible();
@@ -197,7 +198,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`oci-qualification-fixture-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-qualification-fixture-${width}.png`),fullPage:true});
   }
   view=reviewed;
   await page.getByRole("button",{name:"Refresh setup",exact:true}).click();
@@ -222,7 +223,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
       const tops=await facts.locator("dt").evaluateAll(elements=>elements.map(el=>el.getBoundingClientRect().top));
       expect(Math.max(...tops)-Math.min(...tops)).toBeLessThan(2);
     }
-    await page.screenshot({path:resolve(".local-dev/browser",`oci-review-fixture-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-review-fixture-${width}.png`),fullPage:true});
   }
   await page.getByRole("button",{name:"Start setup",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Setup needs attention"})).toBeVisible();
@@ -246,7 +247,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`oci-operation-fixture-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-operation-fixture-${width}.png`),fullPage:true});
   }
   retiredAuthentication=true;
   view={...view,issue_code:"OCI_RECOVERY_PILOT_REQUIRED",available_actions:[]};
@@ -261,7 +262,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`oci-not-required-fixture-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-not-required-fixture-${width}.png`),fullPage:true});
   }
   view={...view,revision:view.revision+1,phase:"review",issue_code:"OCI_FINALIZATION_REVIEW_REQUIRED",available_actions:["finalize_setup"]};
   await page.reload();
@@ -272,7 +273,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`oci-finalization-review-fixture-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-finalization-review-fixture-${width}.png`),fullPage:true});
   }
   await finalize.click();
   await expect.poll(()=>commands.at(-1)?.action).toBe("finalize_setup");
@@ -288,7 +289,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`oci-preflight-fixture-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-preflight-fixture-${width}.png`),fullPage:true});
   }
   await page.getByRole("button",{name:"Retry creation",exact:true}).click();
   await expect.poll(()=>commands.at(-1)?.action).toBe("retry_creation");
@@ -299,7 +300,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`oci-tag-variables-fixture-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-tag-variables-fixture-${width}.png`),fullPage:true});
   }
   await page.route("**/api/operations/"+op,route=>route.fulfill({status:503,json:{code:"UNAVAILABLE"}}));
   await page.goto("/operations/"+op);
@@ -397,7 +398,7 @@ test("OCI duplicate Close dismisses the error and preserves the creation form",a
  for(const width of [1280,390,320]){
   await page.setViewportSize({width,height:900});await modal.getByRole("button",{name:"Close",exact:true}).scrollIntoViewIfNeeded();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser",`oci-name-conflict-${width}.png`)});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-name-conflict-${width}.png`)});
  }
  await modal.getByRole("button",{name:"Close",exact:true}).click();await expect(modal).toBeVisible();
  await expect(modal.getByRole("alert")).toHaveCount(0);await expect(name).toBeFocused();
@@ -413,7 +414,7 @@ test("OCI duplicate Close dismisses the error and preserves the creation form",a
   await page.setViewportSize({width,height:900});
   await page.getByRole("button",{name:"Change tenancy name",exact:true}).scrollIntoViewIfNeeded();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser",`oci-name-correction-operation-${width}.png`)});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-name-correction-operation-${width}.png`)});
  }
  await page.getByRole("button",{name:"Change tenancy name",exact:true}).click();
  await expect(name).toHaveValue("takenchild");
@@ -424,7 +425,7 @@ test("OCI duplicate Close dismisses the error and preserves the creation form",a
   await page.setViewportSize({width,height:900});
   await modal.getByRole("button",{name:"Close",exact:true}).scrollIntoViewIfNeeded();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser",`oci-name-correction-modal-${width}.png`)});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`oci-name-correction-modal-${width}.png`)});
  }
  await name.fill("differentchild");
  await modal.getByRole("button",{name:"Create tenancy",exact:true}).click();

@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import { expect, type Page, type Locator } from "@playwright/test";
 import { resolve } from "node:path";
 import {auditSelectPickers} from "./select-audit";
@@ -7,7 +8,7 @@ async function inventoryEvidence(page:Page,target:Locator,prefix:string){
  for(const width of [1280,390,320]){
   await page.setViewportSize({width,height:900});await target.scrollIntoViewIfNeeded();await expect(target).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser",`${prefix}-${width}.png`)});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`${prefix}-${width}.png`)});
  }
  await page.setViewportSize({width:1280,height:900});
 }
@@ -33,7 +34,7 @@ export async function configurationDrift(page: Page, tenancyName: string) {
  const identifier=page.url().split("/configuration/drift/")[1].split("?")[0];await checkAssigned(page,identifier);
  // Rechecking an already matching assignment must finish automatically, including clearing the new acknowledgement.
  await checkAssigned(page,identifier);
- for(const width of [1280,390,320]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:resolve(".local-dev/browser",`configuration-check-${width}.png`),fullPage:true});}
+ for(const width of [1280,390,320]){await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`configuration-check-${width}.png`),fullPage:true});}
  await page.setViewportSize({width:1280,height:900});await page.getByRole("link",{name:"Tenancies",exact:true}).click();
  const finished=page.getByRole("row").filter({has:page.getByRole("link",{name:tenancyName,exact:true})});
  await expect(finished.locator(".configuration-status-links").getByRole("link")).toHaveCount(0);
@@ -53,7 +54,7 @@ export async function configurationDrift(page: Page, tenancyName: string) {
   await fleet.scrollIntoViewIfNeeded();
   await expect(fleet).toBeInViewport();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser",`configuration-oci-fleet-${width}.png`)});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`configuration-oci-fleet-${width}.png`)});
  }
  const queued=page.waitForResponse(response=>response.url().endsWith("/api/configuration/checks")&&response.request().method()==="POST");
  await fleet.click();

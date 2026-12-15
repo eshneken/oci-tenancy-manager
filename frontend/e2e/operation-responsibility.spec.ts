@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import { test, expect } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
@@ -42,7 +43,7 @@ test("take responsibility and continue guided work through the native worker", a
   for(const width of [1280,390,320]) {
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`responsibility-modal-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`responsibility-modal-${width}.png`),fullPage:true});
   }
   await page.setViewportSize({width:1280,height:900});
   await page.keyboard.press("Escape");
@@ -66,7 +67,7 @@ test("take responsibility and continue guided work through the native worker", a
     await page.setViewportSize({width,height:900});
     await panel.scrollIntoViewIfNeeded();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`responsibility-claimed-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`responsibility-claimed-${width}.png`),fullPage:true});
   }
   await page.setViewportSize({width:1280,height:900});
   await page.getByRole("button",{name:"Use simulated handoff",exact:true}).click();

@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import { expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 
@@ -21,7 +22,7 @@ export async function baselineAuthoring(page: Page, reviewLatest=false) {
       const currency = await page.getByLabel("Currency code", { exact: true }).locator("..").boundingBox();
       expect(currency!.y - amount!.y - amount!.height).toBeGreaterThanOrEqual(16);
     }
-    await page.screenshot({ path: resolve(".local-dev/browser", `baseline-authoring-${width}.png`), fullPage: true });
+    await captureLocalScreenshot(page, { path: resolve(".local-dev/browser", `baseline-authoring-${width}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -34,7 +35,7 @@ export async function baselineAuthoring(page: Page, reviewLatest=false) {
   expect(first.draft.edit_revision).toBe(1);
   expect((await page.reload())?.status()).toBe(200);
   await page.getByRole("button", { name: "Open draft", exact: true }).click();
-  await page.screenshot({ path: resolve(".local-dev/browser", "baseline-after-reopen.png"), fullPage: true });
+  await captureLocalScreenshot(page, { path: resolve(".local-dev/browser", "baseline-after-reopen.png"), fullPage: true });
   await expect(page.getByLabel("Policy statements", { exact: true })).toHaveValue(policy);
   await expect(page.getByLabel("Monthly amount", { exact: true })).toHaveValue("250");
   await page.getByLabel("Monthly amount", { exact: true }).fill("500");
@@ -56,7 +57,7 @@ export async function baselineAuthoring(page: Page, reviewLatest=false) {
   await page.setViewportSize({width:320,height:500});
   const publishDialog=page.getByRole("dialog");
   expect(await publishDialog.evaluate(element=>element.getBoundingClientRect().height<=innerHeight-32)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser","baseline-publish-modal-320.png"),fullPage:true});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser","baseline-publish-modal-320.png"),fullPage:true});
   await page.setViewportSize({width:1280,height:900});
   // Resolve the final desktop geometry after resizing the previously scrolled mobile dialog.
   const cancelPublication = page.getByRole("button", { name: "Cancel", exact: true });
@@ -75,7 +76,7 @@ export async function baselineAuthoring(page: Page, reviewLatest=false) {
   for (const width of [1280,390,320]) {
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`baseline-published-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`baseline-published-${width}.png`),fullPage:true});
   }
   await page.setViewportSize({width:1280,height:900});
   await page.getByRole("link",{name:/Back to baselines/}).click();
@@ -93,7 +94,7 @@ export async function baselineAuthoring(page: Page, reviewLatest=false) {
   for (const width of [1280,390,320]) {
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`baseline-history-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`baseline-history-${width}.png`),fullPage:true});
   }
   await page.setViewportSize({width:1280,height:900});
   if (reviewLatest) {
@@ -108,7 +109,7 @@ export async function baselineAuthoring(page: Page, reviewLatest=false) {
     for(const width of [1280,390,320]) {
       await page.setViewportSize({width,height:900});
       await page.getByRole("region",{name:"Baseline versions",exact:true}).scrollIntoViewIfNeeded();
-      await page.screenshot({path:resolve(".local-dev/browser",`baseline-latest-only-${width}.png`),fullPage:false});
+      await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`baseline-latest-only-${width}.png`),fullPage:false});
     }
     await page.setViewportSize({width:1280,height:900});
     await page.getByRole("button",{name:"New baseline",exact:true}).click();

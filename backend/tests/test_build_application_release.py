@@ -201,6 +201,9 @@ def release_environment(tmp_path, monkeypatch):
         "Backend unit coverage",
         "Frontend unit coverage",
         "PostgreSQL and Playwright",
+        "Integration / database",
+        "Integration / browser",
+        "Integration / installer",
         "Security and publication",
         "Documentation and contracts",
     ]
@@ -216,7 +219,7 @@ def release_environment(tmp_path, monkeypatch):
         "path": ".github/workflows/checkpoint.yml",
     }
     jobs = {
-        "total_count": 5,
+        "total_count": 8,
         "jobs": [{"name": name, "status": "completed", "conclusion": "success"} for name in names],
     }
     return run, jobs

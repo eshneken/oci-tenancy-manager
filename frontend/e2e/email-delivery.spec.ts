@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {test,expect,type Page,type Locator} from "@playwright/test";
 import {createHmac} from "node:crypto";
 import {resolve} from "node:path";
@@ -17,7 +18,7 @@ async function capture(page:Page,target:Locator,prefix:string){
  for(const width of [1280,390,320]){
   await page.setViewportSize({width,height:900});await target.scrollIntoViewIfNeeded();await expect(target).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser",`${prefix}-${width}.png`)});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`${prefix}-${width}.png`)});
  }
  await page.setViewportSize({width:1280,height:900});
 }
