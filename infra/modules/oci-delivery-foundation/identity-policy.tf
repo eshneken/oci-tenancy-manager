@@ -142,8 +142,12 @@ resource "oci_identity_policy" "github_identity" {
       for environment in local.identity_policy_environments : [
         "Allow ${local.workflow_grantees[environment]} to manage groups in tenancy where all {${local.workflow_subjects[environment]}, target.resource.domain.name = 'Default', ${local.group_targets[environment]}, any {request.operation = 'CreateGroup', request.operation = 'GetGroup', request.operation = 'UpdateGroup'}}",
         "Allow ${local.workflow_grantees[environment]} to inspect groups in tenancy where all {${local.workflow_subjects[environment]}, ${local.group_inspect_targets[environment]}}",
-      ]
+      ] if var.environment != "staging"
     ]),
+    # Staging bootstrap owns group writes. Keep metadata lookup scoped to its named group.
+    [for environment in local.identity_policy_environments :
+      "Allow ${local.workflow_grantees[environment]} to inspect groups in tenancy where all {${local.workflow_subjects[environment]}, target.resource.domain.name = 'Default', target.group.name = 'otm-staging-database-provisioners', request.operation = 'GetGroup'}" if var.environment == "staging"
+    ],
     [
       # Oracle documents domain management for App administration. This also authorizes other
       # operations in the selected domain. CreateDomain has no target domain ID.

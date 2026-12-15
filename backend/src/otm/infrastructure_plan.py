@@ -442,6 +442,11 @@ def terraform_environment(directory, credentials, values):
 # Only repository-defined addresses and public SDK operation names may enter CI logs.
 _PLAN_DIAGNOSTIC_ADDRESSES = {
     "oci_identity_policy.runtime_application",
+    "oci_identity_group.database_provisioners",
+    "module.network.oci_core_nat_gateway.private",
+    "module.network.oci_core_service_gateway.regional",
+    "module.secrets.oci_identity_policy.database_reader",
+    "module.workload_vault_access.oci_identity_policy.application",
     "data.oci_objectstorage_namespace.target",
     "module.network.data.oci_core_services.regional",
     "module.network.oci_bastion_bastion.database[0]",
@@ -477,6 +482,14 @@ _PLAN_DIAGNOSTIC_IMAGE_ADDRESSES = {
     "module.oke.data.oci_core_image_shapes.node",
 }
 _PLAN_DIAGNOSTIC_OPERATIONS = {
+    "CreateNatGateway",
+    "CreateServiceGateway",
+    "CreateGroup",
+    "CreatePolicy",
+    "CreateCluster",
+    "CreateNodePool",
+    "CreateDbSystem",
+    "CreateBastion",
     "GetGroup",
     "GetNamespace",
     "GetClusterOptions",
@@ -609,8 +622,9 @@ def terraform(command, arguments, root, environment, deadline):
         shell=False,
     )
     if result.returncode:
-        if arguments[:2] == ["plan", "-json"]:
-            print(json.dumps({"terraform_plan_errors": plan_diagnostics(result.stdout)}))
+        if arguments[:2] in (["plan", "-json"], ["apply", "-json"]):
+            key = f"terraform_{arguments[0]}_errors"
+            print(json.dumps({key: plan_diagnostics(result.stdout)}))
         raise ValueError("TERRAFORM_PLAN_COMMAND_FAILED")
     return result.stdout
 
@@ -670,6 +684,7 @@ def validate_staging_infrastructure_scope(plan, environment):
         item.get("mode") == "managed"
         and (
             item.get("type", "").startswith("oci_identity_domains_")
+            or item.get("type") in {"oci_identity_group", "oci_identity_policy"}
             or any(
                 item.get(field, "").startswith(("module.atlas_sso.", "module.atlas_sso["))
                 for field in ("address", "previous_address")

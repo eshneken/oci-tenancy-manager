@@ -116,7 +116,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Review and apply an infrastructure plan](infrastructure-plans.md), including [one infrastructure plan per environment](infrastructure-plans.md#one-infrastructure-plan-and-apply-per-environment) — staging infrastructure scope and separate environment setup,
   private inputs, held plan/apply workflows, manual staging-test confirmation and single-attempt
-  failure/recovery procedure; live OCI qualification remains Pending.
+  failure/recovery procedure and security-rule state reconciliation; live OCI qualification remains Pending.
 
 Creation workflow: [proposed application IAM](laptop-oci-development.md#creation-workflow-iam-qualification-proposal) and [pending live qualification](real-oci-test-manifest.md#oci-creation-users-vault-and-baseline).
 

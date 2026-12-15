@@ -87,18 +87,15 @@ condition below. A group list request has no target group name.
 
 Attach native group permissions at the tenancy root because those groups live there.
 Development retains its deployed `otm-github-identity` policy. The staging bootstrap owns
-`otm-staging-github-identity` and ties the Default-domain staging group targets to the exact
-staging exchange domain and workflow.
+`otm-staging-github-identity` and scopes its group metadata read to the staging operator group in Default and the dedicated staging workflow.
 Production bootstrap owns its own `otm-github-identity` policy in the production tenancy.
 Environment compartment policies continue to own the respective state and infrastructure access.
 
 Each statement binds the federated principal to the verified domain, exact protected workflow
 and matching environment claim. The development workflow's create and update
-grants target only `Default/otm-development-users`. Each hosted workflow's native grants target its own
-`otm-<environment>-users` and `otm-<environment>-database-provisioners` native groups in
-the Default domain. Each workflow has a separate Default-domain `ListGroups` statement
-because that operation has no target group name. Staging's statements preserve its exact
-workflow/group pairing and do not lift the federation and dispatch holds.
+grants target only `Default/otm-development-users`. Only the staging GitHub application and issuer trust use `otm-staging-exchange`. Staging human users, operator groups and the later staging SSO application use `Default` to reuse its existing corporate identity provider.
+The staging workflow has a named group metadata read. Bootstrap owns that group's lifecycle.
+Production's native group grants use its own tenancy's Default domain.
 
 For development adoption, the `inspect groups` statement also allows `GetGroup` when both
 `target.group.name` and `target.group.id` match the exact existing group. The bootstrap uses
@@ -243,7 +240,21 @@ Keep 8445 runtime configuration, the existing pilot, staging and production outs
 
 ## Hosted reader-policy writes
 
-The staging and production bootstrap option `allow_runtime_policy_writes` defaults to `false`.
+Staging operator bootstrap creates the database provisioning group in `Default` and owns its Vault reader policy in the staging compartment.
+For a fresh environment, bootstrap creates the empty group. Once infrastructure has created the
+database provisioning Vault, supply its exact OCID in the retained private bootstrap inputs as
+`database_provisioning_vault_ocid`. Review the bootstrap plan and verify the two Vault-scoped
+read statements. Keep the OCID for subsequent plans. The reader group is for operator access;
+the protected workflow has its own CreateDbSystem authorization. Application workload IAM
+is deployed separately after the OKE cluster exists.
+
+For existing staging state, check the group, reader policy and application policy by exact
+resource address and OCID before switching ownership. If present, hold deployment and reconcile
+both state bindings under exclusive access before planning. A change of ownership must preserve
+existing OCI resources and group memberships. The infrastructure workflow rejects native IAM
+group and policy resources, including proposed removals.
+
+The production bootstrap option `allow_runtime_policy_writes` defaults to `false`.
 The default authorizes the protected GitHub workflow to refresh its database-provisioning reader.
 Creating or updating that policy in the hosted workflow requires setting the option to `true`
 in the selected environment's private bootstrap inputs and separately approving that bootstrap

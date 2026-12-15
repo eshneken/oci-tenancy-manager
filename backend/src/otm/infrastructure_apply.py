@@ -760,6 +760,7 @@ def apply_plan(
                     command,
                     [
                         "apply",
+                        *(["-json"] if environment == "staging" else []),
                         "-input=false",
                         "-no-color",
                         "-lock-timeout=60s",

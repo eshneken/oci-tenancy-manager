@@ -76,22 +76,6 @@ output "database" {
   description = "Private PostgreSQL endpoint/CA references; live database recovery and runtime roles unqualified."
 }
 
-# Created after the exact cluster is known; security Vault already exists, avoiding a state cycle.
-module "workload_vault_access" {
-  source                         = "../../../modules/workload-vault-access"
-  environment                    = "staging"
-  tenancy_ocid                   = var.target.tenancy_ocid
-  cluster_ocid                   = module.oke.cluster.id
-  application_vault_ocid         = module.secrets.custody.domains["application-secrets"].vault_ocid
-  application_key_ocid           = module.secrets.custody.domains["application-secrets"].key_ocid
-  application_tenancy_onboarding = var.application_tenancy_onboarding
-}
-output "workload_vault_access" {
-  value       = module.workload_vault_access.access
-  sensitive   = true
-  description = "Exact workload/Vault IAM references; effective live permissions remain unqualified."
-}
-
 # Private input for the offline renderer; never upload actual addresses/NSG IDs as CI artifacts.
 output "ingress" {
   value       = module.network.ingress
