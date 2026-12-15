@@ -60,10 +60,10 @@ resource "oci_psql_db_system" "app" {
     iops                  = "75000"
   }
   management_policy {
-    maintenance_window_start = "${var.database.maintenance_start_utc}:00Z"
+    maintenance_window_start = var.database.maintenance_start_utc
     backup_policy {
       kind           = "DAILY"
-      backup_start   = "${var.database.backup_start_utc}:00Z"
+      backup_start   = var.database.backup_start_utc
       retention_days = 35
     }
     pitr_policy {
