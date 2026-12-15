@@ -1,15 +1,9 @@
-# Place staging operator identities beside the verified staging workflow application.
-resource "oci_identity_domains_group" "database_provisioners" {
-  idcs_endpoint = module.delivery.identity_domain_url
-  display_name  = "otm-staging-database-provisioners"
-  schemas       = ["urn:ietf:params:scim:schemas:core:2.0:Group"]
-  lifecycle {
-    prevent_destroy = true
-    postcondition {
-      condition     = self.domain_ocid == var.github_delivery.identity_domain_ocid
-      error_message = "The operator group must belong to the verified staging identity domain."
-    }
-  }
+# Operator bootstrap owns the native Default-domain provisioning group.
+resource "oci_identity_group" "database_provisioners" {
+  compartment_id = var.target.tenancy_ocid
+  name           = "otm-${var.target.environment}-database-provisioners"
+  description    = "Read initial database provisioning secrets for OCI Tenancy Manager."
+  lifecycle { prevent_destroy = true }
 }
 
 # Set after the environment Vault exists. An immutable ID and metadata check fence the grant.
@@ -40,8 +34,8 @@ resource "oci_identity_policy" "database_reader" {
   name           = "otm-staging-database-provisioning-read"
   description    = "Read initial database provisioning secrets only in the designated Vault"
   statements = [
-    "Allow group otm-staging-exchange/${oci_identity_domains_group.database_provisioners.display_name} to read secret-family in compartment otm-staging where target.vault.id = '${data.oci_kms_vault.database_provisioning[0].id}'",
-    "Allow group otm-staging-exchange/${oci_identity_domains_group.database_provisioners.display_name} to read vaults in compartment otm-staging where target.vault.id = '${data.oci_kms_vault.database_provisioning[0].id}'",
+    "Allow group Default/${oci_identity_group.database_provisioners.name} to read secret-family in compartment otm-staging where target.vault.id = '${data.oci_kms_vault.database_provisioning[0].id}'",
+    "Allow group Default/${oci_identity_group.database_provisioners.name} to read vaults in compartment otm-staging where target.vault.id = '${data.oci_kms_vault.database_provisioning[0].id}'",
   ]
   lifecycle { prevent_destroy = true }
   freeform_tags = { "otm-environment" = "staging", "otm-component" = "database-provisioning" }
