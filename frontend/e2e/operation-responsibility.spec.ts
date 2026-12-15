@@ -26,12 +26,13 @@ function authenticatorCode() {
 test("take responsibility and continue guided work through the native worker", async ({page}) => {
   const errors:string[]=[];
   page.on("pageerror", error=>errors.push(error.message));
-  await page.goto("/login");
+  // Sign in at the protected operation so a second navigation cannot race the login transition.
+  const operationPath="/operations/"+process.env.OTM_E2E_OPERATION_ID;
+  await page.goto(operationPath);
   await page.getByLabel("Password",{exact:true}).fill(process.env.OTM_E2E_PASSWORD!);
   await page.getByLabel("Authenticator code",{exact:true}).fill(authenticatorCode());
   await page.getByRole("button",{name:"Sign in",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"Tenancies",exact:true})).toBeVisible();
-  await page.goto("/operations/"+process.env.OTM_E2E_OPERATION_ID);
+  await expect(page).toHaveURL(path=>path.pathname===operationPath);
   const panel=page.getByRole("region",{name:"Administrator responsibility",exact:true});
   await expect(panel.getByRole("button",{name:"Take responsibility",exact:true})).toBeVisible();
   await page.reload();

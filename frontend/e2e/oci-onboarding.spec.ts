@@ -226,7 +226,15 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   }
   await page.getByRole("button",{name:"Start setup",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Setup needs attention"})).toBeVisible();
+  // Wait for the retry request to reach the fixture before inspecting its command history.
+  const retryResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/tenancy-onboarding/"+op) &&
+      response.request().method()==="POST" &&
+      response.request().postDataJSON().action==="retry_oci",
+  );
   await page.getByRole("button",{name:"Retry current step",exact:true}).click();
+  expect((await retryResponse).ok()).toBe(true);
   expect(commands[1]).toMatchObject({action:"start_setup",confirm_cleanup:true});
   expect(commands[1]).not.toHaveProperty("confirm_setup");
   expect(commands.map(c=>c.action)).toEqual(["verify_handoff","start_setup","retry_oci"]);
