@@ -287,7 +287,8 @@ def seed_simulation(c, scenario, monkeypatch):
     for person in example_records():
         manager = person.manager_email or ""
         csv_rows.append(f"{person.full_name},{person.email},{manager},{manager}")
-    csv_rows.append("New Employee,new@example.test,one@example.test,one@example.test")
+    if scenario != "importing":
+        csv_rows.append("New Employee,new@example.test,one@example.test,one@example.test")
     outcome = OrganizationWeb(store, clock).upload(
         c.principal,
         ("\n".join(csv_rows) + "\n").encode(),
@@ -298,7 +299,11 @@ def seed_simulation(c, scenario, monkeypatch):
     assert outcome.state == "published"
     prepared = SimpleNamespace(store=store, principal=c.principal)
     publish(prepared)
-    if scenario == "recovery":
+    if scenario == "overrides":
+        # Register both children against v3 so override editing starts with verified assignments.
+        publish(prepared, "750")
+        publish(prepared, "900")
+    if scenario in {"importing", "recovery"}:
         return {}
 
     sandbox = load_sandbox(c.root / "simulation.json", c.settings.local_auth.workspace_id)
@@ -342,7 +347,7 @@ def seed_simulation(c, scenario, monkeypatch):
         complete_setup(prepared, receipt.operation_id)
         setup_view = workflow.onboarding(c.principal, receipt.operation_id)
         tenancies[kind] = workflow.tenancy_detail(c.principal, setup_view.tenancy_id).tenancy
-    if scenario == "offboarding":
+    if scenario in {"offboarding", "ownership", "compartment"}:
         shared = tenancies["shared"]
         action(
             prepared,
@@ -350,7 +355,7 @@ def seed_simulation(c, scenario, monkeypatch):
             "join_shared",
             tenancy_id=shared.id,
             parent_compartment_ocid=shared.tenancy_ocid,
-            compartment_name="departing-member",
+            compartment_name="departing-member" if scenario == "offboarding" else "existing-member",
         )
         drain(c, monkeypatch)
         assert workflow.tenancy_detail(c.principal, shared.id).tenancy.member_count == 2
@@ -362,7 +367,19 @@ def seed_simulation(c, scenario, monkeypatch):
 # Run each browser case against a fresh installed database and require its own Playwright result.
 @pytest.mark.parametrize(
     "scenario",
-    ["inspection", "provisioning", "membership", "baseline", "offboarding", "deletion", "recovery"],
+    [
+        "inspection",
+        "provisioning",
+        "membership",
+        "ownership",
+        "compartment",
+        "baseline",
+        "overrides",
+        "offboarding",
+        "importing",
+        "deletion",
+        "recovery",
+    ],
 )
 def test_browser_submission_and_live_worker(simulation_runtime, scenario, monkeypatch):
     c = simulation_runtime

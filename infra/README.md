@@ -10,7 +10,7 @@ and production use separate roots and separate tenancies. Optional [held Caddy/N
 | `modules/state-bootstrap/` | One private, versioned Standard Object Storage bucket, with a namespace check and replacement/destruction guard |
 | `environments/staging/bootstrap/` | Staging compartment, state bucket and staging-only trust in the dedicated non-production exchange domain. Apply is held for first-plan review. |
 | `environments/production/bootstrap/` | Production compartment, state bucket, GitHub delivery trust, and independent domain settings and identity policy |
-| `environments/staging/infrastructure/` | One staging root/state for Vault, generated DB credential, network, OKE, PostgreSQL, IAM and SSO. Live use held. |
+| `environments/staging/infrastructure/` | One staging root/state for Vault, generated DB credential, network, OKE, PostgreSQL, Bastion, and infrastructure IAM. Corporate SSO belongs to the later application deployment. |
 | `environments/production/infrastructure/` | One production root/state with independent delivery and same-source staging acceptance. Live use held. |
 | `modules/oci-delivery-foundation/` | OCI token exchange, exact GitHub trust, IAM and shared domain setting ownership |
 | `modules/github-environment/` | GitHub reviewer/deployment controls and protected inputs |

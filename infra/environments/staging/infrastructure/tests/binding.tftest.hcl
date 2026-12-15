@@ -43,7 +43,6 @@ mock_provider "oci" {
     }
   }
 }
-override_module { target = module.atlas_sso }
 override_resource {
   override_during = plan
   target          = oci_identity_group.database_provisioners
@@ -60,8 +59,6 @@ override_resource {
   values          = { id = "ocid1.vault.oc1.iad.syntheticapplication", management_endpoint = "https://management.example.test" }
 }
 variables {
-  identity_domain_url      = "https://idcs-synthetic.identity.oraclecloud.com"
-  atlas_sso                = { corporate_idp_id = "dddddddddddddddddddddddddddddddd", callback_url = "https://atlas.example.test/api/auth/sso/callback" }
   hosting_compartment_ocid = "ocid1.compartment.oc1..syntheticstaging"
   database_administrator   = { username = "otm_provisioner" }
   database                 = { backup_start_utc = "07:00", maintenance_start_utc = "SUN 09:00" }

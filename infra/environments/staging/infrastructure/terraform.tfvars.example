@@ -53,8 +53,6 @@ database = {
 # Required hosting_compartment_ocid comes from OTM_HOSTING_COMPARTMENT_OCID via private hosting.tfvars.json.
 # The bootstrap-managed hosting compartment contains this environment’s infrastructure.
 
-identity_domain_url = "https://idcs-synthetic.identity.oraclecloud.com"
-atlas_sso = { corporate_idp_id = "dddddddddddddddddddddddddddddddd", callback_url = "https://atlas.example.test/api/auth/sso/callback" }
 
 # Optional: match the actual approved relay and application SMTP port. These are documentation IPs.
 # Leave null/omitted until a real service destination is approved; never use an Internet-wide CIDR.

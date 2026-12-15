@@ -497,6 +497,26 @@ def test_apply_and_no_replay(harness):
     assert not Path(state.calls[1][-1]).exists()
 
 
+# A matching reviewed plan cannot consume or delete retained staging SSO group state.
+def test_staging_apply_rejects_legacy_sso_state_before_claim(harness):
+    state = harness
+    state.plan["resource_changes"] = [
+        {
+            "mode": "managed",
+            "type": "oci_identity_group",
+            "address": "module.atlas_sso.oci_identity_group.users",
+            "change": {"actions": ["delete"]},
+        },
+    ]
+    state.receipt["changes"] = planning.change_counts(state.plan)
+    with pytest.raises(ValueError, match="STAGING_APPLICATION_IDENTITY_OUTSIDE_INFRASTRUCTURE"):
+        module.apply_plan(
+            "staging", "infrastructure", "123", state.receipt["plan_sha256"], state.values
+        )
+    assert [call[0] for call in state.calls] == ["show"]
+    assert state.objects == {}
+
+
 # Every pre-claim fault fails before Terraform apply or a consumption marker is written.
 @pytest.mark.parametrize(
     "fault",

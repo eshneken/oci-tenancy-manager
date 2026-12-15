@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {layoutSnapshot} from "./layout";
 import {expectPendingRequiredUsers, expectRequiredUsersPresent} from "./required-user-observation";
 import {recoveryAccess} from "./recovery-access";
@@ -8,17 +9,9 @@ import {configurationUpdates} from "./configuration-updates";
 import { baselineAuthoring } from "./baseline-authoring";
 import { auditSelectPickers } from "./select-audit";
 import { initialMapping, mappingInventory } from "./mapping-helpers";
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
-
-// Keep visual review captures local so CI spends the journey budget exercising assertions.
-async function captureLocalScreenshot(
-  target: Page | Locator,
-  options: { path: string; fullPage?: boolean },
-) {
-  if (!process.env.CI) await target.screenshot(options);
-}
 
 // Hold fixture factors only in memory; no live enrollment, browser storage, URLs or traces.
 function authenticatorCode() {
@@ -528,8 +521,13 @@ function organizationActions(page: Page, { advanceBaseline = false } = {}) {
       await summary.click();
       await expect(page).toHaveURL(new RegExp("#required-users$"));
       await expect(users.getByRole("heading",{name:"Required users",exact:true})).toBeFocused();
-      await expect(users).toHaveAttribute("aria-busy", "false");
-      await expect(users.getByText("Present", { exact: true })).toHaveCount(2);
+      // A background GET can be busy while the verified presence remains visible.
+      await expectRequiredUsersPresent(page, users, checkId);
+      const presenceLinks = users.getByRole("link", { name: /^View presence check, / });
+      await expect(presenceLinks).toHaveCount(2);
+      for (const link of await presenceLinks.all()) {
+        await expect(link).toHaveAttribute("href", new RegExp(`/operations/${checkId}[?#]`));
+      }
       // Wait for the named disclosure before testing keyboard input on the focused element.
       const automationDetails = automation.locator("details.required-user-details");
       const disclosure = automationDetails.locator("summary");
@@ -790,8 +788,8 @@ simulatorTest("provisioning: create shared and individual tenancies", async ({ s
   ).toBeVisible();
 });
 
-// Open two pre-existing tenancies and exercise membership, inventory filters and ownership.
-simulatorTest("membership: add members and transfer ownership", async ({ signedIn: page }) => {
+// Open two pre-existing tenancies to verify member creation and inventory filters.
+simulatorTest("membership: add a shared member and filter inventory", async ({ signedIn: page }) => {
   const { finish, modal } = organizationActions(page);
   const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
   const personalName = process.env.OTM_E2E_INDIVIDUAL_TENANCY!;
@@ -873,20 +871,31 @@ simulatorTest("membership: add members and transfer ownership", async ({ signedI
     });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await keepOwnershipRoundTrip(page,sharedName);
-  await existingCompartmentMembership(page, sharedName);
+});
+
+// Both journeys start with a verified compartment member and run their own native operations.
+simulatorTest("ownership: transfer ownership and retain both identities", async ({ signedIn: page }) => {
+  await keepOwnershipRoundTrip(page, process.env.OTM_E2E_SHARED_TENANCY!);
+});
+
+simulatorTest("compartment: reuse a compartment and retire its member", async ({ signedIn: page }) => {
+  await existingCompartmentMembership(page, process.env.OTM_E2E_SHARED_TENANCY!);
 });
 
 // Start with two v1 assignments and a published v2 to cover individual rollout and fleet review.
-simulatorTest("baseline: roll out configuration and review overrides", async ({ signedIn: page }) => {
+simulatorTest("baseline: roll out configuration", async ({ signedIn: page }) => {
   const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
   await page.getByRole("link", { name: "Tenancies", exact: true }).click();
   await configurationUpdates(page, sharedName);
-  await tenancyOverrides(page, sharedName);
 });
 
-// Use an employee with both kinds of association to verify removal, restoration and import.
-simulatorTest("offboarding: remove selected access, restore the employee and import", async ({ signedIn: page }) => {
+// The assigned v3 fixture keeps override editing independent of the rollout journey and its worker.
+simulatorTest("overrides: edit assigned configuration and review conflicts", async ({ signedIn: page }) => {
+  await tenancyOverrides(page, process.env.OTM_E2E_SHARED_TENANCY!);
+});
+
+// Restore directory presence after removing both kinds of tenancy association.
+simulatorTest("offboarding: remove selected access and restore the employee", async ({ signedIn: page }) => {
   const { employeeReview, finish, modal, upload } = organizationActions(page);
   const sharedName = process.env.OTM_E2E_SHARED_TENANCY!;
   const personalName = process.env.OTM_E2E_INDIVIDUAL_TENANCY!;
@@ -950,7 +959,16 @@ simulatorTest("offboarding: remove selected access, restore the employee and imp
   await modal
     .getByRole("combobox", { name: "Action", exact: true })
     .selectOption("import_tenancy");
-  await finish("Import tenancy");
+  // Verify admission for the restored employee; the separate import journey completes setup.
+  const importAdmission = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/organization/actions") &&
+      response.request().method() === "POST",
+  );
+  await modal.getByRole("button", { name: "Import tenancy", exact: true }).click();
+  expect((await importAdmission).status()).toBe(202);
+  await expect(modal.getByText("Operation accepted", { exact: true })).toBeVisible();
+  await modal.getByRole("button", { name: "Done", exact: true }).click();
 
   // Exclusion is a real organization decision; the visibility toggle must reach the backend filter.
   await page.getByRole("link", { name: "Organization", exact: true }).click();
@@ -980,6 +998,19 @@ simulatorTest("offboarding: remove selected access, restore the employee and imp
   await expect(
     page.getByRole("button", { name: "Delegate", exact: true }),
   ).toHaveCount(0);
+});
+
+// Start from a new feed review so import and its verification have an independent test budget.
+simulatorTest("importing: import an existing tenancy from a setup review", async ({ signedIn: page }) => {
+  const { employeeReview, finish, modal, upload } = organizationActions(page);
+  await upload(joinedRows);
+  await page.getByRole("link", { name: "Organization drift", exact: true }).click();
+  await employeeReview
+    .filter({ has: page.getByText("New employee", { exact: true }) })
+    .getByRole("button", { name: "Review", exact: true })
+    .click();
+  await modal.getByRole("combobox", { name: "Action", exact: true }).selectOption("import_tenancy");
+  await finish("Import tenancy");
 });
 
 // Join the employee to a shared tenancy before deleting both of their associated tenancies.
