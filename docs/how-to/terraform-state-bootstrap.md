@@ -87,18 +87,15 @@ condition below. A group list request has no target group name.
 
 Attach native group permissions at the tenancy root because those groups live there.
 Development retains its deployed `otm-github-identity` policy. The staging bootstrap owns
-`otm-staging-github-identity` and ties the Default-domain staging group targets to the exact
-staging exchange domain and workflow.
+`otm-staging-github-identity` and scopes its group metadata read to the dedicated staging identity domain and workflow.
 Production bootstrap owns its own `otm-github-identity` policy in the production tenancy.
 Environment compartment policies continue to own the respective state and infrastructure access.
 
 Each statement binds the federated principal to the verified domain, exact protected workflow
 and matching environment claim. The development workflow's create and update
-grants target only `Default/otm-development-users`. Each hosted workflow's native grants target its own
-`otm-<environment>-users` and `otm-<environment>-database-provisioners` native groups in
-the Default domain. Each workflow has a separate Default-domain `ListGroups` statement
-because that operation has no target group name. Staging's statements preserve its exact
-workflow/group pairing and do not lift the federation and dispatch holds.
+grants target only `Default/otm-development-users`. Staging uses `otm-staging-exchange` for its operator group and GitHub exchange.
+The staging workflow has a named group metadata read. Bootstrap owns that group's lifecycle.
+Production's native group grants use its own tenancy's Default domain.
 
 For development adoption, the `inspect groups` statement also allows `GetGroup` when both
 `target.group.name` and `target.group.id` match the exact existing group. The bootstrap uses
@@ -243,7 +240,7 @@ Keep 8445 runtime configuration, the existing pilot, staging and production outs
 
 ## Hosted reader-policy writes
 
-Staging operator bootstrap owns the native database provisioning group and Vault reader policy.
+Staging operator bootstrap creates the database provisioning group in `otm-staging-exchange` and owns its Vault reader policy in the staging compartment.
 For a fresh environment, bootstrap creates the empty group. Once infrastructure has created the
 database provisioning Vault, supply its exact OCID in the retained private bootstrap inputs as
 `database_provisioning_vault_ocid`. Review the bootstrap plan and verify the two Vault-scoped

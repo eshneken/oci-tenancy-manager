@@ -166,7 +166,7 @@ run "staging_owns_exact_storage_only" {
       length(oci_identity_domains_setting.signing_keys) == 0 &&
       oci_identity_policy.github_identity[0].name == "otm-staging-github-identity" &&
       alltrue([for statement in oci_identity_policy.github_identity[0].statements :
-        strcontains(statement, "target.resource.domain.name = 'Default'") &&
+        strcontains(statement, "target.resource.domain.name = 'otm-staging-exchange'") &&
         strcontains(statement, "request.principal.ext_environment = 'staging'") &&
         !strcontains(statement, "manage domains")
       ]) &&

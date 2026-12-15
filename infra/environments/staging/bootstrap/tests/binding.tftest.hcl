@@ -2,6 +2,7 @@
 mock_provider "oci" {
   override_during = plan
 
+  mock_resource "oci_identity_domains_group" { defaults = { domain_ocid = "ocid1.domain.oc1..syntheticstaging" } }
   mock_data "oci_identity_compartment" {
     defaults = { compartment_id = "ocid1.tenancy.oc1..syntheticstaging", name = "otm-staging", state = "ACTIVE" }
   }
@@ -233,7 +234,7 @@ run "reject_version_adoption_without_environment_adoption" {
 run "fresh_database_reader" {
   command = plan
   assert {
-    condition     = oci_identity_group.database_provisioners.name == "otm-staging-database-provisioners" && length(oci_identity_policy.database_reader) == 0
+    condition     = oci_identity_domains_group.database_provisioners.display_name == "otm-staging-database-provisioners" && length(oci_identity_policy.database_reader) == 0
     error_message = "A fresh bootstrap must create the native group and wait for a Vault binding."
   }
 }
@@ -248,7 +249,7 @@ run "bound_database_reader" {
   }
   assert {
     condition = toset(oci_identity_policy.database_reader[0].statements) == toset([
-      for kind in ["secret-family", "vaults"] : "Allow group Default/otm-staging-database-provisioners to read ${kind} in compartment otm-staging where target.vault.id = 'ocid1.vault.oc1.iad.synthetic.binding'"
+      for kind in ["secret-family", "vaults"] : "Allow group otm-staging-exchange/otm-staging-database-provisioners to read ${kind} in compartment otm-staging where target.vault.id = 'ocid1.vault.oc1.iad.synthetic.binding'"
     ])
     error_message = "Only the two operator reads may reference the selected database Vault."
   }
