@@ -52,16 +52,17 @@ before go-live; familiarity with the implementation is not a substitute for usab
 
 The [build workflow](../reference/artifact-releases.md) has completed native ARM publication and
 genuine signature qualification. Read-only hosted verification dispatch has also succeeded, with
-one intentional wrong-Checkpoint rejection and registry cleanup qualified. Deployment workflow names below remain proposed entry points,
-not implemented deployment claims. Environment entry points stay separate and bind one fixed target.
+one intentional wrong-Checkpoint rejection and registry cleanup qualified. The staging workflow
+currently stops after read-only preflight. Deployment and promotion remain planned. Environment
+entry points stay separate and bind one fixed target.
 
 | GitHub workflow / current scope | Responsibility / authority |
 | --- | --- |
 | `build-application.yml` — first native hosted publication qualified | Follows exact successful master-push Checkpoint; builds and scans one ARM64 application image, binds SBOM/public-source/schema metadata and standard attestations. No staging/production mutation authority |
-| `verify-application-release.yml` — hosted success and wrong-Checkpoint rejection qualified | Master-only manual run selection, exact native artifact download and six read-only provenance/SBOM checks; no acceptance or deployment authority |
+| `verify-application-release.yml` — hosted success and wrong-Checkpoint rejection qualified | Master-only manual run selection, exact native artifact download and four read-only provenance/SBOM checks; no acceptance or deployment authority |
 | `infra-staging.yml` — composed source held | One protected plan and separately approved apply from the composed staging root/state. |
 | `infra-production.yml` — composed source held | Review and apply production's own composed plan after successful same-source staging acceptance, explicit test confirmation, parity/image checks and production approval. |
-| `deploy-staging.yml` | Select the trusted build's release ID, deploy its exact image/deployment bundle, apply compatible migrations and run required staging acceptance; record pass/fail against the exact deployed candidate |
+| [`deploy-staging.yml`](../../.github/workflows/deploy-staging.yml) | Check the selected publishing run, signed artifacts, reviewed fingerprint and current staging eligibility. Future rollout must recheck after approval, deploy by digest, apply compatible migrations and record acceptance against the exact candidate. |
 | `promote-production.yml` | Select only a staging-qualified release ID; verify provenance, evidence, compatibility and current security policy; obtain production approval and deploy the same artifact bytes, without rebuilding |
 | `deploy-settings-staging.yml` / `promote-settings-production.yml` | Separately qualify and promote reviewed compatible nonsecret settings/maintenance definitions using the deployed application image; no image rebuild |
 

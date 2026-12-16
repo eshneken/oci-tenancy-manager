@@ -64,7 +64,7 @@ integration remains separately qualified.
 | [21: environment email routing and release guards](21-environment-email-policy.md) |
 | [22: recovery console CIDR boundary and 30-day API-key rotation](22-credential-security-lifecycles.md), including [new OCI secret names](22-credential-security-lifecycles.md#readable-names-for-new-oci-vault-secrets) |
 | [23: proposed managed signing-key rotation execution and accounting](23-signing-key-rotation.md) |
-| [24: isolated staging/production and build-once promotion](24-environments-and-promotion.md) |
+| [24: staging preflight, isolated environments and build-once promotion](24-environments-and-promotion.md) |
 | [26: Atlas administrator sign-in, federation and Terraform ownership](26-administrator-sso.md) |
 | [27: Organization feeds, central deployment and manual Secret provisioning](27-organization-feed-connectors.md) |
 

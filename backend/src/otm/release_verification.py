@@ -1,6 +1,5 @@
 """Read-only release verification using GitHub's standard cryptographic attestation verifier."""
 
-import argparse
 import hashlib
 import io
 import json
@@ -17,7 +16,14 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from otm.artifact_release import BUNDLE_FILES, ReleaseCandidate, Repository, validate_checkpoint
+from otm.admin_cli import PrivateParser
+from otm.artifact_release import (
+    BUNDLE_FILES,
+    ReleaseCandidate,
+    Repository,
+    match_staging_acceptance,
+    validate_checkpoint,
+)
 
 PROVENANCE = "https://slsa.dev/provenance/v1"
 SBOM = "https://cyclonedx.org/bom"
@@ -180,7 +186,7 @@ def require_github_cli():
 
 # Download only the exact successful run/attempt artifact into a fresh private disposable directory.
 # Native gh handles extraction; no downloaded code is executed and all three files are reverified.
-def verify_run(*, repository, run_id):
+def verify_run(*, repository, run_id, staging_fingerprint=None):
     repository = TypeAdapter(Repository).validate_python(repository)
     if type(run_id) is not int or run_id < 1:
         raise ValueError("RELEASE_RUN_INVALID")
@@ -204,14 +210,16 @@ def verify_run(*, repository, run_id):
                 work,
             ]
         )
-        report = verify_release(work, repository=repository, run_id=run_id)
+        report = verify_release(
+            work, repository=repository, run_id=run_id, staging_fingerprint=staging_fingerprint
+        )
         if report["source_sha"] != source or report["build_attempt"] != attempt:
             raise ValueError("RELEASE_DOWNLOAD_BINDING_MISMATCH")
         return report
 
 
 # Online GitHub API identity and standard Sigstore checks precede any successful integrity report.
-def verify_release(directory, *, repository, run_id):
+def verify_release(directory, *, repository, run_id, staging_fingerprint=None):
     repository = TypeAdapter(Repository).validate_python(repository)
     if type(run_id) is not int or run_id < 1:
         raise ValueError("RELEASE_RUN_INVALID")
@@ -322,7 +330,7 @@ def verify_release(directory, *, repository, run_id):
             validate_attestation(
                 result, candidate, digest=digest, predicate_type=predicate, inventory=inventory
             )
-    return {
+    report = {
         "status": "integrity_verified",
         "release_id": candidate.release_id,
         "fingerprint": candidate.fingerprint,
@@ -333,12 +341,21 @@ def verify_release(directory, *, repository, run_id):
         "staging_acceptance": "not_evaluated",
         "deployment": "not_performed",
     }
+    # A fingerprint selects the reviewed bytes. It cannot replace the attestations above.
+    # Use the frozen candidate after all network checks so expiry is evaluated at use.
+    if staging_fingerprint is not None:
+        match_staging_acceptance(
+            candidate, trusted_repository=repository, accepted_fingerprint=staging_fingerprint
+        )
+        report.update(staging_eligibility="eligible", image_digest=candidate.application.digest)
+    return report
 
 
 # Require public files and independently selected repository/run; never accept a pass flag.
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        description="Verify release provenance without deploying or granting staging acceptance."
+    parser = PrivateParser(
+        allow_abbrev=False,
+        description="Verify release provenance without deploying or granting staging acceptance.",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--directory", type=Path, help="Verify three already-downloaded public files")
@@ -349,14 +366,29 @@ def main(argv=None):
     )
     parser.add_argument("--repository", required=True)
     parser.add_argument("--run-id", type=int, required=True)
-    arguments = parser.parse_args(argv)
+    parser.add_argument(
+        "--staging-fingerprint",
+        help="Require staging eligibility for this reviewed SHA-256 fingerprint",
+    )
+    # Invalid operator inputs must never be echoed to shared Actions logs.
     try:
+        arguments = parser.parse_args(argv)
+    except ValueError:
+        parser.exit(2, "Invalid release verification arguments. See --help.\n")
+    try:
+        options = {
+            "repository": arguments.repository,
+            "run_id": arguments.run_id,
+            "staging_fingerprint": arguments.staging_fingerprint,
+        }
+        if arguments.staging_fingerprint is not None and not re.fullmatch(
+            r"[a-f0-9]{64}", arguments.staging_fingerprint
+        ):
+            raise ValueError("STAGING_CANDIDATE_MISMATCH")
         report = (
-            verify_run(repository=arguments.repository, run_id=arguments.run_id)
+            verify_run(**options)
             if arguments.download
-            else verify_release(
-                arguments.directory, repository=arguments.repository, run_id=arguments.run_id
-            )
+            else verify_release(arguments.directory, **options)
         )
     except (
         ValueError,
@@ -367,7 +399,22 @@ def main(argv=None):
         tarfile.TarError,
         subprocess.SubprocessError,
         RecursionError,
-    ):
+    ) as error:
+        # Report only fixed eligibility errors. Keep raw GitHub and CLI failures private.
+        guidance = {
+            "STAGING_CANDIDATE_MISMATCH": "Check the reviewed fingerprint and selected build.",
+            "STAGING_EXCEPTION_SCOPE_MISMATCH": "Select an approved SQLite exception release.",
+            "STAGING_EXCEPTION_EXPIRED": "Select a verified release with the SQLite fix.",
+        }
+        if (
+            arguments.staging_fingerprint is not None
+            and isinstance(error, ValueError)
+            and str(error) in guidance
+        ):
+            print(
+                json.dumps({"status": "fail", "code": str(error), "guidance": guidance[str(error)]})
+            )
+            return 1
         print(
             json.dumps(
                 {

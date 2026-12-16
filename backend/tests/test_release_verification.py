@@ -16,7 +16,7 @@ from otm.artifact_release import BUNDLE_FILES, ReleaseCandidate
 
 
 # Build a bounded public release with reproducible hashes and no real deployment/employee data.
-def release_files(tmp_path):
+def release_files(tmp_path, selected=None):
     schema = b'{"title":"SyntheticSettings"}'
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w", format=tarfile.USTAR_FORMAT) as archive:
@@ -28,7 +28,7 @@ def release_files(tmp_path):
     bundle = stream.getvalue()
     inventory = {"bomFormat": "CycloneDX", "components": [{"name": "synthetic"}]}
     sbom = json.dumps(inventory).encode()
-    raw = candidate().model_dump()
+    raw = (selected or candidate()).model_dump()
     raw.update(
         deployment_source_sha256=verify.sha256(bundle), settings_schema_sha256=verify.sha256(schema)
     )
@@ -66,9 +66,11 @@ def attestation(item, digest, predicate, inventory=None):
 
 
 # Observe every trusted CLI call; substitution exists only in tests, never the runtime interface.
-def github_fixture(tmp_path, monkeypatch):
-    item, inventory, files = release_files(tmp_path)
+def github_fixture(tmp_path, monkeypatch, selected=None):
+    item, inventory, files = release_files(tmp_path, selected)
     run, jobs = checkpoint()
+    run["repository"]["full_name"] = run["head_repository"]["full_name"] = item.repository
+    run["head_sha"] = item.source_sha
     build = {
         **run,
         "id": 2,
@@ -384,7 +386,7 @@ def test_gh_requires_existing_absolute_binary(monkeypatch, resolved):
 
 
 # A run download stays within a new private directory and reuses every existing signature check.
-def test_native_download_and_verify(tmp_path, monkeypatch):
+def test_native_download_and_verify(tmp_path, monkeypatch, capsys):
     item, _, files, calls, build, *_ = github_fixture(tmp_path, monkeypatch)
     original = verify.gh
     downloaded = []
@@ -412,7 +414,17 @@ def test_native_download_and_verify(tmp_path, monkeypatch):
     assert report["fingerprint"] == item.fingerprint
     assert len(downloaded) == 1 and not downloaded[0].exists()
     assert sum(call[0] == "attestation" for call in calls) == 4
-    assert verify.main(["--download", "--repository", item.repository, "--run-id", "2"]) == 0
+    args = ["--download", "--repository", item.repository, "--run-id", "2"]
+    assert verify.main(args) == 0
+    assert "staging_eligibility" not in json.loads(capsys.readouterr().out)
+    assert verify.main([*args, "--staging-fingerprint", item.fingerprint]) == 0
+    checked = json.loads(capsys.readouterr().out)
+    assert checked["staging_eligibility"] == "eligible"
+    assert checked["image_digest"] == item.application.digest
+    assert checked["deployment"] == "not_performed"
+    assert checked["staging_acceptance"] == "not_evaluated"
+    assert verify.main([*args, "--staging-fingerprint", "0" * 64]) == 1
+    assert json.loads(capsys.readouterr().out)["code"] == "STAGING_CANDIDATE_MISMATCH"
 
 
 # Reject untrusted publication metadata before any artifact extraction command can execute.
@@ -539,3 +551,106 @@ def test_download_selection_is_pinned(tmp_path, monkeypatch, field, value):
     monkeypatch.setattr(verify, "verify_release", lambda *args, **kwargs: report)
     with pytest.raises(ValueError, match="RELEASE_DOWNLOAD_BINDING_MISMATCH"):
         verify.verify_run(repository=item.repository, run_id=2)
+
+
+# The staging path must re-evaluate the signed marker after verification, even on retries.
+def test_staging_expiry_after_attestations(tmp_path, monkeypatch, capsys):
+    from datetime import UTC, datetime
+    from unittest.mock import patch
+
+    from test_artifact_release import marked_candidate
+
+    selected = marked_candidate("a085ee66df60907d5f929b84f4ba2d84f66a6d34")
+    item, _, _, calls, *_ = github_fixture(tmp_path, monkeypatch, selected)
+    args = ["--directory", str(tmp_path), "--repository", item.repository, "--run-id", "2"]
+    staging = [*args, "--staging-fingerprint", item.fingerprint]
+    with patch("otm.artifact_release.datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2026, 12, 29, 23, 59, 59, tzinfo=UTC)
+        assert verify.main(staging) == 0
+        assert json.loads(capsys.readouterr().out)["staging_eligibility"] == "eligible"
+        calls.clear()
+        clock.now.return_value = datetime(2026, 12, 30, tzinfo=UTC)
+        assert verify.main(staging) == 1
+        assert json.loads(capsys.readouterr().out)["code"] == "STAGING_EXCEPTION_EXPIRED"
+        assert sum(call[0] == "attestation" for call in calls) == 4
+        assert verify.main(args) == 0
+        assert "staging_eligibility" not in json.loads(capsys.readouterr().out)
+
+
+# Neither an empty selector nor a failed signature may fall back to a successful preflight.
+def test_staging_requires_fingerprint_and_signatures(tmp_path, monkeypatch, capsys):
+    item, *_ = github_fixture(tmp_path, monkeypatch)
+    args = [
+        "--directory",
+        str(tmp_path),
+        "--repository",
+        item.repository,
+        "--run-id",
+        "2",
+        "--staging-fingerprint",
+    ]
+    assert verify.main([*args, ""]) == 1
+    assert json.loads(capsys.readouterr().out)["code"] == "STAGING_CANDIDATE_MISMATCH"
+
+    # Reject even though the selector exactly matches the downloaded candidate.
+    def reject(*args, **kwargs):
+        raise ValueError("synthetic private attestation response")
+
+    monkeypatch.setattr(verify, "validate_attestation", reject)
+    assert verify.main([*args, item.fingerprint]) == 1
+    failure = capsys.readouterr().out
+    assert "private" not in failure
+    assert json.loads(failure)["code"] == "RELEASE_VERIFICATION_FAILED"
+
+
+# Preflight is manually selected on master and has no path to environment or cluster credentials.
+def test_staging_workflow_requires_eligibility():
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/deploy-staging.yml").read_text())
+    assert set(workflow[True]) == {"workflow_dispatch"}
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]
+    assert set(inputs) == {"build_run_id", "reviewed_fingerprint"}
+    assert all(spec["required"] and spec["type"] == "string" for spec in inputs.values())
+    assert set(workflow["jobs"]) == {"eligibility"}
+    job = workflow["jobs"]["eligibility"]
+    reference = yaml.safe_load(
+        (root / ".github/workflows/verify-application-release.yml").read_text()
+    )["jobs"]["verify"]
+    assert job["if"] == "github.ref == 'refs/heads/master'"
+    assert "environment" not in job and "continue-on-error" not in job
+    assert job["permissions"] == reference["permissions"]
+    assert job["steps"][:-1] == reference["steps"][:-1]
+    gate = job["steps"][-1]
+    assert gate["env"]["REVIEWED_FINGERPRINT"] == "${{ inputs.reviewed_fingerprint }}"
+    assert gate["env"]["BUILD_RUN_ID"] == "${{ inputs.build_run_id }}"
+    assert gate["env"]["EXPECTED_REPOSITORY"] == "${{ github.repository }}"
+    assert "continue-on-error" not in gate and "if" not in gate
+    assert gate["run"].strip() == (
+        "uv run --project backend python scripts/verify_application_release.py "
+        '--download --repository "$EXPECTED_REPOSITORY" --run-id "$BUILD_RUN_ID" '
+        '--staging-fingerprint "$REVIEWED_FINGERPRINT"'
+    )
+
+
+# Malformed manual selectors must stop before GitHub access without reflecting the supplied value.
+@pytest.mark.parametrize(
+    "run_id, fingerprint", [("private-input", "a" * 64), ("2", "--private-input")]
+)
+def test_preflight_redacts_invalid_arguments(run_id, fingerprint, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        verify.main(
+            [
+                "--download",
+                "--repository",
+                "example/otm",
+                "--run-id",
+                run_id,
+                "--staging-fingerprint",
+                fingerprint,
+            ]
+        )
+    assert exit_info.value.code == 2
+    output = capsys.readouterr()
+    assert "private-input" not in output.out + output.err

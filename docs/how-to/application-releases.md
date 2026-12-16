@@ -46,11 +46,36 @@ OTM image from the approved PR #67 or #68 squash with the exact
 for staging **before 00:00 UTC on December 30, 2026**. Use the existing digest and signed files
 unchanged. No rebuild is needed for this policy change.
 
-Until the deployment workflow calls the matcher, operators must check provenance, the trusted
-fingerprint and eligibility immediately before each staging rollout, retry or rollback.
+The [staging preflight](#staging-deployment-preflight) checks eligibility using the current UTC
+time. Recheck immediately before each rollout, retry or rollback, after any approval wait.
 At or after the cutoff, the matcher returns `STAGING_EXCEPTION_EXPIRED` even if the same
 image matched earlier. Select a patched, verified replacement. The cutoff does not stop running
 workloads. Normal environment approval is still required. This exception grants no production approval.
+
+## Staging deployment preflight
+
+[Staging deployment preflight](../../.github/workflows/deploy-staging.yml) runs manually from
+`master`. It has read-only GitHub permissions and ends after selection. It cannot contact OCI,
+run migrations, deploy workloads or record acceptance. Leave the infrastructure workflow separate.
+
+1. Review the successful publishing run and its independently [verified report](#verify-without-deploying).
+   Copy the numeric **build run ID** and the 64-character lowercase **fingerprint** of the
+   release descriptor. The image digest and Checkpoint run ID identify different objects.
+2. In Actions, run **Staging deployment preflight** on `master` with those two values.
+   The equivalent command is
+
+   ```sh
+   gh workflow run deploy-staging.yml --ref master \
+     -f build_run_id=BUILD_RUN_ID -f reviewed_fingerprint=REVIEWED_FINGERPRINT
+   ```
+
+3. Check for `staging_eligibility=eligible` and the expected `image_digest` in the JSON report.
+   A successful check applies only to that selection at that instant. The report keeps
+   `staging_acceptance=not_evaluated` and `deployment=not_performed`.
+
+A changed publishing attempt requires a fresh review. If the fingerprint or exception scope
+does not match, stop and verify the selected build. If the exception has expired, select a patched
+release. A failed signature, incomplete Checkpoint or missing artifact also stops the workflow.
 
 ## Download the three public files
 

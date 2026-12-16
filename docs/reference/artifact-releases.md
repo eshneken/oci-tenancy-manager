@@ -151,6 +151,19 @@ long-term descriptor/archive/SBOM and verified-attestation preservation remain p
 expired required evidence must stop selection/promotion. Never rebuild a nominally identical release
 silently and reuse its old acceptance; a rebuild is a new candidate requiring new verification.
 
+## Staging deployment preflight
+
+[deploy-staging.yml](../../.github/workflows/deploy-staging.yml) requires manual selection on
+`master` with a publishing run ID and reviewed release fingerprint. The workflow always passes
+`--staging-fingerprint` to the verifier. An empty or malformed fingerprint fails. The verifier
+checks the frozen descriptor against the selected repository, publishing attempt, Checkpoint,
+archive, image and attestations before calling `match_staging_acceptance` on those same bytes.
+The caller-provided fingerprint is a selection constraint, never proof of acceptance.
+
+Success adds `staging_eligibility` and `image_digest` to the ordinary integrity report.
+A failed check exits nonzero. The workflow has no environment or write authority.
+A future rollout must repeat the check after any approval wait and use only the verified digest.
+
 ## Content matching is not staging authorization
 
 `match_staging_acceptance(candidate, trusted_repository, accepted_fingerprint)` revalidates the
@@ -160,8 +173,8 @@ the current UTC time on each call. It rejects mismatched sources with
 `STAGING_EXCEPTION_SCOPE_MISMATCH` and rejects use at or after the shared scanner deadline
 with `STAGING_EXCEPTION_EXPIRED`. Clean candidates have no SQLite deadline. The signed descriptor
 and its fingerprint remain unchanged. It has no API/CLI accepting a pass boolean.
-The caller must first authenticate acceptance through the future trusted deployment/attestation
-verification workflow. This function does not verify signatures, approvals, OCI state, acceptance
+When matching a recorded staging acceptance, the caller must first authenticate that record
+through the future trusted deployment workflow. Preflight checks selection before acceptance. This function does not verify signatures, approvals, OCI state, acceptance
 run identity or success. No current candidate becomes staging-qualified merely by invoking it.
 
 ## Historical publisher source qualification (before the integrity consumer)

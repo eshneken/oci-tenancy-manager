@@ -6,8 +6,9 @@
 [Environment/release contract](../engineering-design/24-environments-and-promotion.md)
 
 These procedures describe the intended staging/production operations. The held infrastructure
-plan/review/apply workflows are implemented as source; live qualification remains pending. Application
-deployment workflows, hosted maintenance controls and environment links still need implementation and qualification.
+plan/review/apply workflows are implemented as source; live qualification remains pending. The staging application
+workflow checks release eligibility only. Rollout, hosted maintenance controls and environment
+links still need implementation and qualification.
 Before go-live, replace proposed entry-point names with actual links and tested instructions, and
 have an administrator other than the author complete each procedure in staging. If a referenced
 control is missing, stop; do not invent a CLI, edit database rows or bypass a protection rule.
@@ -61,10 +62,11 @@ Do not repeatedly click Run to resolve an uncertain operation. Inspect its actua
    automatically. Select only its completed trusted candidate and manually run the read-only hosted
    verifier; its integrity result does not establish staging acceptance or deployment.
    Record the release ID and immutable image/public-source identities. Do not use `latest`.
-   The deployment steps below remain proposed; OCI and durable-custody qualification remain Pending.
-2. Run `deploy-staging.yml` for that release ID. Check that the selected target is staging and that
-   email goes only to its approved test destination. The workflow validates compatibility, applies
-   any reviewed migrations once, drains old workers safely and deploys the candidate.
+2. Run the [staging deployment preflight](application-releases.md#staging-deployment-preflight)
+   with the publishing run ID and reviewed descriptor fingerprint. Stop here today. The workflow
+   checks eligibility only. The remaining rollout and acceptance steps are planned.
+   Before any future rollout, recheck eligibility after approvals, verify staging email routing,
+   validate compatibility, apply reviewed migrations once and drain old workers safely.
 3. Confirm the running image/platform identity matches the selected release. Verify sign-in,
    Tenancies/Organization views, database and worker readiness, applicable end-to-end journeys,
    required users/configuration/cost acquisition, notifications and scheduled-work health. Use only
