@@ -62,6 +62,10 @@ or a disabled verification mode. Live tests must validate certificate identity, 
 and runtime grants. A new secret version or changed reference is not a supported password-rotation
 procedure by itself; qualify provider/service behavior and use reviewed database credential rotation.
 
+Staging explicitly enables PostgreSQL Query Insights for seven days. This is separate
+from backup retention. Production keeps its existing service settings pending a retention
+decision; development has no managed database. Restrict access to query diagnostics.
+
 ## Discovery and version upgrades
 
 Terraform reads the exact `PostgreSQL.VM.Standard.E5.Flex` shape ID and active default

@@ -119,9 +119,10 @@ def context(environment, component, values, *, verify_exchange=False):
         raise ValueError("FIXED_INFRASTRUCTURE_TARGET_REQUIRED")
     repository = values.get("GITHUB_REPOSITORY", "")
     source = values.get("GITHUB_SHA", "")
+    if not verify_exchange and values.get("OTM_INFRASTRUCTURE_ENABLED") != "true":
+        raise ValueError("INFRASTRUCTURE_DISABLED")
     if (
-        (not verify_exchange and values.get("OTM_INFRASTRUCTURE_ENABLED") != "true")
-        or values.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+        values.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
         or values.get("GITHUB_REF") != "refs/heads/master"
         or re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None
         or values.get("GITHUB_WORKFLOW_REF")
@@ -1082,6 +1083,26 @@ def prepare_plan(environment, component, values):
         os.umask(previous_umask)
 
 
+# Only exact local validation codes may be public. Never forward parser or provider text.
+PREFLIGHT_GUIDANCE = {
+    "INFRASTRUCTURE_DISABLED": (
+        "For an approved run, set OTM_INFRASTRUCTURE_ENABLED to true in the target "
+        "GitHub environment. Leave apply disabled for planning."
+    ),
+    "PROTECTED_INFRASTRUCTURE_CONTEXT_REQUIRED": "Dispatch the workflow from master.",
+    "FIXED_INFRASTRUCTURE_TARGET_REQUIRED": "Check the fixed workflow environment and component.",
+    "INFRASTRUCTURE_INPUT_FIELDS_REJECTED": "Check fields in OTM_INFRASTRUCTURE_INPUTS_JSON.",
+    "INFRASTRUCTURE_TARGET_REJECTED": "Check target tenancy, region, environment and namespace.",
+    "HOSTED_DATABASE_ADMINISTRATOR_REQUIRED": "Check database_administrator.username.",
+    "ATLAS_SSO_REFERENCES_REQUIRED": "Check SSO references for the selected environment.",
+    "BOUNDED_JSON_REQUIRED": "Check OTM_INFRASTRUCTURE_INPUTS_JSON presence and size.",
+    "INVALID_INPUT_JSON": "Check OTM_INFRASTRUCTURE_INPUTS_JSON for malformed JSON.",
+    "TERRAFORM_REQUIRED": "Check the pinned Terraform installation and PATH.",
+    "GIT_REQUIRED": "Check the Git installation and PATH.",
+    "EXACT_WORKFLOW_SOURCE_REQUIRED": "Check that the checkout matches the dispatched commit.",
+}
+
+
 # Public diagnostics never include private values, command output, credentials or raw provider
 # errors.
 def main(argv=None):
@@ -1109,6 +1130,11 @@ def main(argv=None):
             "stage": error.stage if isinstance(error, PlanStageError) else "unknown",
             "guidance": "Use the failure stage to troubleshoot. No infrastructure was applied.",
         }
+        if isinstance(error, PlanStageError) and error.stage == "workflow_preflight":
+            cause = error.__cause__
+            code = "INVALID_INPUT_JSON" if isinstance(cause, json.JSONDecodeError) else str(cause)
+            if code in PREFLIGHT_GUIDANCE:
+                report.update(code=code, guidance=PREFLIGHT_GUIDANCE[code])
         if isinstance(error, PlanStageError) and error.http_status is not None:
             report["http_status"] = error.http_status
         print(json.dumps(report))
