@@ -34,7 +34,6 @@ locals {
   # Hosted provisioning spans service APIs. Keep authority bound to the workflow and its compartment.
   # Staging qualifies the managed edge first. Production requires separate authorization.
   gateway_statements = var.environment == "staging" ? [
-    "Allow ${local.workflow_grantee} to manage load-balancers ${local.hosted_scope}}",
     "Allow ${local.workflow_grantee} to manage api-gateways ${local.hosted_scope}}",
     "Allow ${local.workflow_grantee} to manage api-deployments ${local.hosted_scope}}",
     "Allow ${local.workflow_grantee} to read api-workrequests ${local.hosted_scope}}",

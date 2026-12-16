@@ -183,17 +183,12 @@ run "workload_identity_composition" {
 }
 
 run "gateway_handoff_composition" {
-  override_module {
-    target          = module.oke
-    override_during = plan
-    outputs         = { cluster = { id = "ocid1.cluster.oc1.iad.synthetic", worker_ips = ["10.81.4.5", "10.81.4.6", "10.81.4.7"] } }
-  }
   command = plan
   variables {
     gateway_enabled = true
   }
   assert {
-    condition     = output.ingress.environment == var.target.environment && output.ingress.compartment_ocid == var.hosting_compartment_ocid && output.ingress.https_allowed_cidrs == var.app_ingress_allowed_cidrs && toset(keys(oci_load_balancer_backend.worker)) == toset([for ip in module.oke.cluster.worker_ips : sha256(ip)]) && alltrue([for backend in oci_load_balancer_backend.worker : backend.port == 31080])
+    condition     = output.ingress.environment == var.target.environment && output.ingress.compartment_ocid == var.hosting_compartment_ocid && output.ingress.https_allowed_cidrs == var.app_ingress_allowed_cidrs && output.ingress.service.metadata.namespace == "otm-production" && output.ingress.service.metadata.annotations["oci.oraclecloud.com/compartment-id"] == var.hosting_compartment_ocid
     error_message = "The root must carry this environment's exact source policy and compartment."
   }
   assert {
@@ -208,26 +203,4 @@ run "database_password_generated_in_environment_vault" {
     condition     = oci_vault_secret.database_admin.enable_auto_generation && one(oci_vault_secret.database_admin.secret_generation_context).generation_type == "PASSPHRASE" && length(oci_vault_secret.database_admin.secret_content) == 0
     error_message = "Provision the database credential in Vault with no Terraform password input."
   }
-}
-
-run "reject_missing_worker" {
-  command = plan
-  variables { gateway_enabled = true }
-  override_module {
-    target          = module.oke
-    override_during = plan
-    outputs         = { cluster = { id = "ocid1.cluster.oc1.iad.synthetic", worker_ips = [] } }
-  }
-  expect_failures = [output.ingress]
-}
-
-run "reject_foreign_worker" {
-  command = plan
-  variables { gateway_enabled = true }
-  override_module {
-    target          = module.oke
-    override_during = plan
-    outputs         = { cluster = { id = "ocid1.cluster.oc1.iad.synthetic", worker_ips = ["192.0.2.1", "10.81.4.6", "10.81.4.7"] } }
-  }
-  expect_failures = [output.ingress]
 }

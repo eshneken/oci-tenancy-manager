@@ -4,20 +4,33 @@ Start with the [staging infrastructure workflow](infrastructure-plans.md) and th
 [network design](../engineering-design/25-https-ingress-and-certificates.md). Use the
 staging profile, region, compartment and cluster context. Do not publish live inputs or logs.
 
-1. Review the hosted bootstrap policy for managing gateways, deployments and load balancers
+1. Review the hosted bootstrap policy for managing gateways and deployments
    and reading gateway work requests. Plan and approve bootstrap separately before provisioning.
-2. Provision the managed pool first. Worker addresses must be known at plan time.
+2. Verify the cluster controller can create a private FLB, attach the designated NSG and use a reserved private IP.
    Enable `gateway_enabled` in the protected infrastructure JSON. The saved staging ingress switch maps to this field during migration. Supply only one boolean switch. Verify that the reserved address is unbound before the first gateway apply. Check `OTM_ALLOWED_CIDRS`
-   in the GitHub Environment. Review the plan for a retained reservation, private FLB, dedicated
+   in the GitHub Environment. Review the plan for a retained public address, reserved private address, dedicated
    subnets, stateful paired rules and removal of every legacy HTTP and direct edge-to-worker rule.
    Reject changes to the database, cluster, worker pool, development or unrelated resources.
 3. After approval and apply, inspect the API Gateway hostname, assigned IP, certificate, deployed
    routes and exact security groups. Check the subnet security lists too. Use the generated
    HTTPS origin. The previous external A record can be removed independently.
-4. Inspect the private load balancer named for the environment. Compare backend addresses with
-   the active node pool. After any node change, rerun the plan and reconcile membership. Without
-   a workload the backend health checks should fail. Use a disposable non-sensitive test Service
-   on NodePort 31080 with a successful `/health/ready` response before admitting real users.
+4. Only after separate deployment approval, verify the Terraform workspace and cluster identity.
+   Use the infrastructure root with the approved state. Extract only the Service into a private
+   file and inspect it before applying. Never log the full ingress output.
+
+   ```sh
+   umask 077
+   terraform output -json ingress | jq -e '.service | select(.kind == "Service" and .metadata.namespace == "otm-staging" and .metadata.name == "otm-edge")' > "$service_file"
+   kubectl --context "$staging_context" -n otm-staging apply --dry-run=server -f "$service_file"
+   ```
+
+   Set `service_file` to a new file under ignored `.local-dev` and `staging_context` to the
+   verified staging context. Confirm the private address, subnet and group and a free NodePort
+   31080. After review, submit the same command without the dry-run flag. Match the Service
+   status to the private reservation. Verify FLB node health on TCP 10256. Separately check application readiness through the gateway at
+   `/health/ready` against a non-sensitive workload with API labels and named HTTP port.
+   Do not create a second Service on that NodePort. During an approved worker change verify
+   automatic removal and registration without Terraform. Retain the Service across upgrades.
 5. From an approved source verify the certificate chain and hostname, root, nested static path,
    query preservation, expected methods and readiness. From an independent unapproved source
    require TCP 443 to fail before HTTP. Require port 80 to be unreachable from both. Verify

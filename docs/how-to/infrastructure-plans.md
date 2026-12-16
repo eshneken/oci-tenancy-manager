@@ -129,7 +129,7 @@ compartment and Ashburn region for each view.
 | Networking → Virtual Cloud Networks | Confirm approved ranges for HTTPS and Kubernetes, no public HTTP, and separate gateway and private load balancer groups. |
 | Developer Services → Kubernetes Clusters | Verify the configured version, three Ready ARM workers in distinct availability domains, private worker addresses, and IMDSv1 disabled on their backing instances. Check Falcon enrollment separately when custom bootstrap is supplied. |
 | Databases → PostgreSQL | Verify the database subnet, two instances, backup and maintenance windows, first backup and PITR window. Qualify pgAdmin through a short-lived Bastion session. |
-| Developer Services → API Gateway and Networking → Load Balancers | Check the Oracle hostname and the private flexible listener. |
+| Developer Services → API Gateway and Networking → Load Balancers | Check the Oracle hostname and private reservation. OKE creates the listener only after Service deployment. |
 
 Record the reviewed plan and apply run IDs and the Console evidence in private operator notes.
 Share only sanitized findings and counts in public workflow logs or repository comments.

@@ -78,29 +78,9 @@ output "database" {
 
 # Private gateway handoff; never upload actual addresses/NSG IDs as CI artifacts.
 output "ingress" {
-  precondition {
-    condition = !var.gateway_enabled || (length(local.workers) == var.oke.node_count && alltrue([
-      for ip in values(local.workers) : try(cidrhost("${ip}/${tonumber(split("/", var.vcn_cidr)[1]) + 6}", 0) == cidrhost(cidrsubnet(var.vcn_cidr, 6, 1), 0), false)
-    ]))
-    error_message = "Require the complete active worker inventory in the expected private subnet."
-  }
   value       = module.network.ingress
   sensitive   = true
-  description = "Exact firewall/address handoff, null while ingress infrastructure is disabled."
-}
-
-# Key by address so a replaced worker never causes unaffected backends to be recreated.
-# Only the hash is public as a Terraform instance key. The IP remains sensitive.
-locals {
-  workers = var.gateway_enabled ? { for ip in module.oke.cluster.worker_ips : sha256(ip) => ip } : {}
-}
-
-resource "oci_load_balancer_backend" "worker" {
-  for_each         = nonsensitive(toset(keys(local.workers)))
-  load_balancer_id = module.network.ingress.load_balancer_id
-  backendset_name  = module.network.ingress.backend_set_name
-  ip_address       = local.workers[each.key]
-  port             = 31080
+  description = "Gateway binding and private OKE Service manifest, null while ingress infrastructure is disabled."
 }
 
 output "database_bastion" {
