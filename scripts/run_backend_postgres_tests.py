@@ -15,7 +15,7 @@ from xml.etree.ElementTree import ParseError
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
-from docker_test_resources import MAILPIT_IMAGE, pull_test_image, remove_owned
+from docker_test_resources import MAILPIT_IMAGE, fixture_image, pull_test_image, remove_owned
 from process_groups import run_python_group
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -194,7 +194,7 @@ def start_database(container_name, label, owner, env, password):
             "POSTGRES_DB=otm_backend_test",
             "--publish",
             "127.0.0.1::5432",
-            IMAGE,
+            fixture_image(IMAGE),
         ],
         env=env,
         check=True,
@@ -263,8 +263,8 @@ def main(lane_name=None) -> int:
     launched = []
     try:
         if os.environ.get("GITHUB_ACTIONS") == "true":
-            pull_test_image(IMAGE)
-            pull_test_image(MAILPIT_IMAGE)
+            pull_test_image(fixture_image(IMAGE))
+            pull_test_image(fixture_image(MAILPIT_IMAGE))
         # Rebuild the exact locked frontend so browser tests cannot pass against stale assets.
         build_environment = {
             key: value

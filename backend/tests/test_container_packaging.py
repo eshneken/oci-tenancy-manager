@@ -300,7 +300,7 @@ def smoke_boundary(tmp_path, monkeypatch):
         monkeypatch.setattr(MODULE, "ROOT", project)
         monkeypatch.setattr(MODULE, "uuid4", lambda: identity)
         monkeypatch.setattr(MODULE, "docker", lambda: "synthetic-docker")
-        monkeypatch.setattr(MODULE, "setup", setup)
+        monkeypatch.setattr(MODULE, "setup_fixture", setup)
         monkeypatch.setattr(MODULE, "read_state", lambda _: state)
         monkeypatch.setattr(MODULE, "maintenance_engine", lambda *_: engine)
         monkeypatch.setattr(MODULE.subprocess, "run", run)

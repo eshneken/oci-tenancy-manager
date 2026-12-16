@@ -14,7 +14,7 @@ from uuid import uuid4
 import procrastinate
 import pyotp
 import pytest
-from docker_test_resources import remove_owned
+from docker_test_resources import fixture_image, remove_owned
 from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
@@ -187,7 +187,7 @@ def tls_database(tmp_path_factory):
                 "POSTGRES_DB=otm_backend_test",
                 "-p",
                 "127.0.0.1::5432",
-                IMAGE,
+                fixture_image(IMAGE),
             ],
             env=environment,
         )

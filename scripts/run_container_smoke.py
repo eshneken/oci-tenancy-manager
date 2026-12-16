@@ -12,11 +12,11 @@ import tomllib
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
-from docker_test_resources import remove_owned
+from docker_test_resources import fixture_image, remove_owned, setup_fixture
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
-from otm.local_development import database_url, docker, read_state, setup
+from otm.local_development import database_url, docker, read_state
 from otm.maintenance import maintenance_engine
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +39,7 @@ def scanner_image(manifest):
     return match.group(1)
 
 
-SCANNER = scanner_image(ROOT / "tools/trivy/Dockerfile")
+SCANNER = fixture_image(scanner_image(ROOT / "tools/trivy/Dockerfile"))
 
 
 # Read only the regular report emitted inside the scanner's dedicated mount.
@@ -218,7 +218,7 @@ def main():
         stage = "disposable-database"
         root = directory / "application"
         try:
-            setup(ROOT, root)
+            setup_fixture(ROOT, root)
         finally:
             # Capture the disposable identity before running any image probes or scanner.
             if (root / "state.json").is_file():

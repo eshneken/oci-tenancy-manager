@@ -1,9 +1,11 @@
 """Pinned image pulls and ownership-checked Docker cleanup for disposable test resources."""
 
 import json
+import os
 import re
 import subprocess
 import time
+from unittest.mock import patch
 
 MAILPIT_IMAGE = (
     "axllent/mailpit:v1.32.0@sha256:"
@@ -92,3 +94,22 @@ def pull_test_image(image):
         if reason != "TRANSIENT" or attempt == 2:
             raise RuntimeError("TEST_IMAGE_PULL_" + reason)
         time.sleep(2 ** (attempt + 1))
+
+
+# Some hosted Docker engines bypass daemon mirrors for pulls by digest. Change only the
+# registry for public test images and preserve the entire digest and repository path.
+def fixture_image(image):
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return image
+    repo, digest = image.split("@")
+    repo = repo.split(":")[0]
+    return "mirror.gcr.io/" + ("" if "/" in repo else "library/") + repo + "@" + digest
+
+
+# Exercise the real installer on hosted runners with the identical PostgreSQL digest.
+# Limit the registry substitution to this synchronous disposable setup call.
+def setup_fixture(project, root):
+    from otm import local_development
+
+    with patch.object(local_development, "IMAGE", fixture_image(local_development.IMAGE)):
+        local_development.setup(project, root)
