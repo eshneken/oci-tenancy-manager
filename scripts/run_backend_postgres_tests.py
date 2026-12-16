@@ -15,10 +15,10 @@ from xml.etree.ElementTree import ParseError
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
-from docker_test_resources import docker_failure, remove_owned
+from docker_test_resources import MAILPIT_IMAGE, docker_failure, pull_test_image, remove_owned
 from process_groups import run_python_group
 
-from otm.disposable_images import POSTGRES_IMAGE
+from otm.disposable_images import POSTGRES_IMAGE, verification_image
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT_ROOT / "backend"
@@ -41,6 +41,22 @@ def failing_test_identifiers(cases):
                     else "unknown",
                 }
             )
+            # Only emit fixed stage labels. JUnit text may contain private paths and credentials.
+            for error in case.findall("error"):
+                message = error.get("message", "")
+                for phase in ("setup", "teardown"):
+                    if message.startswith(f"failed on {phase}"):
+                        failing_tests[-1]["phase"] = phase
+                for stage in (
+                    "NETWORK_FAILED",
+                    "START_FAILED",
+                    "INSPECT_FAILED",
+                    "HTTP_NOT_READY",
+                    "SMTP_NOT_READY",
+                    "CLEANUP_FAILED",
+                ):
+                    if "MAIL_CAPTURE_" + stage in (error.text or ""):
+                        failing_tests[-1]["mail_capture"] = stage
     return failing_tests
 
 
@@ -246,6 +262,9 @@ def main(lane_name=None) -> int:
     env["POSTGRES_PASSWORD"] = password
     launched = []
     try:
+        if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+            pull_test_image(POSTGRES_IMAGE)
+            pull_test_image(verification_image(MAILPIT_IMAGE))
         # Rebuild the exact locked frontend so browser tests cannot pass against stale assets.
         build_environment = {
             key: value

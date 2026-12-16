@@ -210,7 +210,7 @@ run "staging_owns_exact_storage_only" {
   assert {
     condition = (
       alltrue([for statement in oci_identity_policy.workflow_platform[0].statements : !strcontains(statement, "manage load-balancers")]) &&
-      contains(oci_identity_policy.workflow_platform[0].statements, "Allow any-user to read api-workrequests in compartment otm-staging where all {${local.workflow_subject}}") &&
+      length([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, " api-")]) == 1 &&
       oci_identity_policy.workflow_platform[0].name == "otm-staging-github-platform" &&
       oci_identity_policy.workflow_platform[0].compartment_id == var.storage_policy.compartment_ocid &&
       length(oci_identity_policy.workflow_platform[0].statements) <= 50 &&
@@ -238,7 +238,7 @@ run "staging_owns_exact_storage_only" {
       alltrue([for operation in ["CreateVault", "CreateKey", "CreateSecret"] :
         anytrue([for statement in oci_identity_policy.workflow_platform[0].statements : strcontains(statement, "request.operation = '${operation}'")])
       ]) &&
-      alltrue([for family in ["virtual-network-family", "cluster-family", "instance-family", "bastion-family", "postgres-db-systems", "api-gateways", "api-deployments"] :
+      alltrue([for family in ["virtual-network-family", "cluster-family", "instance-family", "bastion-family", "postgres-db-systems", "api-gateway-family"] :
         contains(oci_identity_policy.workflow_platform[0].statements, "Allow any-user to manage ${family} in compartment otm-staging where all {${local.workflow_subject}}")
       ]) &&
       one([for statement in oci_identity_policy.workflow_platform[0].statements : statement if strcontains(statement, "read secret-bundles")]) ==
@@ -274,7 +274,7 @@ run "production_owns_its_settings" {
       length(oci_identity_domains_identity_propagation_trust.github) == 1 &&
       one(oci_identity_domains_identity_propagation_trust.github[0].client_claim_values) == "otm-infrastructure-production" &&
       alltrue([for statement in oci_identity_policy.workflow_platform[0].statements :
-        !can(regex(" (api-gateways|api-deployments|api-workrequests|load-balancers) ", statement))
+        !can(regex(" (api-[^ ]+|load-balancers) ", statement))
       ]) &&
       oci_identity_policy.workflow_platform[0].name == "otm-production-github-platform" &&
       alltrue([for statement in oci_identity_policy.workflow_platform[0].statements : strcontains(statement, "request.principal.ext_environment = 'production'") && strcontains(statement, "in compartment otm-production")]) &&

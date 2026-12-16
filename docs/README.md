@@ -101,7 +101,7 @@ Earlier dated preservation receipts remain historical evidence.
 | Former-owner retention/removal qualification | [Current workflow](reference/organization-workflows.md), [dated receipt](history/ownership-disposition-checkpoint-2026-11-07.md) |
 | Saved costs and user results | [Read compatibility and persistence](reference/README.md), [qualified fix](history/persisted-read-compatibility-checkpoint-2026-11-07.md) — membership changes retain compatible dated database observations |
 | Confirmed missing required-user notices | [Incident/routing model and full field dictionary](reference/required-user-alerts.md), [qualified checkpoint](history/required-user-alerts-checkpoint-2026-11-07.md) |
-| Local build cadence | [Targeted UI checks, full milestone/PR gates and the 15-minute budget](engineering-test-plan.md#current-local-cadence-and-integration-budget--9-november-2026) |
+| Local build cadence | [Targeted UI checks, Mailpit diagnostics, full milestone/PR gates and the 15-minute budget](engineering-test-plan.md#current-local-cadence-and-integration-budget--9-november-2026) |
 | Prior checkpoints | [Dated history](history/README.md) |
 
 OCI creation implementation and pending live boundary: [users, Vault and pinned baseline](reference/tenancy-onboarding.md#oci-creation-implementation-boundary--30-november-2026), with an [explicit IAM qualification proposal](how-to/laptop-oci-development.md#creation-workflow-iam-qualification-proposal).
@@ -295,7 +295,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 - [V1 NSG-only networking](how-to/nsg-only-networking.md) — approved no-Calico model, no NetworkPolicy objects, explicit optional SMTP egress and accurate boundary limits.
 
 
-- [Managed ingress](how-to/managed-ingress.md) and [network boundaries](engineering-design/25-https-ingress-and-certificates.md)
+- [Managed ingress and gateway permissions](how-to/managed-ingress.md) and [network boundaries](engineering-design/25-https-ingress-and-certificates.md)
 
 
 - [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — release failure diagnostics, candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.

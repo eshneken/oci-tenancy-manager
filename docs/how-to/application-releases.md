@@ -38,9 +38,9 @@ scanner reports and exception messages stay private.
 - At or after `push-ghcr`, a tag may exist without a complete release. Check the exact run and
   attempt, digest, signed artifacts and source revision before selecting a release.
 
-### One-release SQLite exception
+### Source-bound SQLite publication exception
 
-For the PR #67 squash only, a `publication_only_exception` entry records the approved Alpine
+Only for the approved PR #67 and #68 squash commits, a `publication_only_exception` entry records the approved Alpine
 SQLite finding if the ARM64 image contains `3.54.1-r0`. The signed `release.json` includes the same advisory ID under `publication_only_exception`. See the [exact limits](../reference/artifact-releases.md#sqlite-publication-exception).
 OTM uses PostgreSQL. The Python base image includes SQLite for the standard library.
 Keep this candidate out of deployment. Build and scan a patched replacement before staging.

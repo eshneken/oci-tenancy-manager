@@ -104,7 +104,8 @@ silently rebuild a selected release to make partial publication look complete.
 
 ### SQLite publication exception
 
-Only the protected PR #67 squash immediately following `badda8db` in the OTM repository may
+Only the protected PR #67 squash immediately following `badda8db` or the protected
+PR #68 squash immediately following `a085ee6` in the OTM repository may
 publish with the sole HIGH Alpine OS finding `CVE-2026-119586` on `sqlite-libs` `3.54.1-r0`,
 fixed in `3.54.1-r1`. Both probes reject the SQLite CLI on PATH. The shared scanner rule requires
 ARM64 image metadata and the exact package URL

@@ -128,6 +128,17 @@ subprocess timeout. The CI job keeps its 25-minute outer limit. Frontend unit/br
 because the runner’s `npm ci` replaces shared `frontend/node_modules`; concurrent writes caused
 ENOTEMPTY install failures and worker exits. Backend-only units/docs can remain independent.
 
+The hosted integration and security jobs use Docker’s registry mirror configuration on
+disposable runners only. Docker Hub remains the fallback for build layers. For explicit PostgreSQL,
+Mailpit and scanner pulls the test harness addresses the Google mirror directly with the
+original digest. Direct pulls have no Docker Hub fallback on a mirror cache miss. Local Docker settings are unchanged. Each hosted integration lane pulls the pinned PostgreSQL and Mailpit images
+before starting containers. Only transient download failures receive bounded retries.
+The disposable Mailpit fixture checks the inbox API and SMTP greeting plus NOOP before
+delivery. Readiness probes never submit mail. Cleanup verifies Docker labels and immutable
+IDs and retries only network removal rejected for active endpoints. A fixture error still
+fails the lane. CI reports the pytest phase and recognized Mailpit stage without publishing
+tracebacks, mail content or Docker output.
+
 ### Application coverage and historical transition
 
 The 95% merge gate applies to all current application source, including unimported modules, from

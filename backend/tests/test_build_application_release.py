@@ -407,7 +407,8 @@ def test_package_constraint_is_bounded(monkeypatch, capsys):
         "extra",
     ],
 )
-def test_sqlite_exception_is_single_release_only(tmp_path, monkeypatch, capsys, fault):
+@pytest.mark.parametrize("release", [67, 68])
+def test_sqlite_exception_requires_approved_release(tmp_path, monkeypatch, capsys, fault, release):
     from datetime import UTC, datetime
 
     scan_fixture(tmp_path, monkeypatch)
@@ -433,12 +434,19 @@ def test_sqlite_exception_is_single_release_only(tmp_path, monkeypatch, capsys, 
         "eshneken/oci-tenancy-manager" if fault != "repository" else "example/other",
     )
     monkeypatch.setenv("GITHUB_SHA", "1" * 40)
-    parent = "badda8db0995589707892703aef7d3584f5805ae" if fault != "parent" else "2" * 40
-    subject = (
-        "Diagnose OTM release failures and qualify the ARM64 runtime (#67)"
-        if fault != "subject"
-        else "unrelated"
-    )
+    if release == 67:
+        parent = "badda8db0995589707892703aef7d3584f5805ae"
+        subject = "Diagnose OTM release failures and qualify the ARM64 runtime (#67)"
+    else:
+        parent = "a085ee66df60907d5f929b84f4ba2d84f66a6d34"
+        subject = (
+            "Harden SMTP tests, consolidate staging gateway IAM and "
+            "scope ARM64 SQLite exception (#68)"
+        )
+    if fault == "parent":
+        parent = "2" * 40
+    if fault == "subject":
+        subject = "unrelated"
     monkeypatch.setattr(MODULE, "command", Mock(return_value=f"parent {parent}\n\n{subject}"))
     clock = Mock(wraps=datetime)
     clock.now.return_value = datetime(2026, 12, 30 if fault == "expired" else 29, tzinfo=UTC)

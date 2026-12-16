@@ -3,6 +3,12 @@
 import json
 import re
 import subprocess
+import time
+
+MAILPIT_IMAGE = (
+    "axllent/mailpit:v1.32.0@sha256:"
+    "0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498"
+)
 
 
 # Emit only fixed diagnostic categories. Docker stderr can contain signed URLs or private data.
@@ -74,3 +80,21 @@ def remove_owned(client, name, label, owner, *, kind="container", log_path=None)
     )
     subprocess.run(command, check=True, capture_output=True, timeout=30)
     return diagnostics_ok
+
+
+# Pull pinned test dependencies separately on fresh CI runners. Only transient downloads
+# can repeat. Never retry a container start, test, message submission or digest failure.
+def pull_test_image(image):
+    if not re.fullmatch(r"[a-z0-9./:-]+@sha256:[a-f0-9]{64}", image):
+        raise ValueError("TEST_IMAGE_PIN_REQUIRED")
+    for attempt in range(3):
+        try:
+            result = subprocess.run(["docker", "pull", image], capture_output=True, timeout=90)
+            if result.returncode == 0:
+                return
+            reason = docker_failure(result.stderr)
+        except subprocess.TimeoutExpired:
+            reason = "TRANSPORT"
+        if reason not in {"REGISTRY_UNAVAILABLE", "TRANSPORT"} or attempt == 2:
+            raise RuntimeError("TEST_IMAGE_PULL_" + reason)
+        time.sleep(2 ** (attempt + 1))
