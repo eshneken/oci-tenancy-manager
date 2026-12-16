@@ -106,7 +106,10 @@ silently rebuild a selected release to make partial publication look complete.
 
 Only the protected PR #67 squash immediately following `badda8db` in the OTM repository may
 publish with the sole HIGH Alpine OS finding `CVE-2026-119586` on `sqlite-libs` `3.54.1-r0`,
-fixed in `3.54.1-r1`. The publisher verifies the exact parent and squash subject. The exception
+fixed in `3.54.1-r1`. Both probes reject the SQLite CLI on PATH. The shared scanner rule requires
+ARM64 image metadata and the exact package URL
+`pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4`.
+The publisher verifies the exact parent and squash subject. The exception
 expires at 00:00 UTC on 30 December 2026 at the latest. The normal package upgrade takes the
 signed fix as soon as available. The log and signed descriptor record any use. Scan coverage and the signed SBOM
 remain mandatory. The exception grants no staging acceptance or deployment permission.

@@ -22,6 +22,8 @@ def main():
         expected = json.load(sys.stdin)
         assert os.geteuid() == 10001 and sys.version_info[:2] == (3, 12)
         assert sys.prefix == "/opt/venv" and shutil.which("openssl")
+        if shutil.which("sqlite3"):
+            raise RuntimeError("UNEXPECTED_SQLITE_CLI")
         assert importlib.util.find_spec("pytest") is None
 
         for module in ("otm.local_server", "otm.local_worker", "otm.maintenance"):

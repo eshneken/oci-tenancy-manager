@@ -87,7 +87,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Managed signing-key rotation local review](signing-key-rotation-runbook.md): newly onboarded simulated child, original schedule, guarded manual expedite and immutable history; use after confirmed installation.
 
-- [Container development](container-development.md) — installed image, private build-context checks and disposable image qualification
+- [Container development](container-development.md) — installed image, SQLite exception, private build-context checks and disposable image qualification
 
 - [Managed PostgreSQL foundation](managed-postgresql.md) — private two-node service, optional Bastion and pgAdmin, recovery policy and upgrade safeguards; live qualification pending
 

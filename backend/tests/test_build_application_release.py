@@ -342,6 +342,7 @@ def test_installed_contract_probe_is_inert(monkeypatch):
     assert arguments[:5] == ["docker", "run", "--rm", "--network", "none"]
     assert "--read-only" in arguments and "--env" not in arguments
     assert "/opt/venv/bin/python" in arguments
+    assert "UNEXPECTED_SQLITE_CLI" in arguments[-1]
 
 
 # Only bounded, syntactically valid advisory IDs may reach the hosted log on a blocked release.
@@ -412,7 +413,11 @@ def test_sqlite_exception_is_single_release_only(tmp_path, monkeypatch, capsys, 
     scan_fixture(tmp_path, monkeypatch)
     path = tmp_path / "application-scan.json"
     report = json.loads(path.read_text())
+    report["Metadata"] = {"ImageConfig": {"architecture": "arm64"}}
     item = {
+        "PkgIdentifier": {
+            "PURL": "pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4"
+        },
         "VulnerabilityID": "CVE-2026-119586" if fault != "id" else "CVE-2099-9999",
         "PkgName": "sqlite-libs" if fault != "package" else "other",
         "InstalledVersion": "3.54.1-r0" if fault != "version" else "3.54.0-r0",

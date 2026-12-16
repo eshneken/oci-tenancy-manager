@@ -120,7 +120,8 @@ configuration drift. Those remain separate implementation/staging milestones.
 The Security and publication lane also runs the [container smoke and exact-image scan](container-development.md).
 It builds without cache, verifies private build-context exclusion, installed/native compatibility and
 restricted disposable PostgreSQL behavior, then blocks on HIGH/CRITICAL image findings or missing
-OS/Python scan coverage. This adds no optional result, vulnerability-ignore policy or sixth check.
+OS/Python scan coverage. The only accepted finding is the
+[temporary ARM64 SQLite exception](container-development.md#temporary-sqlite-exception).
 Private image archives/logs/test credentials are not uploaded. Local ARM64 execution does not stand
 in for the Ubuntu runner's AMD64 image execution; hosted results must be verified before merge.
 

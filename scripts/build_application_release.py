@@ -16,7 +16,7 @@ from pathlib import Path
 import certifi
 from alembic.script import ScriptDirectory
 from docker_test_resources import docker_failure
-from run_container_smoke import SCANNER
+from run_container_smoke import SCANNER, reviewed_findings
 
 from otm.artifact_release import (
     BUNDLE_FILES,
@@ -108,18 +108,8 @@ def command(arguments):
 
 # Limit the operator-approved Alpine lag exception to the single protected squash after #66.
 # Read raw commit headers because a shallow checkout hides parents from git log.
-def sqlite_publication_exception(result, finding):
-    if (
-        result.get("Class") != "os-pkgs"
-        or result.get("Type") != "alpine"
-        or finding.get("VulnerabilityID") != "CVE-2026-119586"
-        or finding.get("PkgName") != "sqlite-libs"
-        or finding.get("InstalledVersion") != "3.54.1-r0"
-        or finding.get("FixedVersion") != "3.54.1-r1"
-        or finding.get("Severity") != "HIGH"
-        or os.environ.get("GITHUB_REPOSITORY") != "eshneken/oci-tenancy-manager"
-        or datetime.now(UTC) >= datetime(2026, 12, 30, tzinfo=UTC)
-    ):
+def sqlite_publication_exception():
+    if os.environ.get("GITHUB_REPOSITORY") != "eshneken/oci-tenancy-manager":
         return False
     commit = command(["git", "cat-file", "commit", os.environ["GITHUB_SHA"]])
     headers, _, message = commit.partition("\n\n")
@@ -183,48 +173,14 @@ def scan_image(tag, output, role):
         )
     ):
         raise ValueError("RELEASE_SCAN_COVERAGE_REQUIRED")
-    for result in results:
-        findings = result.get("Vulnerabilities")
-        if findings is not None and (
-            not isinstance(findings, list)
-            or any(not isinstance(item, dict) for item in findings)
-        ):
-            raise ValueError("RELEASE_SCAN_FINDINGS_INVALID")
-    findings = [
-        item for result in results for item in result.get("Vulnerabilities") or []
-    ]
-    accepted = ()
-    if len(findings) == 1:
-        result = next(result for result in results if result.get("Vulnerabilities"))
-        if sqlite_publication_exception(result, findings[0]):
-            accepted = ("CVE-2026-119586",)
+    accepted = reviewed_findings(report, datetime.now(UTC))
+    if accepted:
+        if role != "application" or not sqlite_publication_exception():
             print(
-                json.dumps(
-                    {
-                        "publication_only_exception": accepted,
-                        "package": "sqlite-libs-3.54.1-r0",
-                    }
-                )
+                json.dumps({"blocked_findings": len(accepted), "advisories": accepted})
             )
-    if findings and not accepted:
-        # Log only advisory IDs. Keep paths and package metadata private.
-        advisories = sorted(
-            {
-                item["VulnerabilityID"]
-                for item in findings
-                if isinstance(item.get("VulnerabilityID"), str)
-                and re.fullmatch(
-                    r"CVE-[0-9]{4}-[0-9]{4,12}|GHSA-(?:[a-z0-9]{4}-){2}[a-z0-9]{4}",
-                    item["VulnerabilityID"],
-                )
-            }
-        )
-        print(
-            json.dumps(
-                {"blocked_findings": len(findings), "advisories": advisories[:20]}
-            )
-        )
-        raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
+            raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
+        print(json.dumps({"publication_only_exception": accepted}))
     sbom = output / (role + ".cdx.json")
     stage("generate-sbom")
     command([*base, "--format", "cyclonedx", "--output", "/scan/" + sbom.name])
@@ -252,7 +208,9 @@ def export_source(output, source):
 # Probe the installed package without networking, credentials, a database or a listening server.
 def installed_contract(tag):
     code = (
-        "import hashlib,json; from alembic.script import ScriptDirectory; "
+        "import hashlib,json,shutil,sys; "
+        "shutil.which('sqlite3') and sys.exit('UNEXPECTED_SQLITE_CLI'); "
+        "from alembic.script import ScriptDirectory; "
         "from otm.hosted_database import migration_configuration; "
         "from otm.settings import ApplicationSettings; "
         "print(json.dumps({'schema_revision':ScriptDirectory.from_config("
