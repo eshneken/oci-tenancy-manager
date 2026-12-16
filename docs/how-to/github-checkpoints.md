@@ -57,7 +57,7 @@ disposable database. Both lanes must exit successfully and produce valid, nonemp
 reports without failures, errors or skips. Missing or timed-out evidence blocks merge.
 
 Integration, security and release jobs configure the disposable GitHub runner's Docker daemon
-to try `mirror.gcr.io` for Docker Hub images before falling back to Hub. The same digest pins
+to use the classic image store and try `mirror.gcr.io` for Docker Hub images before falling back to Hub. The same digest pins
 apply on both paths. GHCR access and local Docker settings are unchanged.
 
 For Docker startup failures, check the database runner’s `POSTGRES_START_*` error or the
