@@ -128,6 +128,12 @@ subprocess timeout. The CI job keeps its 25-minute outer limit. Frontend unit/br
 because the runner’s `npm ci` replaces shared `frontend/node_modules`; concurrent writes caused
 ENOTEMPTY install failures and worker exits. Backend-only units/docs can remain independent.
 
+The disposable Mailpit fixture checks the inbox API and SMTP greeting plus NOOP before
+delivery. Readiness probes never submit mail. Cleanup verifies Docker labels and immutable
+IDs and retries only network removal rejected for active endpoints. A fixture error still
+fails the lane. CI reports the pytest phase and recognized Mailpit stage without publishing
+tracebacks, mail content or Docker output.
+
 ### Application coverage and historical transition
 
 The 95% merge gate applies to all current application source, including unimported modules, from

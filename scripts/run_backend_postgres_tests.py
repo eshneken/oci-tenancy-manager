@@ -40,6 +40,22 @@ def failing_test_identifiers(cases):
                     else "unknown",
                 }
             )
+            # Only emit fixed stage labels. JUnit text may contain private paths and credentials.
+            for error in case.findall("error"):
+                message = error.get("message", "")
+                for phase in ("setup", "teardown"):
+                    if message.startswith(f"failed on {phase}"):
+                        failing_tests[-1]["phase"] = phase
+                for stage in (
+                    "NETWORK_FAILED",
+                    "START_FAILED",
+                    "INSPECT_FAILED",
+                    "HTTP_NOT_READY",
+                    "SMTP_NOT_READY",
+                    "CLEANUP_FAILED",
+                ):
+                    if "MAIL_CAPTURE_" + stage in (error.text or ""):
+                        failing_tests[-1]["mail_capture"] = stage
     return failing_tests
 
 

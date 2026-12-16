@@ -1,6 +1,7 @@
 """Real loopback SMTP capture, restricted native worker and HTTPS delivery/contact projections."""
 
 import json
+import smtplib
 import subprocess
 import time
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ from uuid import uuid4
 import httpx
 import pytest
 import tomli_w
+from docker_test_resources import remove_owned
 from sqlalchemy import select
 from test_baseline_authoring import content
 from test_organization_fixtures import envelope, example_config, example_records
@@ -41,31 +43,65 @@ IMAGE = (
 )
 
 
+# A successful inbox read alone does not establish that the SMTP listener accepts commands.
+# NOOP checks the greeting and command loop without submitting a message or retrying delivery.
+def wait_for_mailpit(url, smtp_port):
+    deadline = time.monotonic() + 15
+    stage = "HTTP"
+    with httpx.Client(trust_env=False, timeout=1) as client:
+        while time.monotonic() < deadline:
+            try:
+                if stage == "HTTP" and client.get(url + "/api/v1/messages").status_code == 200:
+                    stage = "SMTP"
+                if stage == "SMTP":
+                    with smtplib.SMTP("127.0.0.1", smtp_port, timeout=1) as smtp:
+                        if smtp.noop()[0] == 250:
+                            return
+            except (httpx.TransportError, OSError):
+                pass
+            time.sleep(0.1)
+    raise RuntimeError(f"MAIL_CAPTURE_{stage}_NOT_READY")
+
+
+# Docker can still report a detaching endpoint after container removal. Recheck ownership
+# each time and never force a disconnect or retry any other kind of Docker failure.
+def release_mail_network(network, marker):
+    for attempt in range(6):
+        try:
+            remove_owned("docker", network, "otm.test.mail", marker, kind="network")
+            return
+        except subprocess.CalledProcessError as exc:
+            if b"active endpoints" not in (exc.stderr or b"").lower() or attempt == 5:
+                raise
+            time.sleep(0.1 * 2**attempt)
+
+
 # A dedicated capture network has no configured relay; host ports bind loopback only.
 @pytest.fixture
 def mail_capture():
     marker = uuid4().hex
     name, network = "otm-mail-test-" + marker[:12], "otm-mail-net-" + marker[:12]
-    created = False
-    subprocess.run(
-        [
-            "docker",
-            "network",
-            "create",
-            "--label",
-            "otm.test.mail=" + marker,
-            network,
-        ],
-        check=True,
-        capture_output=True,
-    )
+    stage = "NETWORK"
     try:
+        subprocess.run(
+            [
+                "docker",
+                "network",
+                "create",
+                "--label",
+                "otm.test.mail=" + marker,
+                network,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        stage = "START"
         subprocess.run(
             [
                 "docker",
                 "run",
                 "--detach",
-                "--rm",
+                "--pull=missing",
                 "--name",
                 name,
                 "--label",
@@ -98,7 +134,7 @@ def mail_capture():
             check=True,
             capture_output=True,
         )
-        created = True
+        stage = "INSPECT"
         info = json.loads(subprocess.check_output(["docker", "inspect", name]))[0]
         assert info["Config"]["Labels"]["otm.test.mail"] == marker
         ports = info["NetworkSettings"]["Ports"]
@@ -108,23 +144,19 @@ def mail_capture():
             int(ports["8025/tcp"][0]["HostPort"]),
         )
         url = f"http://127.0.0.1:{ui_port}"
-        with httpx.Client(trust_env=False, timeout=3) as client:
-            for _ in range(50):
-                try:
-                    if client.get(url + "/api/v1/messages").status_code == 200:
-                        break
-                except httpx.TransportError:
-                    pass
-                time.sleep(0.1)
-            else:
-                raise RuntimeError("OWNED_MAIL_CAPTURE_NOT_READY")
+        wait_for_mailpit(url, smtp_port)
+        stage = "RUNNING"
         yield SimpleNamespace(smtp_port=smtp_port, url=url)
+    except subprocess.SubprocessError as exc:
+        if stage == "RUNNING":
+            raise
+        raise RuntimeError(f"MAIL_CAPTURE_{stage}_FAILED") from exc
     finally:
-        if created:
-            inspected = json.loads(subprocess.check_output(["docker", "inspect", name]))[0]
-            assert inspected["Config"]["Labels"]["otm.test.mail"] == marker
-            subprocess.run(["docker", "rm", "--force", name], check=True, capture_output=True)
-        subprocess.run(["docker", "network", "rm", network], check=True, capture_output=True)
+        try:
+            remove_owned("docker", name, "otm.test.mail", marker)
+            release_mail_network(network, marker)
+        except (subprocess.SubprocessError, ValueError, RuntimeError) as exc:
+            raise RuntimeError("MAIL_CAPTURE_CLEANUP_FAILED") from exc
 
 
 # Runtime configuration changes only this fixture's private installation and test mailbox profile.
