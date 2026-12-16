@@ -32,14 +32,13 @@ def release_files(tmp_path):
     raw.update(
         deployment_source_sha256=verify.sha256(bundle), settings_schema_sha256=verify.sha256(schema)
     )
-    for role in ("application", "caddy"):
+    for role in ("application",):
         raw[role]["sbom_sha256"] = verify.sha256(sbom)
     item = ReleaseCandidate.model_validate(raw)
     files = {
         "release.json": item.canonical_bytes(),
         "deployment-source.tar": bundle,
         "application.cdx.json": sbom,
-        "caddy.cdx.json": sbom,
     }
     for name, data in files.items():
         (tmp_path / name).write_bytes(data)
@@ -123,7 +122,7 @@ def test_verified_release_is_integrity_only(tmp_path, monkeypatch):
         "deployment": "not_performed",
     }
     checks = [call for call in calls if call[0] == "attestation"]
-    assert len(checks) == 6
+    assert len(checks) == 4
     for call in checks:
         assert call[call.index("--repo") + 1] == item.repository
         assert (
@@ -198,11 +197,11 @@ def test_public_candidate_tampering_rejected(tmp_path, monkeypatch, fault):
     if fault == "extra":
         (tmp_path / "unexpected.txt").write_text("unexpected")
     elif fault == "missing":
-        (tmp_path / "caddy.cdx.json").unlink()
+        (tmp_path / "application.cdx.json").unlink()
     elif fault == "symlink":
         target = tmp_path / "application.cdx.json"
         target.unlink()
-        target.symlink_to(tmp_path / "caddy.cdx.json")
+        target.symlink_to(tmp_path / "release.json")
     elif fault == "canonical":
         (tmp_path / "release.json").write_bytes(files["release.json"] + b"\n")
     elif fault == "source":
@@ -412,7 +411,7 @@ def test_native_download_and_verify(tmp_path, monkeypatch):
     report = verify.verify_run(repository=item.repository, run_id=2)
     assert report["fingerprint"] == item.fingerprint
     assert len(downloaded) == 1 and not downloaded[0].exists()
-    assert sum(call[0] == "attestation" for call in calls) == 6
+    assert sum(call[0] == "attestation" for call in calls) == 4
     assert verify.main(["--download", "--repository", item.repository, "--run-id", "2"]) == 0
 
 

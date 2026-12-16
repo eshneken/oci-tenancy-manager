@@ -47,9 +47,9 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Employee offboarding with OCI associations](real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — reviewed child actions, partial completion and operator recovery.
 - [Hosted administrator runbooks](hosted-administration.md) — design-stage application, infrastructure, combined/settings updates and backup/restore procedures; implementation and staging walkthrough required before live use
 - [Terraform state bootstrap](terraform-state-bootstrap.md) — operator setup, [exchange rollover](terraform-state-bootstrap.md#github-exchange-client-rollout), [GitHub identity policy ownership](terraform-state-bootstrap.md#domain-owned-github-identity-policy), [named development workflow subject](terraform-state-bootstrap.md#named-development-workflow-subject), [runtime application policy delegation](terraform-state-bootstrap.md#runtime-application-policy-delegation), and [hosted reader-policy permissions](terraform-state-bootstrap.md#hosted-reader-policy-writes)
-- [Network foundation](network-foundation.md) — subnet/routing/NSG source, private shared-input rendering and platform initialization; OKE/managed PostgreSQL and optional [held Caddy ingress](caddy-ingress.md) source; live qualification pending
+- [Network foundation](network-foundation.md) — subnet/routing/NSG source, private shared-input rendering and platform initialization; OKE/managed PostgreSQL and optional [held managed ingress](managed-ingress.md) source; live qualification pending
 - [Enhanced OKE and worker bootstrap](oke-foundation.md) — source-restricted public API, private ARM node/pod bindings, optional cloud-init via protected Environment variables and pending Falcon ARM64 qualification
-- [OKE traffic matrix](oke-network-traffic.md) — explicit control/CNI/DNS/egress rules, optional Caddy backend/health rules and pending job-specific admission
+- [OKE traffic matrix](oke-network-traffic.md) — explicit control/CNI/DNS/egress rules, optional private FLB backend/health rules and pending job-specific admission
 - [Platform versions and image selection](platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` pins, automatic image resolution, staging operator pins and private staging-to-production image handoff
 - [Pending credential-security qualification](real-oci-test-manifest.md#credential-security-lifecycles) — recovery-console CIDR boundary and 30-day automation-key retirement
 - [Local review: Required users and manual Check now](required-users-runbook.md) — fresh simulated create/import, result provenance and historical unqualified records; [inventory summary follow-up](required-users-runbook.md#inventory-summary-source-checkpoint) is ready in the upgraded main preview
@@ -110,9 +110,9 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [V1 NSG-only networking](nsg-only-networking.md) — network controls, relay inputs and pending live checks; pod policy engine deferred.
 
-- [Caddy HTTP-01 ingress review](caddy-ingress.md) — settings/network handoff, mixed-scope 14-object bundle and native evidence; approved narrow image-risk policy, continuous updates and pending live qualification.
+- [Managed ingress](managed-ingress.md) — inspect the HTTPS gateway, private listener and worker health.
 
-- [Application release review](application-releases.md) — manual or automatic four-file verification, qualified master-only Actions dispatch, required integration-lane results and publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
+- [Application release review](application-releases.md) — manual or automatic three-file verification, qualified master-only Actions dispatch, required integration-lane results and publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
 
 - [Review and apply an infrastructure plan](infrastructure-plans.md), including [one infrastructure plan per environment](infrastructure-plans.md#one-infrastructure-plan-and-apply-per-environment) — staging infrastructure scope and separate environment setup,
   private inputs, held plan/apply workflows, manual staging-test confirmation and single-attempt

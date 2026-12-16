@@ -109,7 +109,6 @@ def mock_hosted_variables(monkeypatch):
 def test_read_hosted_variables(monkeypatch, capsys, mock_hosted_variables, missing):
     secret_values = {
         "OTM_ALLOWED_CIDRS": "192.0.2.4/32",
-        "OTM_PUBLIC_HOSTNAME": "staging.example.test",
         "OTM_WORKER_CLOUD_INIT": "#!/bin/bash\ntrue\n",
         "OTM_STAGING_QUALIFIED_NODE_IMAGE": '{"synthetic":true}',
     }
@@ -203,13 +202,12 @@ def test_render_hosted_without_cloud_init(tmp_path, monkeypatch):
         "hosted_variables",
         lambda *_: {
             "OTM_ALLOWED_CIDRS": "192.0.2.4/32",
-            "OTM_PUBLIC_HOSTNAME": "staging.example.test",
         },
     )
     files, _ = module.render_inputs(tmp_path, inputs, values)
     assert "worker.tfvars.json" not in {path.name for path in files}
     rendered = json.loads((tmp_path / "inputs.tfvars.json").read_text())
-    assert rendered["ingress_hostname"] == "staging.example.test"
+    assert "ingress_hostname" not in rendered
     assert "identity_domain_url" not in rendered
 
 
@@ -1571,3 +1569,22 @@ def test_application_onboarding_permission_input(environment, value):
     else:
         with pytest.raises(ValueError, match="INFRASTRUCTURE_INPUT_FIELDS_REJECTED"):
             module.context(environment, "infrastructure", values)
+
+
+# The saved staging JSON migrates once without permitting conflicting switches or type coercion.
+@pytest.mark.parametrize(
+    "old,conflict", [(True, False), (False, False), ("true", False), (True, True)]
+)
+def test_saved_gateway_switch(old, conflict):
+    values = environment_values()
+    inputs = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
+    inputs["caddy_ingress_enabled"] = old
+    if conflict:
+        inputs["gateway_enabled"] = False
+    values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(inputs)
+    if conflict or type(old) is not bool:
+        with pytest.raises(ValueError, match="INFRASTRUCTURE_INPUT_FIELDS_REJECTED"):
+            module.context("staging", "infrastructure", values)
+    else:
+        normalized = module.context("staging", "infrastructure", values)
+        assert normalized["gateway_enabled"] is old and "caddy_ingress_enabled" not in normalized

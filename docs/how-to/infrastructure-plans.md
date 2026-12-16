@@ -44,11 +44,8 @@ readback/acceptance evidence. Use the
 Select three approved Ashburn availability domains and three private ARM nodes for both hosted
 profiles. Verify one worker in each AD, IMDSv2 success and IMDSv1 refusal on each, and Falcon
 inventory and health when the custom bootstrap is supplied. The first staging plan enables the
-private database Bastion. Supply the approved DNS name through `OTM_PUBLIC_HOSTNAME` and set
-`caddy_ingress_enabled=true` in the protected infrastructure inputs for the Caddy qualification.
-After an approved apply, run the disposable Caddy proof with the reviewed ingress handoff, publish
-only the external IPv4 A record, and confirm HTTP-01, allowed client HTTPS, and denied client HTTPS.
-Run a fresh Terraform plan while the OKE-created NLB is still attached and inspect any drift.
+private database Bastion. Set `gateway_enabled=true` for the [managed ingress](managed-ingress.md).
+The gateway supplies the staging hostname. No public DNS input is needed for this plan.
 
 Before approving apply, verify the plan receipt and review the private plan with authorized tools.
 Open the public plan workflow log separately and verify that CIDRs, cloud-init and encoded bytes,
@@ -129,10 +126,10 @@ compartment and Ashburn region for each view.
 | OCI Console view | Check after apply |
 | --- | --- |
 | Identity & Security → Compartments and Vault | Staging is a direct child compartment. Application and database provisioning use separate active Vaults and keys. |
-| Networking → Virtual Cloud Networks | The edge and API admission rules use the approved source ranges. Only the edge admits public TCP80 for HTTP-01. Worker, pod, database and Bastion subnets are private, and the Bastion endpoint reaches only database TCP5432. |
+| Networking → Virtual Cloud Networks | Confirm approved ranges for HTTPS and Kubernetes, no public HTTP, and separate gateway and private load balancer groups. |
 | Developer Services → Kubernetes Clusters | Verify the configured version, three Ready ARM workers in distinct availability domains, private worker addresses, and IMDSv1 disabled on their backing instances. Check Falcon enrollment separately when custom bootstrap is supplied. |
 | Databases → PostgreSQL | Verify the database subnet, two instances, backup and maintenance windows, first backup and PITR window. Qualify pgAdmin through a short-lived Bastion session. |
-| Networking → Network Load Balancers | After the disposable Caddy Service creates the NLB, verify it uses the reserved address and intended NSG. Check external DNS, HTTP-01 and allowed and denied HTTPS, then plan again with the NLB still attached. |
+| Developer Services → API Gateway and Networking → Load Balancers | Check the Oracle hostname and the private flexible listener. |
 
 Record the reviewed plan and apply run IDs and the Console evidence in private operator notes.
 Share only sanitized findings and counts in public workflow logs or repository comments.
@@ -185,7 +182,7 @@ objects as plan cleanup. No automated plan-retention service is introduced.
 
 ```sh
 uv run --project backend pytest -q backend/tests/test_infrastructure_plan.py \
-  backend/tests/test_infrastructure_apply.py backend/tests/test_caddy_image_policy.py
+  backend/tests/test_infrastructure_apply.py
 uv run --project backend python scripts/check_inline_docs.py
 uv run --project backend python scripts/check_design_docs.py
 bash scripts/check_infrastructure.sh

@@ -46,35 +46,22 @@ def candidates(directory):
             ROOT / "backend/config" / (environment + ".application.toml")
         ).read_text()
         raw += '\n[recovery_console]\nallowed_cidrs=["198.51.100.0/24"]\n'
-        for mode in ("simulated", "oci", "ingress"):
+        for mode in ("simulated", "oci", "feed"):
             candidate = raw
-            if mode in {"oci", "ingress"}:
+            if mode in {"oci", "feed"}:
                 candidate = 'provider_mode="oci"\n' + raw
                 candidate += (
                     '\n[oci]\nauth_method="oke_workload_identity"\n'
                     'region="us-ashburn-1"\ntenancy_ocid="ocid1.tenancy.oc1..synthetic"\n'
                 )
             options = {}
-            if mode == "ingress":
-                # Exercise public ingress and the separate internal feed selector together.
+            if mode == "feed":
                 candidate += (
                     '\n[local_auth]\nworkspace_id="fixture"\nissuer="urn:otm:fixture"\n'
-                    'max_failures=5\nfailure_window_seconds=60\ncooldown_seconds=60\n'
-                    'max_password_workers=1\n'
+                    "max_failures=5\nfailure_window_seconds=60\ncooldown_seconds=60\n"
+                    "max_password_workers=1\n"
                 )
-                candidate += '\n[hosted.ingress]\nacme_email="operator@example.test"\n'
-                options = {
-                    "org_feed": True,
-                    "caddy_image": "ghcr.io/example/caddy@sha256:" + "b" * 64,
-                    "ingress_network": {
-                        "environment": environment,
-                        "compartment_ocid": "ocid1.compartment.oc1..synthetic",
-                        "https_allowed_cidrs": ["198.51.100.0/24"],
-                        "reserved_ipv4": "203.0.113.80",
-                        "edge_subnet_ocid": "ocid1.subnet.oc1.iad.synthetic",
-                        "edge_nsg_ocid": "ocid1.networksecuritygroup.oc1.iad.synthetic",
-                    },
-                }
+                options["org_feed"] = True
             bundle = hosted_bundle(candidate, image, environment, **options)
             suffix = "" if mode == "simulated" else "-" + mode
             path = directory / (environment + suffix + ".json")
@@ -155,7 +142,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="otm-kubernetes-") as temporary:
             directory = Path(temporary)
             paths = candidates(directory)
-            validate(directory, paths, image, expected_valid=66, expected_invalid=0)
+            validate(directory, paths, image, expected_valid=54, expected_invalid=0)
             validate(
                 directory, ["invalid.json"], image, expected_valid=0, expected_invalid=1
             )
@@ -170,7 +157,7 @@ def main():
         print("KUBERNETES_SCHEMA_CHECK_FAILED")
         return 1
     print(
-        "Kubernetes schemas: 66 valid resources; strict invalid-field negative control passed."
+        "Kubernetes schemas: 54 valid resources; strict invalid-field negative control passed."
     )
     return 0
 

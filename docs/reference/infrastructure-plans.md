@@ -123,7 +123,7 @@ All settings below are documented configuration, not actual configured values.
 | `OTM_ALLOWED_CIDRS` | Hosted Environment variable; comma-separated canonical IPv4 CIDRs for HTTPS, kubectl, Bastion clients and recovery-console configuration |
 | `OTM_OKE_KUBERNETES_VERSION` | Variable; exact canonical reviewed `vMAJOR.MINOR.PATCH`; platform only |
 | `OTM_POSTGRESQL_VERSION` | Variable; reviewed two-digit managed major; platform only |
-| `OTM_PUBLIC_HOSTNAME` | Hosted Environment variable; lowercase DNS hostname for the Caddy handoff |
+| `OTM_PUBLIC_HOSTNAME` | Only required for the existing production callback check. Staging uses the generated gateway hostname. |
 | `OTM_WORKER_CLOUD_INIT` | Optional hosted Environment variable; Bash syntax checked without execution and base64-encoded only for OCI node metadata |
 | `OTM_STAGING_QUALIFIED_NODE_IMAGE` | Optional staging-only Environment variable read privately; JSON of at most 1,024 bytes with string fields `image_ocid`, `image_name`, and `kubernetes_version`. The exact Ashburn Oracle Linux ARM64 pin excludes the promotion pin and changes the reviewed input digest. |
 | `OTM_HOSTED_INPUT_READER_TOKEN` | Hosted Environment secret; fine-grained token bound to this repository with Environments read access, used only for the allowlisted Environment variable GETs |
@@ -144,7 +144,7 @@ Production requires `atlas_sso.callback_url` with an
 exact HTTPS origin from `OTM_PUBLIC_HOSTNAME` plus `/api/auth/sso/callback`, without query, fragment or port.
 
 Hosted JSON also accepts `vcn_cidr`, `oke`, `database_administrator`, `database`,
-`qualified_node_image`, `smtp_egress`, `caddy_ingress_enabled` and `database_bastion_enabled`.
+`qualified_node_image`, `smtp_egress`, `gateway_enabled` and `database_bastion_enabled`.
 `database_administrator` contains only `username`; the composed root supplies the Vault secret
 reference. Terraform validates each field. Authentication, versions, compartment, allowlist
 and cloud-init are rendered separately. The [staging example](../../infra/environments/staging/infrastructure/terraform.tfvars.example)
@@ -209,8 +209,7 @@ Complete-source backend unit validation passed 3,109 tests with 95.5339% line co
 modules; frontend unit validation passed 650 tests with 96.99% line coverage. The complete disposable
 PostgreSQL/native-worker/Playwright run passed 472 cases with zero failures, errors or skips and no
 persistent database use. Existing native Terraform mock suites and eight replacement guards passed.
-Native Caddy/ACME and image-policy checks passed with the same two approved findings and no blocked
-finding. Source/purpose, documentation links/contracts, publication and credential checks passed;
+Application image scans and publication checks remain required.
 independent security and documentation reviews closed their findings without scanner exceptions.
 
 The SDK-construction test uses actual generated keys and a synthetic session to construct the
@@ -251,7 +250,7 @@ workflow, test-result signature or automated staging-acceptance proof is authent
 Protected production Environment review remains separately required before credentials are minted.
 
 For hosted infrastructure, parity hashes the following effective saved-plan variables. complete `oke`, complete
-`database`, `oke_kubernetes_version`, `postgresql_version` and `caddy_ingress_enabled`. OKE
+`database`, `oke_kubernetes_version`, `postgresql_version` and `gateway_enabled`. OKE
 availability-domain lists are sorted after removing each tenancy-specific prefix before the last
 colon, so logical domain names/count and remaining OKE sizing/settings must agree. Other values
 such as target identity, VCN CIDR, Vault references, contacts, cloud-init and SMTP settings are not

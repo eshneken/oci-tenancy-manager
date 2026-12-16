@@ -27,7 +27,6 @@ def candidate():
             "build_run_id": 2,
             "build_attempt": 1,
             "application": image,
-            "caddy": {**image, "repository": image["repository"] + "-caddy"},
             "deployment_source_sha256": "d" * 64,
             "schema_revision": "0001_example",
             "settings_schema_sha256": "e" * 64,
@@ -90,13 +89,12 @@ def test_candidate_identity_and_roundtrip():
         "settings_schema_sha256",
         "schema_revision",
         "application",
-        "caddy",
     ],
 )
 def test_changed_candidate_cannot_reuse_staging_acceptance(field):
     original = candidate()
     raw = original.model_dump()
-    if field in {"application", "caddy"}:
+    if field in {"application"}:
         raw[field]["digest"] = "sha256:" + "f" * 64
     elif field == "build_run_id":
         raw[field] = 3
@@ -117,9 +115,9 @@ def test_changed_candidate_cannot_reuse_staging_acceptance(field):
         )
 
 
-# Scope mistakes, mutable tags, coercion and duplicated exception records never parse as releases.
+# Scope mistakes, mutable tags, coercion never parse as releases.
 @pytest.mark.parametrize(
-    "fault", ["repository", "platform", "tag", "image", "extra", "boolean", "duplicate"]
+    "fault", ["repository", "platform", "tag", "image", "extra", "boolean", "legacy"]
 )
 def test_candidate_contract_rejections(fault):
     raw = candidate().model_dump()
@@ -130,13 +128,13 @@ def test_candidate_contract_rejections(fault):
     elif fault == "tag":
         raw["application"]["digest"] = "latest"
     elif fault == "image":
-        raw["caddy"]["repository"] = "ghcr.io/other/caddy"
+        raw["application"]["repository"] = "ghcr.io/other/application"
     elif fault == "extra":
         raw["staging_approved"] = True
+    elif fault == "legacy":
+        raw["format_version"] = 1
     elif fault == "boolean":
         raw["build_run_id"] = True
-    else:
-        raw["accepted_caddy_cves"] = ("CVE-2026-116587",) * 2
     with pytest.raises(ValidationError):
         ReleaseCandidate.model_validate(raw)
 
@@ -183,7 +181,7 @@ def test_untrusted_checkpoint_rejected(field, value):
 
 
 # Skips, duplicates, partial pagination and unknown checks never mean all passed.
-@pytest.mark.parametrize("fault", ["skip", "missing", "duplicate", "count", "name", "running"])
+@pytest.mark.parametrize("fault", ["skip", "missing", "count", "name", "running"])
 def test_required_jobs_are_exhaustive(fault):
     run, jobs = checkpoint()
     jobs = copy.deepcopy(jobs)

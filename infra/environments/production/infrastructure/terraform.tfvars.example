@@ -60,6 +60,5 @@ atlas_sso = { corporate_idp_id = "dddddddddddddddddddddddddddddddd", callback_ur
 # Leave null/omitted until a real service destination is approved; never use an Internet-wide CIDR.
 # smtp_egress = { cidrs = ["192.0.2.80/32"], port = 587 }
 
-# Reviewed ingress enablement creates a retained reserved IPv4 and exact NSG rules, never DNS.
-caddy_ingress_enabled = false
-# Supply ingress_hostname via OTM_PUBLIC_HOSTNAME when enabling Caddy.
+# Enable only after the platform policy has gateway and load balancer grants.
+gateway_enabled = false

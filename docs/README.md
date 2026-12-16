@@ -71,7 +71,7 @@ Earlier dated preservation receipts remain historical evidence.
 | Hosted administrator updates, backup and restore | [Human-readable operating runbooks](how-to/hosted-administration.md) — design-stage procedures, pending staging qualification |
 | Atlas corporate sign-in and onboarding | [8445 pilot](reference/corporate-sso.md), [local milestone and hosted handoff](engineering-design/26-administrator-sso.md#local-milestone-and-hosted-handoff), [manual acceptance](how-to/real-oci-test-manifest.md#atlas-administrator-sso-and-onboarding) |
 | Terraform state foundation | [Implemented layout and mock-only tests](../infra/README.md), [operator bootstrap procedure](how-to/terraform-state-bootstrap.md), [named development workflow subject](how-to/terraform-state-bootstrap.md#named-development-workflow-subject) — live qualification pending |
-| Network foundation | [Subnets, routing, protected source allowlist and private-input renderer](how-to/network-foundation.md) — OKE and managed PostgreSQL source attached; optional [held Caddy ingress](how-to/caddy-ingress.md) and live qualification documented separately |
+| Network foundation | [Subnets, routing, protected source allowlist and private-input renderer](how-to/network-foundation.md) — OKE and managed PostgreSQL source attached; optional [held managed ingress](how-to/managed-ingress.md) and live qualification documented separately |
 | Enhanced OKE, worker initialization and sensor | [Cluster/pool fields and private cloud-init procedure](how-to/oke-foundation.md), [NSG traffic matrix](how-to/oke-network-traffic.md) — live ARM64 sensor, deployment and connectivity qualification pending |
 | Hosting compartment | [Protected environment input and single-compartment placement](how-to/hosting-compartment.md) — required reference in all infrastructure roots; live tenancy value pending |
 | Vault custody foundation | [Single-compartment Vaults, software-protected keys and scoped database-reader IAM](how-to/vault-foundation.md) — source implemented; ingestion/effective permissions and live qualification pending |
@@ -295,9 +295,8 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 - [V1 NSG-only networking](how-to/nsg-only-networking.md) — approved no-Calico model, no NetworkPolicy objects, explicit optional SMTP egress and accurate boundary limits.
 
 
-- [Caddy HTTP-01 ingress](how-to/caddy-ingress.md) and [accepted design](engineering-design/25-https-ingress-and-certificates.md) — held source and portable, hardened local Pebble protocol tests; [rebuilt image policy](reference/caddy-security-exceptions.md) with zero exceptions and continuous official-update checks; hosted execution and live qualification remain pending.
+- [Managed ingress](how-to/managed-ingress.md) and [network boundaries](engineering-design/25-https-ingress-and-certificates.md)
 
-- [Caddy image security](reference/caddy-security-exceptions.md) — patched dependency build, scan policy, continuous upstream checks and historical official-image exceptions.
 
 - [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
 

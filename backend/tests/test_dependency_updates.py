@@ -51,8 +51,6 @@ def test_update_configuration_covers_actual_manifests():
         "/",
         "/tools/trivy",
         "/tools/kubeconform",
-        "/tools/caddy",
-        "/tools/pebble",
     }
     for directory in docker["directories"]:
         assert (ROOT / directory.lstrip("/") / "Dockerfile").is_file()

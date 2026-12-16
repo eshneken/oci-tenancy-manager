@@ -206,7 +206,7 @@ separate CSS component framework. HTML/CSS are web standards rather than additio
 
 | Technology | How we use it |
 | --- | --- |
-| [Caddy](https://caddyserver.com/) / [Pebble](https://github.com/letsencrypt/pebble) | Separate digest-pinned HTTP-01 TLS ingress source and isolated local ACME test CA; [two exact image-risk exceptions require continuous official updates](docs/reference/caddy-security-exceptions.md). Neither is installed in the Python app image. |
+| [OCI API Gateway](docs/how-to/managed-ingress.md) | Hosted HTTPS with a private flexible load balancer |
 | [Kubeconform](https://github.com/yannh/kubeconform) | Strict Kubernetes schema checks for synthetic staging/production workload bundles, including an invalid-field rejection control; runs separately from the application image. |
 | [Trivy](https://trivy.dev/) | Scans the exact final image's OS/Python packages; HIGH/CRITICAL findings or unavailable/incomplete scans block qualification. |
 | [Gitleaks](https://github.com/gitleaks/gitleaks) | Scans the publication candidate for exposed credentials. |

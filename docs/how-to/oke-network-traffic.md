@@ -30,19 +30,14 @@ provide Kubernetes namespace/role isolation. V1 intentionally uses no pod policy
 do not filter link-local traffic, so resolver rule entries do not block metadata HTTP. Least-privilege
 workload/instance identity, IMDSv1 disabled and live metadata/network checks remain required.
 
-Only Edge and API subnets allow public IPs and use an internet gateway. Nodes/Pods use NAT and a
+Only Edge, Gateway and API subnets allow public IPs and use an internet gateway. Nodes/Pods use NAT and a
 regional service gateway. Database has only the service route. No IPv6, inbound SSH or external
 TCP12250/TCP10250 is configured. The globally addressed ICMP exception is restricted to the precise
 fragmentation-needed message. No unrestricted public TCP/UDP ingress exists.
 
-The Edge NSG is not yet attached to a live application load balancer. The optional
-[Caddy HTTP-01 source](caddy-ingress.md) now defines exact edge-to-node TCP 31080/31443 backend and
-TCP 32081 health rules when `caddy_ingress_enabled=true`, with paired stateful egress/ingress.
-The default false adds none of those rules or the protected reserved IPv4 address. Public TCP 80
-is challenge-only at Caddy; edge TCP 443 retains the approved human source union. The NLB Service
-disables controller-managed security-rule changes and requires the exact private handoff. Do not
-pre-open a general NodePort range. Effective unions, NLB source NAT/controller/health behavior and
-exact image-policy/native validation remain qualification prerequisites; no live ingress is created by source checks.
+The gateway accepts TCP 443 from approved sources and forwards to the private FLB on TCP 8080.
+The FLB uses TCP 31080 on the node group for requests and readiness probes.
+See [managed ingress](managed-ingress.md) for tests and membership refresh.
 
 The implementation follows the VCN-native branch of [Oracle's network requirements](https://docs.oracle.com/en-us/iaas/Content/ContEng/Concepts/contengnetworkconfig.htm)
 and [public-endpoint examples](https://docs.oracle.com/en-us/iaas/Content/ContEng/Concepts/contengnetworkconfigexample.htm).

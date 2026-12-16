@@ -283,7 +283,7 @@ def parity(plan, environment):
                 "database",
                 "oke_kubernetes_version",
                 "postgresql_version",
-                "caddy_ingress_enabled",
+                "gateway_enabled",
             )
         }
         common["application_tenancy_onboarding"] = variables.get(

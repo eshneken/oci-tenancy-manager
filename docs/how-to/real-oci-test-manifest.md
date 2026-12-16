@@ -21,7 +21,7 @@ independent recovery access. This manifest does not itself authorize live resour
 | --- | --- | --- |
 | Terraform state bootstrap | [Private bucket, target identity, local-state custody and future backend qualification](#terraform-state-bootstrap); mock plans are not live authorization or recovery evidence. | Pending |
 | Atlas administrator SSO and onboarding | [8445 smoke test and staged qualification](#atlas-administrator-sso-and-onboarding). | Pending hosted qualification |
-| App source allowlist | [Shared ingress contract](../engineering-design/06-platform-and-delivery.md#shared-inbound-source-allowlist--13-november-2026): permit HTTPS from each approved range/host and deny unapproved sources for UI and API. Inspect all NSG/security-list/controller rules for broad unions; reject missing/invalid input and ensure no alternate endpoint, NodePort, IPv6 or forwarded-header bypass. Qualify shared recovery-console propagation and lockout-safe updates independently. Network/allowlist and optional Caddy ingress source are implemented; full deployment/activation and effective live enforcement remain Pending. | Pending |
+| App source allowlist | [Shared ingress contract](../engineering-design/06-platform-and-delivery.md#shared-inbound-source-allowlist--13-november-2026): permit HTTPS from each approved range/host and deny unapproved sources for UI and API. Inspect all NSG/security-list/controller rules for broad unions; reject missing/invalid input and ensure no alternate endpoint, NodePort, IPv6 or forwarded-header bypass. Qualify shared recovery-console propagation and lockout-safe updates independently. Network/allowlist and optional managed ingress source are implemented; full deployment/activation and effective live enforcement remain Pending. | Pending |
 | Network foundation | [Source and operator procedure](#network-foundation): actual private subnet flags, closed default/attached lists, routing/service prefix, deployment runner reachability, pod-to-database NSG identity and state separation. | Pending |
 | Enhanced OKE and private worker bootstrap | [Cluster, launch metadata, sensor and public-API qualification](#enhanced-oke-and-worker-bootstrap). ARM64 sensor compatibility is unknown and must be established before application deployment. | Pending |
 | Secret version retention and cleanup | [Cleanup qualification](#secret-version-retention-and-cleanup): exact binding/IAM, keep-five retention, protected versions, conditional scheduling, quota pressure and actual purge. | Pending |
@@ -194,14 +194,14 @@ Status: **Pending**. [OKE/bootstrap source procedure](oke-foundation.md) and
   zero unavailable, sufficient pod IPs, non-forced draining and restored sensor health on every node.
 - Qualify owned deployment `/32` admission, job identity/RBAC and cleanup after success/failure/
   interruption. No job admission or full GitHub CIDR rule is supplied by this source slice.
-- Qualify the optional [Caddy/NLB backend/health rules and controller annotations](caddy-ingress.md), managed
+- Qualify the optional [managed gateway and private listener rules](managed-ingress.md), managed
   database/TLS, scoped [workload IAM](oke-workload-identity.md) and held application manifests before marking the full app deployable. Their source exists; full launch composition and activation remain pending.
 
 ## Network foundation
 
 Status: **Pending**. [Implemented source and offline operator guide](network-foundation.md) add
 network resources and the shared private-input renderer. The platform roots now also compose the
-OKE cluster/workers, managed PostgreSQL and workload Vault-read IAM described above. Optional Caddy ingress adds reserved-IP/NSG source and a held NLB renderer; no runner is included and no application is activated. No live
+OKE cluster/workers, managed PostgreSQL and workload Vault-read IAM described above. No live
 resource was created during source qualification. Native mocks verify plans only.
 
 - Independently verify live target identity/compartment ancestry and regional service-prefix lookup;
@@ -785,12 +785,12 @@ Pending Enhanced OKE access: confirm both role service accounts can exchange pro
 
 ## NSG-only V1 network boundary
 
-Pending staging: verify effective union of attached NSGs/security lists/routes; inbound allowlists; private PostgreSQL TCP5432; OKE/CNI/proxymux and regional/public HTTPS paths; the implemented optional [Caddy load-balancer backend/health paths](caddy-ingress.md), after approved staging activation. Confirm no Atlas NetworkPolicy or policy-engine installation is expected; do not claim role/namespace network isolation. Audit actual metadata reachability, IMDSv1 disabled and node IAM lacking unintended Vault/parent privileges; NSGs do not filter link-local traffic. For SMTP, qualify approved relay IPs/port, matching app settings, verified TLS, routing and blocked unapproved destinations outside any other allowed rule. Removing an explicit relay rule must not be misreported as denying a broader overlapping OSN/CNI rule. See [approved source contract](nsg-only-networking.md).
+Pending staging: verify effective union of attached NSGs/security lists/routes; inbound allowlists; private PostgreSQL TCP5432; OKE/CNI/proxymux and regional/public HTTPS paths; the implemented optional [managed gateway load-balancer backend/health paths](managed-ingress.md), after approved staging activation. Confirm no Atlas NetworkPolicy or policy-engine installation is expected; do not claim role/namespace network isolation. Audit actual metadata reachability, IMDSv1 disabled and node IAM lacking unintended Vault/parent privileges; NSGs do not filter link-local traffic. For SMTP, qualify approved relay IPs/port, matching app settings, verified TLS, routing and blocked unapproved destinations outside any other allowed rule. Removing an explicit relay rule must not be misreported as denying a broader overlapping OSN/CNI rule. See [approved source contract](nsg-only-networking.md).
 
 
-## External DNS and Caddy certificates
+## Managed ingress
 
-Pending remaining release gates and domain/OCI access; targeted policy/native checks pass with two accepted findings and zero blocked findings: HTTP-01 is selected. Qualify external IPv4 A routing to the reserved address, real Let's Encrypt issuance/renewal, ordinary HTTP 404/no redirect/no app proxying, active challenge-only 80 and allowed/denied 443 through the exact edge NSG. Verify controller rule-management annotations, NLB source NAT/Local behavior, overwritten forwarding headers and API proxy trust, private NodePort/backend/health paths, infrastructure-owned StorageClass bootstrap, CSI encryption/nonroot ownership/placement and certificate/account-state backup/restore. Validate TLS/app health independently of TCP health. Keep separate environment state; do not publish AAAA or silently select a DNS plugin/alternative CA. Local Pebble protocol evidence is not public-CA or OCI qualification; the two exact official-Caddy DoS findings have owner-approved scoped exceptions, while any other/new HIGH/CRITICAL finding still blocks. No live deployment follows from the risk acceptance. See [design](../engineering-design/25-https-ingress-and-certificates.md) and [source review](caddy-ingress.md).
+Pending. Follow the [gateway qualification](managed-ingress.md), including independent denied-source checks before application launch.
 
 ## Immutable ARM64 release artifacts
 
@@ -809,9 +809,9 @@ passed; unexercised variants and the remaining hosted/OCI boundaries are Pending
 
 - Qualify the protected-master Checkpoint follow-on with exact standard SHA context and independent
   run/five-job API validation. Deny forks/PR/manual/spoofed runs, stale source and partial job evidence.
-- On the actual native ARM runner, build each app/Caddy image once, inspect architecture/installed
+- On the actual native ARM runner, build each application image once, inspect architecture/installed
   migration/settings contract, scan saved image bytes with OS/language coverage and produce SBOMs.
-  App findings have no exception; recheck the exact approved Caddy policy and current official release.
+  Reject high or critical application findings.
 - Verify GHCR tag-to-digest/manifest identity and permissions, standard image/descriptor/public-source
   provenance and image-bound SBOM attestations. Verify expected repository/workflow/ref/source and
   exact subjects from trusted records; a matching JSON hash or arbitrary signed artifact is insufficient.

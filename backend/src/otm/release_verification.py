@@ -22,7 +22,7 @@ from otm.artifact_release import BUNDLE_FILES, ReleaseCandidate, Repository, val
 PROVENANCE = "https://slsa.dev/provenance/v1"
 SBOM = "https://cyclonedx.org/bom"
 BUILD_WORKFLOW = ".github/workflows/build-application.yml"
-RELEASE_FILES = ("release.json", "deployment-source.tar", "application.cdx.json", "caddy.cdx.json")
+RELEASE_FILES = ("release.json", "deployment-source.tar", "application.cdx.json")
 # Read/parsed inputs and CLI responses are capped at 16 MiB; subprocess output first uses disk.
 MAX_BYTES = 16 * 1024 * 1024
 
@@ -179,7 +179,7 @@ def require_github_cli():
 
 
 # Download only the exact successful run/attempt artifact into a fresh private disposable directory.
-# Native gh handles extraction; no downloaded code is executed and all four files are reverified.
+# Native gh handles extraction; no downloaded code is executed and all three files are reverified.
 def verify_run(*, repository, run_id):
     repository = TypeAdapter(Repository).validate_python(repository)
     if type(run_id) is not int or run_id < 1:
@@ -221,7 +221,7 @@ def verify_release(directory, *, repository, run_id):
         raise ValueError("RELEASE_PUBLIC_FILES_REQUIRED")
     # Freeze the public bytes once; verification must not reread a changing downloaded directory.
     files = {name: read_public_file(directory / name) for name in RELEASE_FILES}
-    parse_json(files["release.json"])  # Check duplicate keys before strict JSON-mode tuple parsing.
+    parse_json(files["release.json"])  # Check duplicate keys before strict model validation.
     candidate = ReleaseCandidate.model_validate_json(files["release.json"])
     if files["release.json"] != candidate.canonical_bytes():
         raise ValueError("RELEASE_DESCRIPTOR_NOT_CANONICAL")
@@ -260,7 +260,7 @@ def verify_release(directory, *, repository, run_id):
         raise ValueError("RELEASE_CHECKPOINT_ID_MISMATCH")
     validate_source(files["deployment-source.tar"], candidate)
     inventories = {}
-    for role in ("application", "caddy"):
+    for role in ("application",):
         image = getattr(candidate, role)
         content = files[role + ".cdx.json"]
         inventory = parse_json(content)
@@ -283,7 +283,7 @@ def verify_release(directory, *, repository, run_id):
             path = Path(work) / name
             path.write_bytes(files[name])
             subjects.append((str(path), sha256(files[name]), PROVENANCE, None))
-        for role in ("application", "caddy"):
+        for role in ("application",):
             image = getattr(candidate, role)
             uri = "oci://" + image.repository + "@" + image.digest
             subjects.extend(
@@ -341,7 +341,7 @@ def main(argv=None):
         description="Verify release provenance without deploying or granting staging acceptance."
     )
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--directory", type=Path, help="Verify four already-downloaded public files")
+    mode.add_argument("--directory", type=Path, help="Verify three already-downloaded public files")
     mode.add_argument(
         "--download",
         action="store_true",

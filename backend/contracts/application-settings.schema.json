@@ -40,22 +40,6 @@
       "title": "BrandingSettings",
       "type": "object"
     },
-    "CaddyIngressSettings": {
-      "additionalProperties": false,
-      "properties": {
-        "acme_email": {
-          "maxLength": 254,
-          "minLength": 1,
-          "title": "Acme Email",
-          "type": "string"
-        }
-      },
-      "required": [
-        "acme_email"
-      ],
-      "title": "CaddyIngressSettings",
-      "type": "object"
-    },
     "CostPolicy": {
       "additionalProperties": false,
       "properties": {
@@ -167,17 +151,6 @@
           "minimum": 1,
           "title": "Database Pool Size",
           "type": "integer"
-        },
-        "ingress": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CaddyIngressSettings"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         },
         "organization_source": {
           "anyOf": [

@@ -1,7 +1,7 @@
 # Terraform infrastructure
 
 The implementation supplies the **state-bucket bootstrap, network, Enhanced OKE, managed PostgreSQL and Vault custody source**. Staging
-and production use separate roots and separate tenancies. Optional [held Caddy/NLB source](../docs/how-to/caddy-ingress.md) and scoped workload Vault-read IAM are implemented. Held [plan/review/apply workflow/federation source](../docs/how-to/infrastructure-plans.md) is implemented; activation, live apply qualification and application deployment/promotion remain separate. A reviewed hosted platform apply can create managed ARM nodes with launch metadata that explicitly disables IMDSv1. The held hosted source is covered by local mock checks.
+and production use separate roots and separate tenancies. Optional [held managed gateway source](../docs/how-to/managed-ingress.md) and scoped workload Vault-read IAM are implemented. Held [plan/review/apply workflow/federation source](../docs/how-to/infrastructure-plans.md) is implemented; activation, live apply qualification and application deployment/promotion remain separate. A reviewed hosted platform apply can create managed ARM nodes with launch metadata that explicitly disables IMDSv1. The held hosted source is covered by local mock checks.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -127,7 +127,7 @@ it validates the binding without claiming acceptance/provenance or implementing 
 
 ## Managed PostgreSQL
 
-Both hosted infrastructure roots now include the [managed database module and operator guide](../docs/how-to/managed-postgresql.md). The hosted roots generate the provisioning credential inside Vault and supply its OCID and initial version to PostgreSQL. Backup and maintenance windows remain explicit. Runtime database role/secret provisioning and live restore/upgrade qualification follow separately. Scoped [workload Vault-read IAM](../docs/how-to/oke-workload-identity.md) and optional [held Caddy ingress](../docs/how-to/caddy-ingress.md) source are implemented but require deployment qualification.
+Both hosted infrastructure roots now include the [managed database module and operator guide](../docs/how-to/managed-postgresql.md). The hosted roots generate the provisioning credential inside Vault and supply its OCID and initial version to PostgreSQL. Backup and maintenance windows remain explicit. Runtime database role/secret provisioning and live restore/upgrade qualification follow separately. Scoped [workload Vault-read IAM](../docs/how-to/oke-workload-identity.md) and optional [held managed ingress](../docs/how-to/managed-ingress.md) source are implemented but require deployment qualification.
 
 ## Vault custody foundation
 

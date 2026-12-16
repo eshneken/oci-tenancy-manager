@@ -125,7 +125,7 @@ uv run --project backend python scripts/check_kubernetes_bundle.py
 ```
 
 The second command uses a uniquely owned disposable Docker container, not a new app instance or
-Kubernetes cluster. It validates 66 synthetic resources across simulated, OCI and OCI with Caddy and internal receiver candidates in both environments against strict Kubernetes 1.37.1 schemas and
+Kubernetes cluster. It validates 54 synthetic resources across simulated, OCI and OCI with internal receiver candidates in both environments against strict Kubernetes 1.37.1 schemas and
 requires rejection of one deliberately invalid Deployment field. Missing/skipped schemas, tool/network
 failure and unexpected results fail the check. It accesses the public registry/schema service, with
 normal TLS verification; it never receives operator settings or cloud credentials. Containers and
@@ -177,17 +177,9 @@ milestone/PR gates and the listed hosted qualification remain required before re
 
 The [14 November NSG-only decision](nsg-only-networking.md) supersedes earlier NetworkPolicy intent. Current bundles have eight resources; dated validation receipts below/above retain their historical counts.
 
-## Optional Caddy HTTP-01 source — 15 November 2026
+## Ingress
 
-The [ingress review guide](caddy-ingress.md) adds `--caddy-image` and `--ingress-network` only when
-`hosted.ingress` is present. Six extra objects make14 total; one is a cluster-scoped StorageClass
-that infrastructure authority must bootstrap separately from namespaced application delivery.
-Caddy has its own command and zero replicas/target one; the base API/worker/migration holds remain.
-The native schema gate now covers 66 objects across six candidates. Dated earlier receipts retain
-their original object counts. Local Pebble protocol tests pass; the [two exact image-risk exceptions](../reference/caddy-security-exceptions.md)
-are owner-approved with continuous updates. Targeted policy/native validation passes with two
-accepted and zero blocked findings; remaining milestone/release/live qualification is separate.
-No live OCI/public-CA call or saved app update is implied.
+[Managed ingress](managed-ingress.md) is provisioned by Terraform. The held bundle does not create a public Service.
 
 
 ## Internal organization receiver
@@ -205,7 +197,7 @@ The Downward API supplies `status.podIP` as `OTM_FEED_POD_IP`. The listener bind
 address. Missing, malformed, wildcard, loopback, multicast and IPv4-mapped IPv6 addresses fail
 startup. Its dedicated ClusterIP Service exposes HTTPS 443 to container port 8443. Keep the Service
 and pod addresses reachable only from the trusted cluster. Verify external and cross-environment
-isolation before scaling. The Caddy upstream serves the separate browser application.
+isolation before scaling. The private FLB serves the separate browser application.
 
 Save the mapping and publish a full CSV manually in each environment. Verify
 `GET /health/live` and the [V1 contract](../contracts/organization-feed-v1.md) from inside

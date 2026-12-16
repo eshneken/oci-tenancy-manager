@@ -106,7 +106,7 @@ Hosting direction: [paid tenancy, Enhanced OKE, multiple ARM nodes and managed P
 Hosting region: `us-ashburn-1`; no second-region DR site in V1. [Backup policy and capacity proposal](06-platform-and-delivery.md#ashburn-v1-backup-policy-proposal--13-november-2026) covers retained recovery points, storage accounting and restore drills.
 
 
-- [25: external DNS, Caddy HTTP-01 ingress and automatic certificates](25-https-ingress-and-certificates.md) — implemented held source; two exact image-risk exceptions approved with continuous updates; targeted policy/native validation passes; live issuance remains pending.
+- [25. API Gateway and private load balancing](25-https-ingress-and-certificates.md)
 
 - [Repeatable release verification](24-environments-and-promotion.md#repeatable-release-verification--16-november-2026) — [candidate and workflow contract](../reference/artifact-releases.md); genuine native ARM publication, six signed subjects and hosted manual verification qualified, including wrong-Checkpoint rejection; remaining custody and OCI acceptance/deployment stay Pending.
 

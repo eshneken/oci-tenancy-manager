@@ -14,7 +14,7 @@ Each adapter produces the same four-column CSV. It can use any language. Atlas l
 
 ## Admission and publication
 
-Serve the [V1 feed contract](../contracts/organization-feed-v1.md) from a dedicated internal listener using the Atlas image and a ClusterIP Service. Give it a separate process entry point and port from the browser API. The public Caddy upstream forwards to the browser port. Keep the feed route off that router. Use server-authenticated TLS for employee data and verify the Service DNS name using environment-managed trust. The connector needs no Atlas client credential.
+Serve the [V1 feed contract](../contracts/organization-feed-v1.md) from a dedicated internal listener using the Atlas image and a ClusterIP Service. Give it a separate process entry point and port from the browser API. The private flexible load balancer forwards to the browser port. Keep the feed route off that router. Use server-authenticated TLS for employee data and verify the Service DNS name using environment-managed trust. The connector needs no Atlas client credential.
 
 The installation trusts any workload able to reach that listener. A separate connector namespace scopes deployment rights and secret access. The server assigns a stable service actor representing its cluster feed channel. Audit can identify the channel and delivery. It cannot identify a particular calling pod. Before activation, verify isolation from the external ingress, adjacent networks, and other environments, including direct routing to pod IPs.
 
