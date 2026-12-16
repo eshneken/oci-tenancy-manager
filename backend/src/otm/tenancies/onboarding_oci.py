@@ -17,7 +17,7 @@ from otm.tenancies import import_adoption
 from otm.tenancies.contracts import ActionReceipt
 from otm.tenancies.directory import registry_state
 from otm.tenancies.handoff_oci_contracts import OciHandoffEvidence, OciSetupApproval
-from otm.tenancies.onboarding import evidence, load_intent, save_step, transition
+from otm.tenancies.onboarding import evidence, load_intent, save_step
 from otm.tenancies.onboarding_contracts import (
     OnboardingCheck,
     OnboardingDiscovery,
@@ -607,7 +607,9 @@ class OciOnboarding:
                     actor=principal.actor,
                 )
                 if resumes_creation:
-                    transition(connection, row, at, "queued", "Prepare OCI bootstrap credential")
+                    self.authority.transition(
+                        connection, row, at, "queued", "Prepare OCI bootstrap credential"
+                    )
                 elif row["wait_reason"] in {"oci_setup", "oci_finalize"}:
                     if not setup_preflight and not self.reconciliation_available(
                         connection, row, self._steps(connection, row)
@@ -627,7 +629,7 @@ class OciOnboarding:
                             for step in retained_steps.values()
                         )
                     )
-                    transition(
+                    self.authority.transition(
                         connection,
                         row,
                         at,
@@ -636,11 +638,11 @@ class OciOnboarding:
                         row["wait_reason"],
                     )
                 elif row["wait_reason"] == "oci_registry":
-                    transition(
+                    self.authority.transition(
                         connection, row, at, "queued", "Register observed OCI child", "oci_registry"
                     )
                 else:
-                    transition(
+                    self.authority.transition(
                         connection, row, at, "waiting", "Observe OCI creation", "oci_creation"
                     )
                 self.enqueuer.enqueue(connection, identifier, deduplicate=True)
@@ -675,7 +677,7 @@ class OciOnboarding:
                     ),
                     actor=principal.actor,
                 )
-                transition(
+                self.authority.transition(
                     connection,
                     row,
                     at,
@@ -711,7 +713,9 @@ class OciOnboarding:
                     ),
                     actor=principal.actor,
                 )
-                transition(connection, row, at, "queued", "Verify OCI child handoff", "oci_handoff")
+                self.authority.transition(
+                    connection, row, at, "queued", "Verify OCI child handoff", "oci_handoff"
+                )
             else:
                 if not (command.confirm_setup or command.confirm_cleanup):
                     raise OrganizationConflict("OCI_SETUP_CONFIRMATION_REQUIRED")
@@ -740,6 +744,7 @@ class OciOnboarding:
                     handoff_event_id=observed["id"],
                     handoff_hash=observed["data_hash"],
                     recovery_policy_fingerprint=settings.recovery_console.fingerprint,
+                    operation_revision=row["revision"],
                     client_request_key=command.client_request_key,
                     request_hash=digest,
                 )
@@ -761,7 +766,7 @@ class OciOnboarding:
                 )
                 if manifest is not None:
                     import_adoption.reserve(connection, state, row, intent, manifest, at)
-                transition(
+                self.authority.transition(
                     connection, row, at, "queued", "Establish permanent OCI access", "oci_setup"
                 )
             self.enqueuer.enqueue(connection, identifier, deduplicate=True)

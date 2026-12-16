@@ -7,12 +7,11 @@
 
 ## Try the screens
 
-Sign into the local application and choose **Organization**. The directory starts empty. Choose
-**Upload organization CSV**, select a UTF-8 file, confirm **Organization data as of (UTC)** and
-whether it contains the complete organization, then choose **Process feed**. The default time is
-fetched from the server when the dialog opens; confirm the actual export time rather than treating
-upload time as evidence. An older or equal capture time cannot replace a newer applied/proposed
-snapshot. To test a later organizational change, use a later genuine source time.
+Save **Organization Mapping** first. In **Organization**, choose **Upload CSV**, select a
+current full UTF-8 export, then choose **Process feed**. The first successful upload seeds
+automation. A later manual upload resets its comparison baseline. **Organization data as of**
+shows the UTC receipt of the applied feed. Atlas shows **Current** through 48 hours and
+**Overdue** afterward. The page refreshes on focus and every minute while visible.
 
 The required headings are `EMPLOYEE_FULL_NAME`, `EMAIL`, `MGR`, `TOP_MGR`. Heading case, surrounding
 whitespace and order can vary; missing, duplicate and extra headings cannot. Blank manager values
@@ -21,9 +20,8 @@ are allowed; an omitted employee name/email is not. The limits are 2 MiB, 5,000 
 malformed quoted CSV, wrong column counts, invalid emails, duplicate normalized employee emails,
 empty files and excessive inputs produce safe, location-based errors without quoting source cells.
 
-Valid metadata applies automatically. A partial feed may update metadata but cannot establish
-absence. A complete checkbox does not grant census authority: the trusted source policy, capture
-freshness, root requirements and reporting-chain coverage still govern absence inference. Graph or
+Valid metadata applies automatically. Absence inference requires the saved census authority,
+channel qualification, fresh receipt and sufficient profile and reporting-chain coverage. Graph or
 scope failures never replace the current organization. Intake diagnostics distinguish rejection,
 supersession and accepted warnings. A rejected source is retained when it reaches domain processing;
 a structurally invalid CSV never creates a feed. Organization Mapping must already be saved before
@@ -58,7 +56,7 @@ They inherit secure cookies, same-origin/CSRF protection, no-store responses and
 | Endpoint | Contract / behavior |
 |---|---|
 | `GET /api/organization` | `OrganizationQuery` → `OrganizationDirectory`; coherent read-only snapshot |
-| `POST /api/organization/feeds` | Raw `text/csv`; `X-OTM-Request: 1`, `X-OTM-As-Of` aware timestamp, `X-OTM-Delivery` UUID, `X-OTM-Complete: true/false`; returns `OrganizationOutcome` |
+| `POST /api/organization/feeds` | Raw `text/csv`; `X-OTM-Request: 1`, `X-OTM-Delivery` UUID; returns `OrganizationOutcome` |
 
 | Projection | Fields and source |
 |---|---|
@@ -75,7 +73,7 @@ No raw feed/configuration/SQL, session token or source credentials appear in pub
 ## Delivery and SQL safety
 
 Each newly opened manual upload gets a new delivery UUID even if the file matches an older export.
-Retrying unchanged inputs in the same still-open dialog reuses the UUID and source time; the store
+Retrying unchanged inputs in the same still-open dialog reuses the UUID and first persisted receipt time; the store
 rejects changed content under that identity. Changing any input, closing/reopening or reloading starts
 a new acquisition. This is not reload-durable retry storage. After an uncertain response, check the
 latest intake before starting another upload. File bytes never enter browser storage or query caches;

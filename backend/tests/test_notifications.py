@@ -688,3 +688,59 @@ def test_no_nonhuman_lifecycle_notice(notice, state, reason):
         assert LifecycleNotifier(c.policy, c.queue).stage(c.connection, c.operation, AT) is None
         supersede.assert_called_once_with(c.connection, c.operation, AT)
     c.queue.enqueue.assert_not_called()
+
+
+# Live OCI handoffs stage once for a trusted initiating admin; batch children stage no email.
+@pytest.mark.parametrize("linked", [False, True])
+def test_oci_lifecycle_notice_for_staging_initiator(notice, linked):
+    c = notice
+    c.operation["initiating_actor_subject"] = c.operation["responsible_actor_subject"]
+    c.operation["wait_reason"] = "oci_pilot"
+    c.frozen.intent = SimpleNamespace(
+        action="import_tenancy",
+        onboarding_version=5,
+        oci_offboarding_parent=uuid4() if linked else None,
+    )
+    c.connection.execute.return_value.mappings.return_value.one.return_value = c.operation
+    c.connection.execute.return_value.mappings.return_value.all.return_value = []
+    c.connection.execute.return_value.mappings.return_value.one_or_none.return_value = c.grant
+    c.connection.scalar.return_value = None
+    p = stager_patches(c)
+    with p[0], p[1], p[2], patch("otm.notifications.service.latest_claim", return_value=None):
+        identifier = LifecycleNotifier(c.policy, c.queue).stage_operation(
+            c.connection, c.operation, AT
+        )
+    if linked:
+        assert identifier is None
+        c.queue.enqueue.assert_not_called()
+        return
+
+    c.queue.enqueue.assert_called_once_with(c.connection, identifier)
+    data = next(
+        call.args[0].compile().params["intent"]
+        for call in c.connection.execute.call_args_list
+        if getattr(call.args[0], "is_insert", False)
+    )
+    intent = NotificationIntent.model_validate_json(json.dumps(data))
+    assert intent.delivery_recipient == c.grant["email"]
+    assert c.policy.guard_lifecycle(intent.route, initiated=True) == c.grant["email"]
+
+
+# The staging test mailbox remains the sole route for noninitiator, employee and scheduled mail.
+@pytest.mark.parametrize("environment", ["local", "staging", "production"])
+def test_lifecycle_route_policy(environment):
+    from otm.email_policy import EmailPolicyBlocked
+
+    admin = "admin@example.test"
+    fallback = "test-admin@example.test" if environment != "production" else None
+    policy = MailPolicy(environment=environment, email_override=fallback)
+    route = policy.route_lifecycle(admin, initiated=True)
+    assert policy.guard_lifecycle(route, initiated=True) == (
+        fallback if environment == "local" else admin
+    )
+    background = policy.route_lifecycle(admin, initiated=False)
+    assert policy.guard_lifecycle(background, initiated=False) == (fallback or admin)
+    if environment == "staging":
+        with pytest.raises(EmailPolicyBlocked):
+            policy.guard_lifecycle(route, initiated=False)
+        assert policy.route("manager@example.test").effective_email == fallback

@@ -96,6 +96,8 @@ def validate_deletion(state, intent, identifier, *, provider_mode="simulated"):
         raise LifecycleBlocked("TARGET_CHANGED")
     row = state.tenancies.get(items[0].tenancy_id)
     links = {a["id"]: a for a in state.associations(tenant=items[0].tenancy_id)}
+    # The child owns tenancy and membership reservations, even when the person lock is shared.
+    offboarding_parent = getattr(intent, "oci_offboarding_parent", None)
     if (
         row is None
         or row["status"] != "terminating"
@@ -116,7 +118,7 @@ def validate_deletion(state, intent, identifier, *, provider_mode="simulated"):
         if (
             person is None
             or control is None
-            or control["pending_operation_id"] != identifier
+            or control["pending_operation_id"] != (offboarding_parent or identifier)
             or control["directory_status"] == "merged"
             or (person.known_manager and not item.person_was_manager)
             or (
@@ -194,7 +196,7 @@ def publish_deletion(
                 tenancy_membership.c.status.in_(("active", "pending", "removing")),
             )
         ).first()
-        # Removing any tenancy never offboards a person, even after confirmed source absence.
+        # A termination never offboards the employee or releases a parent-owned person lock.
         control = state.controls[person_id]
         needs_setup = (
             remaining is None
@@ -206,11 +208,12 @@ def publish_deletion(
             .where(
                 org_person.c.workspace_id == state.workspace,
                 org_person.c.id == person_id,
-                org_person.c.pending_operation_id == identifier,
+                org_person.c.pending_operation_id
+                == (getattr(intent, "oci_offboarding_parent", None) or identifier),
             )
             .values(
                 directory_status=control["directory_status"],
-                pending_operation_id=None,
+                pending_operation_id=getattr(intent, "oci_offboarding_parent", None),
                 removed_capture_at=control["removed_capture_at"],
                 **(
                     {"setup_required": True, "setup_episode_id": uuid4()}

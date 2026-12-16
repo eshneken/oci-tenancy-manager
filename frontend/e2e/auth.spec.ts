@@ -199,11 +199,8 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     "Leader Two,two@example.test,root@example.test,root@example.test\n" +
     "Delegate,delegate@example.test,one@example.test,one@example.test\n" +
     "O'Connor <script>window.csvExecuted=true</script>,engineer@example.test,one@example.test,one@example.test\n";
-  // Fixed earlier source times let later snapshots advance without waiting on a wall clock.
-  const captured = new Date(Date.now() - 30 * 60_000)
-    .toISOString()
-    .slice(0, 16);
-  await page.getByRole("button", { name: "Upload organization CSV" }).click();
+  await expect(page.getByText("No organization data", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Upload CSV" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByLabel("Organization CSV", { exact: true }).setInputFiles({
     name: "malformed.csv",
@@ -219,9 +216,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     mimeType: "text/csv",
     buffer: Buffer.from(organizationCsv),
   });
-  await page
-    .getByLabel("Organization data as of (UTC)", { exact: true })
-    .fill(captured);
+
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 720 });
     expect(
@@ -254,6 +249,9 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
     await context.request.get("/api/organization")
   ).json();
   expect(firstOrg.employee_count).toBe(5);
+  await expect(page.locator(".feed-current")).toContainText("Current");
+  await expect(page.locator(".feed-freshness time")).toHaveAttribute("datetime", firstOrg.source_as_of);
+  await expect(page.getByText(/Absence checks not qualified/)).toHaveCount(0);
   expect(
     firstOrg.findings.some(
       (finding: { code: string }) => finding.code === "TOP_MANAGER_MISMATCH",
@@ -281,7 +279,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
   ).toBeVisible();
   await page.getByRole("searchbox").fill("");
   await page.getByRole("button", { name: "Email", exact: false }).click();
-  await page.getByRole("button", { name: "Upload organization CSV" }).click();
+  await page.getByRole("button", { name: "Upload CSV" }).click();
   await page.getByLabel("Organization CSV", { exact: true }).setInputFiles({
     name: "absence.csv",
     mimeType: "text/csv",
@@ -292,9 +290,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
         .join("\n"),
     ),
   });
-  await page
-    .getByLabel("Organization data as of (UTC)", { exact: true })
-    .fill(new Date(Date.now() - 20 * 60_000).toISOString().slice(0, 16));
+
   await page.getByRole("button", { name: "Process feed", exact: true }).click();
   await expect(page.getByText("Absence review", { exact: true })).toBeVisible();
   await page

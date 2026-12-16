@@ -1,4 +1,7 @@
 import {operationDestination} from "./operationNavigation";
+
+export const baselineUpdateAnchor = "baseline-updates";
+
 // Permit only known local destinations; query parameters cannot create an external return redirect.
 export function baselineReturn(search=location.search) {
   const path=new URLSearchParams(search).get("returnTo")??"/configuration";

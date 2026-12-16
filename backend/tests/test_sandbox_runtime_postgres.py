@@ -269,7 +269,7 @@ def run_browser_runtime(c, script, extra=None, *, responsive_polling=False):
     from test_organization_fixtures import example_config
 
     organization_profile = c.root / "organization.json"
-    organization_profile.write_text(example_config().model_dump_json())
+    organization_profile.write_text(example_config(manual_receipt_census=True).model_dump_json())
     organization_profile.chmod(0o600)
     api_env = environment(c.root, c.state)
     api_env.update(
@@ -419,7 +419,7 @@ def test_installed_organization_permissions_and_literal_source(runtime):
     )
     # The earlier browser lifecycle leaves a legitimate retained identity in this owned fixture.
     expected_count = sum(p.profile == "employee" for p in store.head(c.principal).people)
-    result = web.upload(c.principal, source, clock(), uuid4(), True)
+    result = web.upload(c.principal, source, clock(), uuid4())
     assert result.state == "published"
     view = web.directory(c.principal, OrganizationQuery(query="DROP TABLE"))
     assert view.employee_count == expected_count and view.total == 1
@@ -507,7 +507,7 @@ def test_local_organization_reset_cycle_and_rollback(reset_runtime):
         store.configure_initial(c.principal, config)
     web = OrganizationWeb(store, clock, config)
     assert (
-        web.upload(c.principal, source.getvalue().encode(), clock(), uuid4(), True).state
+        web.upload(c.principal, source.getvalue().encode(), clock(), uuid4()).state
         == "published"
     )
     from test_baseline_authoring import content
@@ -587,7 +587,7 @@ def test_local_organization_reset_cycle_and_rollback(reset_runtime):
     assert store.inspection(c.principal) == (None, None, None, None, ())
     store.configure_initial(c.principal, config)
     assert (
-        web.upload(c.principal, source.getvalue().encode(), clock(), uuid4(), True).state
+        web.upload(c.principal, source.getvalue().encode(), clock(), uuid4()).state
         == "published"
     )
     with pytest.raises(DBAPIError), c.api.begin() as connection:

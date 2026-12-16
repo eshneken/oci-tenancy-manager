@@ -267,3 +267,10 @@ class OciPendingRegistry:
                     revision=operation.c.revision + 1,
                 )
             )
+        notifications = getattr(self.authority, "notifications", None)
+        if notifications is not None and (
+            row.get("wait_reason") in {"oci_registry", "oci_creation", "onboarding_handoff"}
+            or imported
+            and row["stage"] == "OCI credential custody verified"
+        ):
+            notifications.stage_operation(connection, row, self.authority.clock())

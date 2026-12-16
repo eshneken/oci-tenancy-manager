@@ -45,25 +45,25 @@ def test_upload_validation_idempotency_and_source_authority():
     key = uuid4()
     for content in (b"wrong,headers\n", b"", CSV.replace(b"Root,", b","), CSV + b"Broken\n"):
         with pytest.raises(CsvFeedError):
-            c.web.upload("principal", content, NOW, key, True)
+            c.web.upload("principal", content, NOW, key)
     c.store.inspection.assert_not_called()
-    c.web.upload("principal", CSV, NOW, key, True)
+    c.web.upload("principal", CSV, NOW, key)
     first = c.store.ingest.call_args
-    c.web.upload("principal", CSV, NOW, key, True)
+    c.web.upload("principal", CSV, NOW, key)
     assert c.store.ingest.call_args == first
-    c.web.upload("principal", CSV, NOW, uuid4(), False)
+    c.web.upload("principal", CSV, NOW, uuid4())
     newer = c.store.ingest.call_args.args[1]
     assert newer.envelope.external_snapshot_id != first.args[1].envelope.external_snapshot_id
     assert newer.envelope.source_id == c.config.policy.source_id
-    assert newer.envelope.declared_completeness == "partial"
+    assert newer.envelope.declared_completeness == "complete"
     c.store.configure_initial.assert_not_called()
     c.store.inspection.return_value = (None, None, None, None, ())
     with pytest.raises(OrganizationConflict, match="ORGANIZATION_NOT_CONFIGURED"):
-        c.web.upload("principal", CSV, NOW, key, True)
+        c.web.upload("principal", CSV, NOW, key)
     c.store.configure_initial.assert_not_called()
     c.web.initial = None
     with pytest.raises(OrganizationConflict):
-        c.web.upload("principal", CSV, NOW, uuid4(), True)
+        c.web.upload("principal", CSV, NOW, uuid4())
 
 
 # Explicit private profiles are bounded and cannot activate undated development source trust.
@@ -182,9 +182,7 @@ def web_http(session_case):
             "origin": ORIGIN,
             "x-otm-request": "1",
             "content-type": "text/csv",
-            "x-otm-as-of": NOW.isoformat(),
             "x-otm-delivery": str(uuid4()),
-            "x-otm-complete": "true",
         }
         yield c
 

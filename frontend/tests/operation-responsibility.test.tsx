@@ -32,7 +32,7 @@ it("omits the guided responsibility panel on unrelated operations",async()=>{
 });
 
 it("explains limited responsibility, focuses the heading and cancels without mutation",async()=>{
- const c=mount();const launch=await screen.findByRole("button",{name:"Take responsibility"});await userEvent.click(launch);const modal=screen.getByRole("dialog",{name:"Take responsibility?"});expect(within(modal).getByRole("heading")).toHaveFocus();expect(modal).toHaveTextContent("activation email address and tenancy owner remain unchanged");await userEvent.click(within(modal).getByRole("button",{name:"Cancel"}));expect(modal).not.toHaveAttribute("open");expect(launch).toHaveFocus();expect(c.take).not.toHaveBeenCalled();await userEvent.click(launch);fireEvent(screen.getByRole("dialog"),new Event("cancel",{cancelable:true}));expect(launch).toHaveFocus();expect(c.take).not.toHaveBeenCalled();
+ const c=mount();const launch=await screen.findByRole("button",{name:"Take responsibility"});expect(launch).toHaveClass("primary");await userEvent.click(launch);const modal=screen.getByRole("dialog",{name:"Take responsibility?"});expect(within(modal).getByRole("heading")).toHaveFocus();expect(modal).toHaveTextContent("activation email address and tenancy owner remain unchanged");await userEvent.click(within(modal).getByRole("button",{name:"Cancel"}));expect(modal).not.toHaveAttribute("open");expect(launch).toHaveFocus();expect(c.take).not.toHaveBeenCalled();await userEvent.click(launch);fireEvent(screen.getByRole("dialog"),new Event("cancel",{cancelable:true}));expect(launch).toHaveFocus();expect(c.take).not.toHaveBeenCalled();
 });
 
 it("records exact reviewed revision, refreshes private workflow data and announces success",async()=>{

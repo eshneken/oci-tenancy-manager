@@ -35,6 +35,10 @@ class ResponsibilityEvidence(Contract):
     authorization_revision: UUID
     intent_event_id: UUID
     intent_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    # OCI SQL guards compare the original event digest without reserializing typed intent.
+    intent_event_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     expected_revision: Annotated[int, Field(ge=1)]
     operation_revision: Annotated[int, Field(ge=2)]
 
@@ -46,14 +50,18 @@ class ResponsibilityEvidence(Contract):
         return self
 
 
-# Only paused guided create/import work can be explicitly claimed; reading never transfers
-# authority.
+# Skip native waits that still belong to an active OCI observation or reconciliation job.
 def eligible(row, intent):
     return bool(
         row["state"] in {"waiting", "needs_attention"}
         and isinstance(intent, OrganizationIntent)
         and intent.action in {"create_tenancy", "import_tenancy"}
-        and intent.onboarding_version in {1, 2, 3, 4}
+        and intent.onboarding_version in {1, 2, 3, 4, 5}
+        and (
+            intent.onboarding_version != 5
+            or row["state"] == "needs_attention"
+            or row.get("wait_reason") in {"onboarding_handoff", "onboarding_review", "oci_pilot"}
+        )
     )
 
 
@@ -70,34 +78,33 @@ def decode_evidence(row):
     return proof
 
 
-# Numeric operation revisions, rather than tied wall clocks, order immutable claims on a locked row.
-def latest_claim(connection, row):
-    return (
-        connection.execute(
-            select(audit_event)
-            .where(
-                audit_event.c.workspace_id == row["workspace_id"],
-                audit_event.c.operation_id == row["id"],
-                audit_event.c.kind == "operation_responsibility_changed",
-            )
-            .order_by(cast(audit_event.c.data["operation_revision"].astext, Integer).desc())
-            .limit(1)
-        )
-        .mappings()
-        .one_or_none()
+# Order immutable claims by revision and optionally recover the authority at an earlier approval.
+def latest_claim(connection, row, *, through_revision=None):
+    revision = cast(audit_event.c.data["operation_revision"].astext, Integer)
+    statement = select(audit_event).where(
+        audit_event.c.workspace_id == row["workspace_id"],
+        audit_event.c.operation_id == row["id"],
+        audit_event.c.kind == "operation_responsibility_changed",
     )
+    if through_revision is not None:
+        statement = statement.where(revision <= through_revision)
+    return connection.execute(statement.order_by(revision.desc()).limit(1)).mappings().one_or_none()
 
 
 # Fresh grant validation still happens at dispatch; a revoke/regrant cannot revive captured
 # authority.
-def execution_authority(connection, row, frozen):
+def execution_authority(connection, row, frozen, *, through_revision=None):
     if frozen.intent.onboarding_version not in {1, 2, 3, 4, 5}:
         if row["responsible_actor_subject"] != frozen.actor.key:
             raise ValueError("RESPONSIBILITY_PROOF_REQUIRED")
         return frozen.intent.administrator_id, frozen.intent.authorization_revision, frozen.actor
-    recorded = latest_claim(connection, row)
+    recorded = (
+        latest_claim(connection, row)
+        if through_revision is None
+        else latest_claim(connection, row, through_revision=through_revision)
+    )
     if recorded is None:
-        if row["responsible_actor_subject"] != frozen.actor.key:
+        if through_revision is None and row["responsible_actor_subject"] != frozen.actor.key:
             raise ValueError("RESPONSIBILITY_PROOF_REQUIRED")
         return frozen.intent.administrator_id, frozen.intent.authorization_revision, frozen.actor
     proof = decode_evidence(recorded)
@@ -105,13 +112,32 @@ def execution_authority(connection, row, frozen):
         not isinstance(frozen.intent, OrganizationIntent)
         or frozen.intent.onboarding_version not in {1, 2, 3, 4, 5}
         or frozen.intent.action not in {"create_tenancy", "import_tenancy"}
-        or proof.after_actor.key != row["responsible_actor_subject"]
-        or proof.operation_revision > row["revision"]
+        or through_revision is None
+        and proof.after_actor.key != row["responsible_actor_subject"]
+        or proof.operation_revision > (through_revision or row["revision"])
         or proof.intent_event_id != row["current_intent_event_id"]
         or proof.intent_hash != canonical_hash(frozen.model_dump(mode="json"))
     ):
         raise ValueError("RESPONSIBILITY_CONTEXT_CHANGED")
     return proof.administrator_id, proof.authorization_revision, proof.after_actor
+
+
+# An earlier OCI approval remains evidence of that administrator's consent after takeover.
+# Continuation separately requires the current responsible grant and existing action-specific gates.
+def approval_actor_matches(connection, row, actor, approved_revision):
+    if approved_revision is not None and approved_revision >= row["revision"]:
+        return False
+    # Callers already authenticate the immutable approval; consult history only after takeover.
+    if actor.key == row["responsible_actor_subject"]:
+        return True
+    frozen = load_intent(connection, row, onboarding_only=False)
+    if approved_revision is None:
+        # OCI takeovers were unavailable when unversioned setup approvals were written.
+        return actor.key == frozen.actor.key
+    _, _, approver = execution_authority(
+        connection, row, frozen, through_revision=approved_revision
+    )
+    return actor.key == approver.key
 
 
 # Use the existing session/administrator/workspace/operation lock order and commit evidence
@@ -134,6 +160,10 @@ def take_responsibility(service, principal, identifier, command):
         )
         if row is None:
             raise OrganizationConflict("RESPONSIBILITY_OPERATION_NOT_FOUND")
+        if row["kind"] != "organization_action":
+            raise OrganizationConflict("RESPONSIBILITY_PREVIEW_CHANGED")
+        frozen = load_intent(connection, row, onboarding_only=False)
+        mode = "oci" if frozen.intent.onboarding_version == 5 else "simulated"
         previous = (
             connection.execute(
                 select(audit_event).where(
@@ -155,12 +185,9 @@ def take_responsibility(service, principal, identifier, command):
             return ActionReceipt(
                 operation_id=identifier,
                 state=row["state"],
-                provider_mode="simulated",
+                provider_mode=mode,
                 accepted_at=previous["at"],
             )
-        if row["kind"] != "organization_action":
-            raise OrganizationConflict("RESPONSIBILITY_PREVIEW_CHANGED")
-        frozen = load_intent(connection, row)
         if (
             not eligible(row, frozen.intent)
             or row["revision"] != command.expected_revision
@@ -169,11 +196,25 @@ def take_responsibility(service, principal, identifier, command):
             raise OrganizationConflict("RESPONSIBILITY_PREVIEW_CHANGED")
         current = service.policy_loader() if service.policy_loader else None
         if (
-            service.mode != "simulated"
+            service.mode != mode
             or current
             and (current.execution_paused or current.policy != service.policy)
         ):
             raise OrganizationConflict("LIFECYCLE_PROVIDER_UNAVAILABLE")
+        intent_event_hash = None
+        if mode == "oci":
+            # Check the frozen provider scope without revalidating the departing administrator.
+            try:
+                service.onboarding_service.authority.policy_check(connection, frozen.intent)
+            except ValueError as exc:
+                raise OrganizationConflict("LIFECYCLE_PROVIDER_UNAVAILABLE") from exc
+            intent_event_hash = connection.execute(
+                select(audit_event.c.data_hash).where(
+                    audit_event.c.workspace_id == workspace,
+                    audit_event.c.operation_id == identifier,
+                    audit_event.c.id == row["current_intent_event_id"],
+                )
+            ).scalar_one()
         grant = (
             connection.execute(
                 select(administrator).where(
@@ -197,6 +238,7 @@ def take_responsibility(service, principal, identifier, command):
             authorization_revision=grant["authorization_revision"],
             intent_event_id=row["current_intent_event_id"],
             intent_hash=canonical_hash(frozen.model_dump(mode="json")),
+            intent_event_hash=intent_event_hash,
             expected_revision=row["revision"],
             operation_revision=row["revision"] + 1,
         )
@@ -234,5 +276,5 @@ def take_responsibility(service, principal, identifier, command):
             }
             service.notifications.stage(connection, updated, at)
         return ActionReceipt(
-            operation_id=identifier, state=row["state"], provider_mode="simulated", accepted_at=at
+            operation_id=identifier, state=row["state"], provider_mode=mode, accepted_at=at
         )

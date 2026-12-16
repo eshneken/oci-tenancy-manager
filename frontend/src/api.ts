@@ -392,9 +392,7 @@ export const api = {
   // File bytes remain outside React Query caches and browser storage; retry preserves delivery identity.
   async uploadOrganization(
     file: File,
-    asOf: string,
     delivery: string,
-    complete: boolean,
     signal?: AbortSignal,
   ): Promise<OrganizationOutcome> {
     const response = await fetch("/api/organization/feeds", {
@@ -405,9 +403,7 @@ export const api = {
       headers: {
         "Content-Type": "text/csv",
         "X-OTM-Request": "1",
-        "X-OTM-As-Of": asOf,
         "X-OTM-Delivery": delivery,
-        "X-OTM-Complete": String(complete),
       },
       body: file,
     });

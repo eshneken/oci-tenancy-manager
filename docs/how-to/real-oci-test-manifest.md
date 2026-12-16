@@ -101,7 +101,7 @@ linked local runbooks are preparation and comparison material, not live qualific
 | Publish/apply baselines and overrides | Validate real policy/quota statements, root budget and tag definitions/defaults; apply to a disposable child and compare retained OCI object IDs/readback. Update individually and in bulk; resolve affected overrides first. Verify scope, partial failure/retry and unrelated objects remain safe. | [Baseline updates](baseline-update-runbook.md), [OCI execution and call inventory](../reference/configuration-updates.md#oci-execution), [repair matrix](configuration-drift-runbook.md#pending-real-oci-manual-validation) | Disposable PostgreSQL exercised both rollout scopes with a synthetic OCI client and required override review. Live individual and multi-child fleet qualification remain Pending. |
 | Current-month costs | Read the child managed budget and compare budget/actual/forecast/currency/cycle with OCI. Exercise daily and manual reads, stale/unavailable data, retries and month rollover; refreshing must not imply OCI recalculation. Historical budget reporting remains V2. | [Cost visibility](test-cost-visibility.md), [individual operator tracker](#individual-tenancy-details-operator-tracker) | 8445 manual operator test pending. Scheduled acquisition remains a hosted qualification. |
 | Recovery credentials | With independent recovery access, qualify per-child Vault secret custody, audited disclosure, required notices and four-hour password rotation. Verify the actual user and Vault CURRENT agree after rotation and that failures block unsafe disclosure. Exercise the approved manual restore/recovery procedure without publishing credential material. | [Access design](../engineering-design/12-access-health-and-repair.md) | Pending |
-| Email and staging isolation | Route actual OCI activation/identity and application emails to the authorized testing administrator in staging. Verify every external email path is covered, correct responsible-admin delivery and bounded retry/failure handling for create/import, deletion, shared-membership, ownership-transfer and person-offboarding action/failure notices. Verify routine successes and provider-only waits send no mail, changed/revoked responsible contacts block without fallback, and uncertain acceptance is never blindly resent. Production must reject staging override configuration. | [Email runbook](lifecycle-email-runbook.md) | Pending |
+| Email and staging isolation | Qualify OCI Email Delivery with the approved staging sender. Verify interactive lifecycle notices reach the initiating administrator and that scheduled, employee and OCI contact notices reach only the designated test administrator. Verify bounded retries for create/import, deletion, shared membership, ownership transfer and offboarding. Routine successes and provider-only waits send nothing. Revoked or changed contacts must block queued delivery, and uncertain acceptance must prevent a repeat. Production must reject staging override configuration. | [Email runbook](lifecycle-email-runbook.md#6-qualify-oci-lifecycle-notices) | Pending in hosted staging |
 | OKE schedules and recovery | Deploy reviewed infrastructure/configuration, verify daily drift/cost jobs and cleanup schedules run through the normal worker, and test least-privilege service access. Complete an in-region backup/restore drill against the 15-minute RPO/four-hour RTO targets. Verify corporate SSO and independent local recovery authentication in the hosted environment. | [Build/deployment design](../engineering-design/18-database-ci-and-build-order.md) | Pending |
 
 ## Individual Tenancy Details operator tracker
@@ -125,6 +125,25 @@ isolated from live testing.
 On OCI, **Refresh all data** in the Tenancies inventory queues eligible cost, required-user,
 and assigned-configuration checks. Individual controls and the Configuration Drift fleet check
 also remain available when their targets are eligible.
+
+## Employee offboarding with OCI associations
+
+Status: **Pending live operator qualification**. Use a verified departure already visible in
+People from a qualified source and disposable OCI child tenancies. The standard laptop CSV
+configuration accepts metadata and cannot establish departure by omitting a row.
+
+1. From the person's absence review, open **Offboard employee** and select a disposition for each
+   current association. Cover shared member removal and owner transfer, explicitly retain one
+   association, and use a disposable individual child for the tenancy termination case.
+2. Verify the offboarding operation stays open while tenancy operations run. In OCI, verify the
+   selected access changes, replacement administrator grants before owner retirement, and the
+   automation and recovery users retained if termination was selected.
+3. If one child stops before an OCI write, confirm successful changes remain recorded and the
+   absence review stays open. Reopen **Offboard employee** and review the associations that remain.
+   The prior successful operations must incur no further OCI calls. An uncertain child attempt
+   stays held for reconciliation through its original operation.
+4. Confirm verified removal of the final association closes the absence review and offboards the
+   employee. Explicitly retained associations keep the employee tracked outside the organization.
 
 ## Platform version and image promotion
 

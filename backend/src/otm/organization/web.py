@@ -1,12 +1,10 @@
 """Authenticated CSV acquisition and employee read model over immutable organization storage."""
 
-from datetime import UTC
 from hashlib import sha256
 from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Request
-from pydantic import AwareDatetime, TypeAdapter
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
@@ -165,7 +163,7 @@ class OrganizationWeb:
 
     # Validate file structure before any initialization or publication and preserve raw digest
     # evidence.
-    def upload(self, principal, content, capture, delivery, complete):
+    def upload(self, principal, content, capture, delivery):
         records = parse_csv(content)
         config, _, _, _, _ = self.store.inspection(principal)
         if config is None or not config.lobs:
@@ -174,9 +172,9 @@ class OrganizationWeb:
             envelope=Envelope(
                 source_id=config.policy.source_id,
                 population_id=config.policy.population_id,
-                external_snapshot_id="manual:" + str(delivery),
+                external_snapshot_id="manual-v1:" + str(delivery),
                 captured_at=capture,
-                declared_completeness="complete" if complete else "partial",
+                declared_completeness="complete",
             ),
             records=records,
         )
@@ -218,7 +216,7 @@ class OrganizationWeb:
             pages=pages,
             page_size=query.page_size,
             applied_at=current.published_at if current else None,
-            source_as_of=current.source_captured_at if current else None,
+            source_as_of=current.received_at if current else None,
             absence_eligible=current.absence_eligible if current else False,
             latest=outcome(latest) if latest else None,
             findings=findings,
@@ -266,17 +264,19 @@ def organization_router(service):
         except Exception:
             return JSONResponse({"code": "ORGANIZATION_UNAVAILABLE"}, status_code=503)
 
-    # Stream-limit before parsing and accept only an explicit timezone-aware source time and UUID.
+    # Only Atlas supplies receipt time. Accept one full file and a stable transport identity.
     @router.post("/api/organization/feeds", response_model=OrganizationOutcome)
     async def upload(request: Request):
         try:
             if request.headers.get("content-type", "").split(";")[0] != "text/csv":
                 return JSONResponse({"code": "CSV_CONTENT_TYPE_REQUIRED"}, status_code=415)
-            capture = TypeAdapter(AwareDatetime).validate_python(request.headers.get("x-otm-as-of"))
-            delivery = UUID(request.headers.get("x-otm-delivery", ""))
-            completeness = request.headers.get("x-otm-complete")
-            if completeness not in {"true", "false"} or capture > service.clock():
+            if (
+                len(request.headers.getlist("x-otm-delivery")) != 1
+                or "x-otm-as-of" in request.headers
+                or "x-otm-complete" in request.headers
+            ):
                 raise ValueError("INVALID_ORGANIZATION_UPLOAD")
+            delivery = UUID(request.headers["x-otm-delivery"])
             data = bytearray()
             async for chunk in request.stream():
                 if len(data) + len(chunk) > MAX_BYTES:
@@ -289,9 +289,8 @@ def organization_router(service):
                 service.upload,
                 request.user,
                 bytes(data),
-                capture.astimezone(UTC),
+                service.clock(),
                 delivery,
-                completeness == "true",
             )
         except CsvFeedError as error:
             return JSONResponse({"code": "INVALID_CSV", "message": str(error)}, status_code=400)

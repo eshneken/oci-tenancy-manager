@@ -6,6 +6,7 @@ from datetime import timedelta
 from sqlalchemy import select, text, update
 
 from otm.operations.contracts import ActorIdentity, canonical_hash
+from otm.operations.responsibility import approval_actor_matches
 from otm.providers.import_access_oci import observe_import_access
 from otm.providers.onboarding_access_oci import ChildAccessWriter
 from otm.providers.onboarding_baseline_oci import ChildBaselineScope
@@ -158,7 +159,7 @@ def finalization_consent(steps, connection, row, intent):
     if (
         canonical_hash(event["data"]) != event["data_hash"]
         or event["actor_subject"] != actor.key
-        or actor.key != row["responsible_actor_subject"]
+        or not approval_actor_matches(connection, row, actor, command.revision)
         or proof.step != "retire_temporary"
         or proof.outcome != "accepted"
         or proof.safe_code != "ONBOARDING_ACCEPTED"

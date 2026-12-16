@@ -13,6 +13,7 @@ from otm.operations.contracts import ActorIdentity, canonical_hash
 from otm.operations.responsibility import (
     ResponsibilityCommand,
     ResponsibilityEvidence,
+    approval_actor_matches,
     decode_evidence,
     eligible,
     execution_authority,
@@ -130,10 +131,19 @@ def test_authority_and_integrity(responsibility_case):
     assert latest_claim(c.connection, c.row) == c.audit
 
 
-# Claim uses locked live scope, changes only responsibility/revision/time, and queues no
-# provider work.
-def test_claim_and_replay(responsibility_case):
+# Claim changes only responsibility/revision/time in either provider and queues no provider work.
+@pytest.mark.parametrize("mode", ["simulated", "oci"])
+def test_claim_and_replay(responsibility_case, mode):
     c = responsibility_case
+    c.app.mode = mode
+    c.app.notifications = Mock()
+    if mode == "oci":
+        c.app.onboarding_service = Mock()
+        c.connection.execute.return_value.scalar_one.return_value = "a" * 64
+        c.row["wait_reason"] = "onboarding_handoff"
+        c.frozen = c.frozen.model_copy(
+            update={"intent": c.frozen.intent.model_copy(update={"onboarding_version": 5})}
+        )
     c.connection.execute.return_value.mappings.return_value.one_or_none.side_effect = [c.row, None]
     c.connection.execute.return_value.mappings.return_value.one.return_value = c.grant
     with (
@@ -145,6 +155,11 @@ def test_claim_and_replay(responsibility_case):
     ):
         result = take_responsibility(c.app, c.actor, c.row["id"], c.command)
     assert result.state == "waiting"
+    assert result.provider_mode == mode
+    if mode == "oci":
+        c.app.onboarding_service.authority.policy_check.assert_called_once_with(
+            c.connection, c.frozen.intent
+        )
     writes = [
         call.args[0]
         for call in c.connection.execute.call_args_list
@@ -158,19 +173,84 @@ def test_claim_and_replay(responsibility_case):
         "id_1",
     }
     c.app.enqueuer.enqueue.assert_not_called()
+    c.app.notifications.stage.assert_called_once()
+    assert (
+        c.app.notifications.stage.call_args.args[1]["responsible_actor_subject"]
+        == c.actor.actor.key
+    )
     c.connection.execute.return_value.mappings.return_value.one_or_none.side_effect = [
         {**c.row, "revision": 4},
         c.audit,
     ]
-    assert take_responsibility(c.app, c.actor, c.row["id"], c.command).accepted_at == NOW
+    with patch("otm.operations.responsibility.load_intent", return_value=c.frozen):
+        replay = take_responsibility(c.app, c.actor, c.row["id"], c.command)
+    assert replay.accepted_at == NOW and replay.provider_mode == mode
     c.connection.execute.return_value.mappings.return_value.one_or_none.side_effect = [
         c.row,
         c.audit,
     ]
-    with pytest.raises(RequestConflict):
+    with (
+        patch("otm.operations.responsibility.load_intent", return_value=c.frozen),
+        pytest.raises(RequestConflict),
+    ):
         take_responsibility(
             c.app, c.actor, c.row["id"], c.command.model_copy(update={"expected_revision": 2})
         )
+
+
+# OCI machine waits stay with the running poller; a stopped operation can be claimed explicitly.
+@pytest.mark.parametrize(
+    "state,reason,allowed",
+    [
+        ("waiting", "oci_creation", False),
+        ("waiting", "oci_setup", False),
+        ("waiting", "onboarding_handoff", True),
+        ("waiting", "onboarding_review", True),
+        ("waiting", "oci_pilot", True),
+        ("needs_attention", "oci_finalize", True),
+        ("running", "oci_handoff", False),
+    ],
+)
+def test_oci_eligibility(responsibility_case, state, reason, allowed):
+    c = responsibility_case
+    intent = c.frozen.intent.model_copy(update={"onboarding_version": 5})
+    assert eligible({**c.row, "state": state, "wait_reason": reason}, intent) == allowed
+
+
+# Historical consent follows the claim effective at approval, while current work uses the new grant.
+def test_oci_takeover_preserves_historical_consent(responsibility_case):
+    c = responsibility_case
+    row = {**c.row, "revision": 4, "responsible_actor_subject": "later-administrator"}
+    with (
+        patch("otm.operations.responsibility.load_intent", return_value=c.frozen),
+        patch("otm.operations.responsibility.latest_claim", side_effect=[None, c.audit]) as claim,
+    ):
+        assert approval_actor_matches(c.connection, row, c.creator, None)
+        assert approval_actor_matches(c.connection, row, c.creator, 1)
+        assert approval_actor_matches(c.connection, row, c.actor.actor, 2)
+        assert not approval_actor_matches(c.connection, row, c.actor.actor, 4)
+    assert [call.kwargs["through_revision"] for call in claim.call_args_list] == [1, 2]
+
+
+# A changed OCI profile cannot be used to claim an old operation in the same workspace.
+def test_oci_claim_requires_current_provider_policy(responsibility_case):
+    c = responsibility_case
+    c.app.mode = "oci"
+    c.app.onboarding_service = Mock()
+    c.app.onboarding_service.authority.policy_check.side_effect = ValueError("changed")
+    c.row["wait_reason"] = "onboarding_review"
+    frozen = c.frozen.model_copy(
+        update={"intent": c.frozen.intent.model_copy(update={"onboarding_version": 5})}
+    )
+    c.connection.execute.return_value.mappings.return_value.one_or_none.side_effect = [c.row, None]
+    with (
+        patch("otm.operations.responsibility.load_intent", return_value=frozen),
+        pytest.raises(OrganizationConflict, match="LIFECYCLE_PROVIDER_UNAVAILABLE"),
+    ):
+        take_responsibility(c.app, c.actor, c.row["id"], c.command)
+    assert not any(
+        getattr(call.args[0], "is_update", False) for call in c.connection.execute.call_args_list
+    )
 
 
 # Foreign IDs, stale previews, self-claim and paused policy fail before any assignment update.

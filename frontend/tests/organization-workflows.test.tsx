@@ -566,7 +566,7 @@ describe("Organization action dialogs", () => {
   });
 
   // Offboarding requires a complete association plan and explicit manager/shared impact acknowledgment.
-  it("plans mixed associations and transfer recipients without a reason field", async () => {
+  it.each(["simulated", "oci"] as const)("plans mixed associations in %s", async (mode) => {
     const personal = {
       ...association,
       id: other,
@@ -577,6 +577,7 @@ describe("Organization action dialogs", () => {
     };
     const c = dialog({
       ...preview,
+      provider_mode: mode,
       is_manager: true,
       actions: ["offboard_person"],
       associations: [association, personal],
@@ -603,6 +604,7 @@ describe("Organization action dialogs", () => {
       screen.getByLabelText(/I reviewed the shared tenancy impact/),
     );
     expect(screen.queryByLabelText(/Reason/)).toBeNull();
+    if (mode === "oci") expect(screen.getByText(/removes all other OCI users/)).toBeInTheDocument();
     await userEvent.click(screen.getByLabelText(/I acknowledge the consequences/));
     await userEvent.click(
       screen.getByRole("button", { name: "Offboard employee" }),
@@ -612,6 +614,7 @@ describe("Organization action dialogs", () => {
       expect.objectContaining({
         confirm_manager: true,
         confirm_shared: true,
+        ...(mode === "oci" ? {confirm_oci_user_purge: true} : {}),
         plan: [
           {
             association_id: id,
@@ -1274,7 +1277,7 @@ it("groups assigned/latest baseline with status without completed operation link
  expect(screen.queryByRole("link",{name:"View operation"})).toBeNull();
  read.mockResolvedValue({...inventory,latest_baseline_id:other,latest_baseline_version_number:3,items:[{...tenant,baseline_version_id:id,baseline_version_number:2}]});
  await userEvent.click(screen.getByRole("button",{name:"Refresh all data"}));
- expect(await screen.findByRole("link",{name:`Update ${tenant.name} to baseline v3`})).toHaveAttribute("href","/tenancies/"+id);
+ expect(await screen.findByRole("link",{name:`Update ${tenant.name} to baseline v3`})).toHaveAttribute("href","/tenancies/"+id+"#baseline-updates");
 });
 
 
@@ -1662,6 +1665,22 @@ it("shows live findings and costs in the OCI Tenancies dashboard",async()=>{
   expect(screen.getByText("$11.00")).toBeVisible();
   expect(screen.getByRole("button",{name:"Refresh all data"})).toBeVisible();
   expect(refresh).not.toHaveBeenCalled();
+});
+
+// Active OCI rows offer the existing review destinations without starting either configuration write.
+it("opens baseline and override entry points from the OCI dashboard",async()=>{
+  vi.spyOn(api,"tenancies").mockResolvedValue({...inventory,provider_mode:"oci",latest_baseline_id:other,
+    latest_baseline_version_number:2,items:[{...tenant,provider_mode:"oci",baseline_version_id:id,
+      baseline_version_number:1,override_categories:["budget"]}]});
+  const navigate=vi.fn();
+  mount(<Tenancies identifier={null} expired={vi.fn()} navigate={navigate}/>);
+  const baseline=await screen.findByRole("link",{name:`Update ${tenant.name} to baseline v2`});
+  const override=screen.getByRole("link",{name:"Override"});
+  expect(baseline).toHaveAttribute("href",`/tenancies/${id}#baseline-updates`);
+  expect(override).toHaveAttribute("href",`/tenancies/${id}?override=1`);
+  await userEvent.click(baseline);
+  await userEvent.click(override);
+  expect(navigate.mock.calls).toEqual([[`/tenancies/${id}#baseline-updates`],[`/tenancies/${id}?override=1`]]);
 });
 
 // An unavailable provider is a separate state and must never look like the simulator.

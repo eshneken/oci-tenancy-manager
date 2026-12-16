@@ -25,7 +25,7 @@ migrations or Python validation.
 - [configuration-drift-implemented](configuration-drift-implemented.mmd)
 - [configuration-updates-implemented](configuration-updates-implemented.mmd)
 - [lifecycle-email-implemented](lifecycle-email-implemented.mmd)
-- [organization-snapshots-implemented](organization-snapshots-implemented.mmd)
+- [organization-snapshots-implemented including the manual seed](organization-snapshots-implemented.mmd)
 - [organization-workflows-implemented](organization-workflows-implemented.mmd)
 - [tenancy-overrides-implemented](tenancy-overrides-implemented.mmd)
 

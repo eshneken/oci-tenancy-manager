@@ -349,6 +349,7 @@ class SqlOperationDirectory:
                 frozen.intent.kind == "organization_action"
                 and (
                     frozen.intent.onboarding_version == 5
+                    or frozen.intent.oci_offboarding_children is not None
                     or frozen.intent.oci_termination_source is not None
                     or frozen.intent.oci_owner_transfer == "owner-transfer-1"
                     or frozen.intent.oci_shared_member

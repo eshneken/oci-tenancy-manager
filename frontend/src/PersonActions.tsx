@@ -340,6 +340,8 @@ export function PersonActions({
     (action === "transfer_owner" && formerOwner === "remove") ||
     (action === "offboard_person" && data?.associations.some(a =>
       plan[a.id]?.action === "remove" || (plan[a.id]?.action === "transfer" && plan[a.id]?.formerOwner === "remove")));
+  const offboardTerminatesOCI = data?.provider_mode === "oci" && action === "offboard_person" &&
+    Object.values(plan).some(choice => choice.action === "delete");
   const validTransfer = action !== "transfer_owner" || Boolean(recipient && formerOwner &&
     (formerOwner !== "keep_member" || target?.tenancy_kind === "shared") &&
     (formerOwner !== "remove" || target?.user_ocid));
@@ -443,6 +445,7 @@ export function PersonActions({
         ...(plan[a.id].action === "transfer" ? {former_owner_disposition:plan[a.id].formerOwner as "keep_member"|"remove"} : {}),
       }));
       body.confirm_no_associations = confirmEmpty;
+      if (offboardTerminatesOCI && acknowledged) body.confirm_oci_user_purge = true;
     }
     if (destructive) body.confirm_destructive = acknowledged;
     body.confirm_manager = confirmManager;
@@ -557,7 +560,7 @@ export function PersonActions({
           </div>
         </>
       ) : preview.isPending ? (
-        <p role="status">Loading current preview…</p>
+        <p role="status">Loading associations…</p>
       ) : preview.isError ? (
         <div role="alert">
           <p>
@@ -1037,14 +1040,9 @@ export function PersonActions({
                           </label>
                         )}
                         <p className="notice">
-                          This explicitly offboards the employee. After the selected work
-                          completes, they leave the managed directory if no associations
-                          remain; kept associations stay mapped outside the organization.
-                          A later fresh feed containing their employee row can restore
-                          directory presence, but never deleted tenancies, accounts or access.
-                          The tenancy owner reviews the departing user's resources
-                          manually. Shared compartments and other members' resources
-                          are retained.
+                          The employee leaves the managed directory once all associations are closed.
+                          {data.associations.some((a) => a.actions.includes("remove")) &&
+                            " Removing a shared membership deletes the employee’s account and access. Compartments and resources stay in place."}
                         </p>
                       </>
                     )}
@@ -1164,7 +1162,7 @@ export function PersonActions({
                       <div className="alert destructive-confirmation">
                         <p><strong>{action === "transfer_owner" ? "Confirm former-owner access removal" : "Review destructive action"}</strong></p>
                         <p id="workflow-destructive-consequences">
-                          {action === "offboard_person" && <>Offboard {data.person.name} ({data.person.email}) using every association choice shown above. Kept associations remain tracked outside the organization.</>}
+                          {action === "offboard_person" && <>Offboard {data.person.name} ({data.person.email}) using every association choice shown above. Kept associations remain tracked outside the organization.{offboardTerminatesOCI && " For each selected termination, OCI suspends the entire tenancy and its resources. After OCI accepts termination, OTM retains the automation and recovery accounts and removes all other OCI users."}</>}
                           {action === "delete_tenancy" && <>Initiate termination of {target?.tenancy_name ?? "the selected tenancy"} and its resources. Remove this tenancy association for {data.person.name} ({data.person.email}); employee directory status is unchanged.</>}
                           {action === "remove_member" && <>Remove {data.person.name} ({data.person.email}) from {target?.tenancy_name ?? "the selected tenancy"}, including {removesFormerAdministrator ? "their OCI user account and administrator grants" : target?.imported_access ? "their OCI user account and its access assignments" : data.provider_mode === "oci" ? "their OCI user account and shared-policy statement" : "their user account and group access"}. Resources and compartments remain for manual cleanup. Employee directory status is unchanged.</>}
                           {action === "transfer_owner" && <>Transfer {target?.tenancy_name ?? "the selected tenancy"} from {data.person.name} ({data.person.email}) to {data.transfer_recipients.find(p=>p.id===recipient)?.name ?? "the selected new owner"} ({data.transfer_recipients.find(p=>p.id===recipient)?.email ?? "choose a recipient"}). Remove the former owner's recorded user and group memberships after establishing the replacement owner. Resources, compartments and additional accounts remain for manual cleanup.</>}

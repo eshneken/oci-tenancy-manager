@@ -544,11 +544,12 @@ def test_non_onboarding_delivery_matrix(workflow_case, action_name, outcome):
             assert notices == ()
             return
         assert len(notices) == 1 and notices[0].original_recipient == actor.grant.email
-        assert notices[0].recipient == "capture@example.test" and notices[0].state == "pending"
+        assert notices[0].recipient == actor.grant.email and notices[0].state == "pending"
         assert notifier.stage(connection, row, c.clock()) == notices[0].id
     delivery.run(notices[0].id)
     delivery.run(notices[0].id)
     transport.send.assert_called_once()
+    assert transport.send.call_args.args[0].recipient == actor.grant.email
     assert transport.send.call_args.args[0].subject == "Tenancy operation requires your attention"
     assert str(identifier) in transport.send.call_args.args[0].body
     assert email_row(c, notices[0].id)["state"] == "sent"

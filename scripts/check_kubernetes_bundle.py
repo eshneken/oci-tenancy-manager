@@ -56,8 +56,15 @@ def candidates(directory):
                 )
             options = {}
             if mode == "ingress":
+                # Exercise public ingress and the separate internal feed selector together.
+                candidate += (
+                    '\n[local_auth]\nworkspace_id="fixture"\nissuer="urn:otm:fixture"\n'
+                    'max_failures=5\nfailure_window_seconds=60\ncooldown_seconds=60\n'
+                    'max_password_workers=1\n'
+                )
                 candidate += '\n[hosted.ingress]\nacme_email="operator@example.test"\n'
                 options = {
+                    "org_feed": True,
                     "caddy_image": "ghcr.io/example/caddy@sha256:" + "b" * 64,
                     "ingress_network": {
                         "environment": environment,
@@ -148,7 +155,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="otm-kubernetes-") as temporary:
             directory = Path(temporary)
             paths = candidates(directory)
-            validate(directory, paths, image, expected_valid=60, expected_invalid=0)
+            validate(directory, paths, image, expected_valid=66, expected_invalid=0)
             validate(
                 directory, ["invalid.json"], image, expected_valid=0, expected_invalid=1
             )
@@ -163,7 +170,7 @@ def main():
         print("KUBERNETES_SCHEMA_CHECK_FAILED")
         return 1
     print(
-        "Kubernetes schemas: 60 valid resources; strict invalid-field negative control passed."
+        "Kubernetes schemas: 66 valid resources; strict invalid-field negative control passed."
     )
     return 0
 

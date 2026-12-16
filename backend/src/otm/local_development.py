@@ -269,7 +269,7 @@ def setup_database(root: Path, state: LocalState, project: Path) -> LocalState:
             )
             connection.exec_driver_sql(
                 "GRANT UPDATE(proposed_version_id,applied_version_id,configuration_id,configurati"
-                "on,registry_revision) "
+                "on,manual_seed_feed_id,registry_revision) "
                 "ON public.org_workspace TO otm_local_api"
             )
             connection.exec_driver_sql(

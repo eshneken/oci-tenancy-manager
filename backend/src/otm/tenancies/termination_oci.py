@@ -146,7 +146,20 @@ class OciTenancyTermination:
         return plan
 
     # Reserve every current member and the child in the same commit as consent and the job.
-    def admit(self, connection, state, command, person, principal, at, *, plan, request_digest):
+    def admit(
+        self,
+        connection,
+        state,
+        command,
+        person,
+        principal,
+        at,
+        *,
+        plan,
+        request_digest,
+        offboarding_parent=None,
+        operation_id=None,
+    ):
         workspace, child_id = state.workspace, command.tenancy_id
         policy = self.current_policy()
         child = state.tenancies[child_id]
@@ -165,8 +178,9 @@ class OciTenancyTermination:
             .mappings()
             .one()
         )
-        identifier, event_id = uuid4(), uuid4()
+        identifier, event_id = operation_id or uuid4(), uuid4()
         intent = OrganizationIntent(
+            oci_offboarding_parent=offboarding_parent,
             workspace_id=workspace,
             policy_revision=policy.policy_revision,
             organization_id=policy.organization_id,
@@ -180,7 +194,7 @@ class OciTenancyTermination:
             target=LifecycleTarget(
                 tenancy_ocid=child["tenancy_ocid"], person_id=person.id, display_name=child["name"]
             ),
-            person_was_absent=person.absence_review,
+            person_was_absent=bool(offboarding_parent) or person.absence_review,
             person_was_manager=person.known_manager,
             pending_tenancy_id=child_id,
             tenancy_kind=child["kind"],
@@ -253,7 +267,7 @@ class OciTenancyTermination:
                 org_person.c.workspace_id == workspace,
                 org_person.c.id.in_({item.person_id for item in plan}),
             )
-            .values(pending_operation_id=identifier)
+            .values(pending_operation_id=offboarding_parent or identifier)
         )
         self.advance_registry(connection)
         self.enqueuer.enqueue(connection, identifier)
@@ -332,6 +346,10 @@ class OciTenancyTermination:
         ):
             raise OrganizationConflict("LIFECYCLE_PROVIDER_UNAVAILABLE")
         state = registry_state(connection, self.workspace)
+        if getattr(intent, "oci_offboarding_parent", None):
+            from otm.tenancies.offboarding_oci import require_offboarding_child
+
+            require_offboarding_child(connection, state, intent, row["id"])
         validate_deletion(state, intent, row["id"], provider_mode="oci")
         child_id = intent.pending_tenancy_id
         child = state.tenancies[child_id]
@@ -908,6 +926,10 @@ class OciTenancyTermination:
             )
             .values(**values, revision=row["revision"] + 1, updated_at=self.clock())
         )
+
+        notifications = getattr(self.authority, "notifications", None)
+        if notifications is not None and "state" in values:
+            notifications.stage_operation(connection, row, self.clock())
 
     # A worker cannot use a finished or alternate intent step as its writable receipt.
     def update_step(self, connection, row, step, **values):

@@ -35,6 +35,7 @@ def metadata(name, namespace, component):
 # Processes share one image; only explicitly selected OCI readers receive a projected token.
 def pod_spec(image, settings_name, role, workload_region=None):
     resources = {
+        "org-feed": ({"cpu": "250m", "memory": "512Mi"}, {"cpu": "1", "memory": "1Gi"}),
         "api": ({"cpu": "250m", "memory": "512Mi"}, {"cpu": "1500m", "memory": "1Gi"}),
         "worker": ({"cpu": "500m", "memory": "512Mi"}, {"cpu": "2", "memory": "1Gi"}),
         "migration": ({"cpu": "250m", "memory": "256Mi"}, {"cpu": "1", "memory": "512Mi"}),
@@ -162,7 +163,9 @@ def pinned_image(image):
 
 
 # Validate the environment independently of TOML and render only immutable, explicitly held source.
-def hosted_bundle(raw_settings, image, environment, *, caddy_image=None, ingress_network=None):
+def hosted_bundle(
+    raw_settings, image, environment, *, caddy_image=None, ingress_network=None, org_feed=False
+):
     if not isinstance(raw_settings, str) or len(raw_settings.encode()) > 524288:
         raise ValueError("KUBERNETES_SETTINGS_INVALID")
     if environment not in {"staging", "production"}:
@@ -190,7 +193,12 @@ def hosted_bundle(raw_settings, image, environment, *, caddy_image=None, ingress
             "data": {"application.toml": raw_settings},
         }
     ]
-    for role in ("api", "worker", "migration"):
+    roles = ["api", "worker", "migration"]
+    if org_feed:
+        if settings.local_auth is None or settings.hosted.organization_source is None:
+            raise ValueError("HOSTED_FEED_BINDING_REQUIRED")
+        roles.append("org-feed")
+    for role in roles:
         objects.append(
             {
                 "apiVersion": "v1",
@@ -209,6 +217,41 @@ def hosted_bundle(raw_settings, image, environment, *, caddy_image=None, ingress
                 settings.oci.region if settings.provider_mode == "oci" else None,
             ),
         }
+        if role == "org-feed":
+            spec = template["spec"]
+            container = spec["containers"][0]
+            container["command"] = [
+                "python",
+                "-m",
+                "otm.hosted_runtime",
+                "org-feed",
+                "--config",
+                "/etc/otm/application.toml",
+                "--expected-environment",
+                environment,
+            ]
+            container["ports"] = [{"name": "https", "containerPort": 8443}]
+            container["readinessProbe"] = {
+                "httpGet": {"scheme": "HTTPS", "port": "https", "path": "/health/live"}
+            }
+            container["volumeMounts"].append(
+                {"name": "feed-tls", "mountPath": "/etc/otm-feed", "readOnly": True}
+            )
+            spec["volumes"].append(
+                {"name": "feed-tls", "secret": {"secretName": "otm-org-feed-tls"}}
+            )
+            objects.append(
+                {
+                    "apiVersion": "v1",
+                    "kind": "Service",
+                    "metadata": metadata("otm-org-feed", namespace, role),
+                    "spec": {
+                        "type": "ClusterIP",
+                        "selector": labels,
+                        "ports": [{"name": "https", "port": 443, "targetPort": "https"}],
+                    },
+                }
+            )
         if role == "migration":
             template["spec"]["restartPolicy"] = "Never"
             objects.append(
@@ -228,7 +271,7 @@ def hosted_bundle(raw_settings, image, environment, *, caddy_image=None, ingress
             )
         else:
             template["metadata"]["annotations"]["otm.io/target-replicas"] = str(
-                TARGET_REPLICAS[role]
+                1 if role == "org-feed" else TARGET_REPLICAS[role]
             )
             strategy = (
                 {"type": "Recreate"}
@@ -275,13 +318,20 @@ def hosted_bundle(raw_settings, image, environment, *, caddy_image=None, ingress
 
 
 # Create only a new private output file; do not follow symlinks or echo environment configuration.
-def write_bundle(config, output, image, environment, *, caddy_image=None, ingress_network=None):
+def write_bundle(
+    config, output, image, environment, *, caddy_image=None, ingress_network=None, org_feed=False
+):
     with config.open("rb") as stream:
         raw = stream.read(524289)
     if len(raw) > 524288:
         raise ValueError("KUBERNETES_SETTINGS_INVALID")
     bundle = hosted_bundle(
-        raw.decode(), image, environment, caddy_image=caddy_image, ingress_network=ingress_network
+        raw.decode(),
+        image,
+        environment,
+        caddy_image=caddy_image,
+        ingress_network=ingress_network,
+        org_feed=org_feed,
     )
     content = (json.dumps(bundle, sort_keys=True, indent=2) + "\n").encode()
     descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -299,6 +349,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--expected-environment", choices=["staging", "production"], required=True)
+    parser.add_argument("--org-feed", action="store_true")
     parser.add_argument("--caddy-image")
     parser.add_argument("--ingress-network", type=Path)
     options = parser.parse_args(argv)
@@ -317,6 +368,7 @@ def main(argv=None):
             options.expected_environment,
             caddy_image=options.caddy_image,
             ingress_network=network,
+            org_feed=options.org_feed,
         )
     except Exception:
         print("KUBERNETES_BUNDLE_REJECTED")

@@ -581,10 +581,15 @@ class OrganizationWorkflows:
         )
         if raw.rejected or candidate.rejected:
             raise OrganizationConflict("ORGANIZATION_DECISION_INVALID_GRAPH")
+        from otm.organization.guardrails import definition_key
+
+        changes = {"configuration_id": config.id, "configuration": config.model_dump(mode="json")}
+        if definition_key(state.config) != definition_key(config):
+            changes["manual_seed_feed_id"] = None
         connection.execute(
             update(org_workspace)
             .where(org_workspace.c.id == state.workspace)
-            .values(configuration_id=config.id, configuration=config.model_dump(mode="json"))
+            .values(**changes)
         )
         proposal = self.store._persist(connection, state.workspace, feed, config, raw, "proposed")
         applied = self.store._persist(
@@ -686,6 +691,7 @@ class OrganizationWorkflows:
                 state=row["state"],
                 provider_mode="oci"
                 if frozen.intent.onboarding_version == 5
+                or frozen.intent.oci_offboarding_children is not None
                 or frozen.intent.oci_termination_source is not None
                 or frozen.intent.oci_owner_transfer == "owner-transfer-1"
                 or frozen.intent.oci_shared_member
@@ -1896,7 +1902,7 @@ class OrganizationWorkflows:
                 pages=pages,
                 page_size=query.page_size,
                 applied_at=current.head.published_at if current else None,
-                source_as_of=current.head.source_captured_at if current else None,
+                source_as_of=current.head.received_at if current else None,
                 absence_eligible=current.head.absence_eligible if current else False,
                 latest=outcome(latest) if latest else None,
                 findings=(),

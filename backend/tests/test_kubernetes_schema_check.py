@@ -47,6 +47,10 @@ def test_synthetic_schema_candidates(tmp_path):
     for environment in ("staging", "production"):
         data = json.loads((tmp_path / (environment + ".json")).read_text())
         assert len(data["items"]) == 8
+        ingress = json.loads((tmp_path / (environment + "-ingress.json")).read_text())
+        assert {
+            item["kind"] for item in ingress["items"] if item["metadata"]["name"] == "otm-org-feed"
+        } == {"ServiceAccount", "Deployment", "Service"}
         assert all(item["metadata"]["namespace"] == "otm-" + environment for item in data["items"])
     invalid = json.loads((tmp_path / "invalid.json").read_text())
     assert (

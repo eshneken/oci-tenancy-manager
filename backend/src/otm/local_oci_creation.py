@@ -21,11 +21,13 @@ from otm.providers.oci_write_transport import configure_write_transport
 from otm.providers.onboarding_baseline_oci import ChildBaselineWriter
 from otm.providers.termination_oci import OciChildTermination
 from otm.secrets.vault_writer_oci import VaultWriteScope, configured_vault_writer
+from otm.storage.enqueue import workspace_queue
 from otm.tenancies.automation_recovery import OciAutomationRecovery
 from otm.tenancies.bootstrap_oci import OciBootstrapPreparation
 from otm.tenancies.creation_dispatch import OciCreationDispatch
 from otm.tenancies.creation_worker_oci import OciCreationWorker
 from otm.tenancies.credential_runtime_oci import OciCredentialRuntime
+from otm.tenancies.offboarding_oci import OciOffboardingWorker
 from otm.tenancies.onboarding_oci import OciOnboarding
 from otm.tenancies.presence import PresenceChecks
 from otm.tenancies.presence_source import load_oci_network_source
@@ -190,6 +192,7 @@ def compose_laptop_creation(store, settings_loader, clock, enqueuer, *, expected
 
     scope = VaultWriteScope(**profile.vault.model_dump(), key_ocid=profile.key_ocid)
     vault = configured_vault_writer(settings, scope, identity=identity)
+    notifier, _, _ = compose_notifications(settings, workspace_queue(workspace))
     authority = OciCreationDispatch(
         store.engine,
         workspace,
@@ -198,6 +201,7 @@ def compose_laptop_creation(store, settings_loader, clock, enqueuer, *, expected
         OciChildCreation(discovery, organizations, oracle_mail),
         discovery,
         work_requests,
+        notifications=notifier,
         verified_follow_up=lambda connection, identifier: enqueuer.enqueue(
             connection, identifier, deduplicate=True
         ),
@@ -229,12 +233,10 @@ def compose_laptop_creation(store, settings_loader, clock, enqueuer, *, expected
         RECOVERY_PASSWORD_TASK,
         SIGNING_KEY_TASK,
         InspectionEnqueuer,
-        workspace_queue,
     )
     from otm.tenancies.finalization_oci import OciChildFinalization
 
     queue = workspace_queue(workspace)
-    password_notifier, _, _ = compose_notifications(settings, queue)
     signing_enqueuer = InspectionEnqueuer(queue, task=SIGNING_KEY_TASK)
     password_enqueuer = InspectionEnqueuer(queue, task=RECOVERY_PASSWORD_TASK)
     management = OciCredentialRuntime(
@@ -351,10 +353,10 @@ def compose_laptop_creation(store, settings_loader, clock, enqueuer, *, expected
     )
     # Requests and due-rotation failures share the same captured notice routing.
     workflows.recovery_passwords = RecoveryPasswordAccess(
-        presence_checks, management.passwords, password_enqueuer, notifier=password_notifier
+        presence_checks, management.passwords, password_enqueuer, notifier=notifier
     )
     workflows.recovery_passwords.new_window_guard = require_signing_window_admission
-    management.password_worker.notifier = password_notifier
+    management.password_worker.notifier = notifier
 
     # OCI reuses request-level Budget retry; disable durable replays of successful Vault reads.
     def cost_profile():
@@ -400,6 +402,7 @@ def compose_laptop_creation(store, settings_loader, clock, enqueuer, *, expected
             finalizer=finalizer,
             shared_members=OciSharedMemberWorker(authority, management),
             termination=termination,
+            offboarding=OciOffboardingWorker(authority, workflows),
         ),
         management,
         UserPresenceWorker(

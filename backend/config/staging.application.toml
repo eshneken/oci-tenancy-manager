@@ -20,23 +20,23 @@ batch_size = 500
 max_batches = 20
 
 [notifications]
-# Explicitly enable after qualifying SMTP secret custody and deployment composition.
+# Enable after qualifying OCI Email Delivery credentials, sender and hosted delivery.
 enabled = false
-# Replace with your approved TLS-capable delivery service DNS name.
-smtp_host = "smtp.example.test"
-# STARTTLS SMTP port; never expose a local capture endpoint in hosted deployments.
-smtp_port = 587
-# Replace with the organization-approved sender mailbox.
+# OCI Email Delivery region must match the approved sender.
+smtp_host = "smtp.email.us-ashburn-1.oci.oraclecloud.com"
+# Port 465 uses TLS from connection establishment.
+smtp_port = 465
+# Replace with the staging OCI Email Delivery approved sender.
 sender_email = "no-reply@example.test"
 # Hosted delivery requires verified TLS.
-tls_mode = "starttls"
+tls_mode = "implicit"
 # Replace with the trusted HTTPS application origin; links never derive from browser headers.
 application_origin = "https://otm.example.test"
 # Authenticated SMTP requires both username and a separately managed password_secret_reference.
 # No actual credential values belong in this document or CI artifacts.
 
 [testing]
-# Required single destination; replace with the testing administrator's controlled mailbox.
+# Required single test administrator mailbox for scheduled jobs and redirected employee contacts.
 email_override = "testing-admin@example.test"
 
 # Hosted entry-point policy; replace example origin and proxy CIDRs before deployment.
@@ -45,7 +45,7 @@ email_override = "testing-admin@example.test"
 public_origin = "https://otm.example.test"
 # Only actual ingress proxy source networks may supply forwarded headers; no universal trust.
 trusted_proxy_cidrs = ["192.0.2.0/24"]
-# Per-process SQLAlchemy pool,1-16 connections, no overflow; native worker adds at most2.
+# Each API, worker or feed pool uses 1–16 connections. Native workers add at most two.
 database_pool_size = 2
 # Worker drain1-240 seconds, below Kubernetes worker termination grace300 seconds.
 worker_shutdown_seconds = 120
@@ -55,8 +55,12 @@ worker_shutdown_seconds = 120
 source_id = "manual-directory-csv"
 # Deployment-scoped population identifier, 1–256 nonblank characters, stable across imports.
 population_id = "staging-directory"
-# Source age limit, 1–2147483647 seconds; 86400 accepts exports up to 24 hours old.
+# Observation age, 1–2147483647 seconds from receipt for new uploads. UI uses 48 hours.
 max_age_seconds = 86400
 # Set true only after approving this source as a complete census eligible for absence review.
 census_contract_confirmed = false
+# Allow administrator receipt time for absence review only after separate qualification.
+manual_receipt_census = false
+# Allow machine delivery time for absence review only after separate qualification.
+connector_receipt_census = false
 # Alert routing uses the required testing.email_override from this same profile.

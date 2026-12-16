@@ -33,7 +33,7 @@ from otm.tenancies.creation_contracts import (
     RejectedBootstrapRetirement,
 )
 from otm.tenancies.directory import registry_state
-from otm.tenancies.onboarding import load_intent
+from otm.tenancies.onboarding import load_intent, transition
 
 
 # The host supplies a current policy check and separately configured platform facade.
@@ -50,11 +50,19 @@ class OciCreationDispatch:
         work_requests,
         *,
         verified_follow_up=None,
+        notifications=None,
     ):
         self.engine, self.workspace, self.clock = engine, workspace, clock
         self.policy_check, self.facade = policy_check, facade
         self.discovery, self.work_requests = discovery, work_requests
         self.verified_follow_up = verified_follow_up
+        self.notifications = notifications
+
+    # Keep OCI onboarding state changes and their lifecycle notices in the same transaction.
+    def transition(self, connection, row, at, state, stage, wait_reason=None):
+        transition(connection, row, at, state, stage, wait_reason)
+        if self.notifications is not None:
+            self.notifications.stage_operation(connection, row, at)
 
     # Match the administrator, workspace and operation lock order used by command admission.
     def _locked(self, connection, identifier):
@@ -443,6 +451,8 @@ class OciCreationDispatch:
                         updated_at=self.clock(),
                     )
                 )
+                if not submission and self.notifications is not None:
+                    self.notifications.stage_operation(connection, row, self.clock())
                 if retirement is not None and self.verified_follow_up is not None:
                     self.verified_follow_up(connection, claim.operation_id)
 

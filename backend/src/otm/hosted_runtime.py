@@ -24,9 +24,16 @@ from otm.hosted_database import (
     hosted_settings,
     migrate_database,
 )
+from otm.notifications.runtime import compose_notifications
 from otm.notifications.worker import NOTIFICATION_TASK
+from otm.oci_discovery_http import discovery_router, registered_children
 from otm.organization.contracts import Configuration, SourcePolicy
 from otm.organization.web import OrganizationWeb
+from otm.platform_auth import platform_identity
+from otm.providers.discovery_oci import discovery_from_identity
+from otm.secrets.contracts import VaultReadScope
+from otm.secrets.hosted_mfa import HostedMfaReader
+from otm.secrets.vault_oci import configured_vault_reader
 from otm.settings import load_settings
 from otm.storage.administrators import SqlAdministratorStore
 from otm.storage.audit_directory import SqlAuditDirectory
@@ -85,6 +92,8 @@ def organization_template(settings):
             allow_metadata=True,
             authoritative=source.census_contract_confirmed,
             census_contract_confirmed=source.census_contract_confirmed,
+            manual_receipt_census=source.manual_receipt_census,
+            connector_receipt_census=source.connector_receipt_census,
             max_age_seconds=source.max_age_seconds,
             administrator_recipients=(recipient,),
         ),
@@ -94,7 +103,15 @@ def organization_template(settings):
 # Compose real auth/directory/audit services using an explicit secret reader and verified API pool.
 # Provider mutations stay unavailable until the OCI composition is supplied in a subsequent slice.
 def create_hosted_application(
-    settings, environment, engine, mfa_secrets, *, frontend, notifier=None, clock=utc_now
+    settings,
+    environment,
+    engine,
+    mfa_secrets,
+    *,
+    frontend,
+    notifier=None,
+    identity=None,
+    clock=utc_now,
 ):
     try:
         settings = hosted_settings(settings, environment)
@@ -143,6 +160,21 @@ def create_hosted_application(
                 store, clock, organization_template(settings), workflows=workflow
             ),
         )
+        if settings.provider_mode == "oci":
+            platform = platform_identity(settings) if identity is None else identity
+            parent = discovery_from_identity(platform, settings.oci.tenancy_ocid, clock)
+            app.include_router(
+                discovery_router(
+                    sessions,
+                    policy.workspace_id,
+                    parent,
+                    registry=lambda identifier: registered_children(
+                        engine, policy.workspace_id, identifier
+                    ),
+                    compartment_reads=False,
+                    fence_reads=True,
+                )
+            )
         app.add_middleware(
             ProxyHeadersMiddleware, trusted_hosts=list(settings.hosted.trusted_proxy_cidrs)
         )
@@ -224,18 +256,92 @@ def run_hosted_worker(settings, environment, engine, ca_file, register_tasks, *,
         engine.dispose()
 
 
-# Only migration is CLI-enabled; API/worker require explicit Vault/OCI composition.
+# Prepare the hosted API with only OKE identity and the explicitly selected Vault and DB scope.
+def compose_oci_api(settings, environment):
+    settings = hosted_settings(settings, environment)
+    if settings.provider_mode != "oci" or settings.local_auth is None:
+        raise ValueError("HOSTED_OCI_API_PROFILE_REQUIRED")
+    identity = platform_identity(settings)
+    scope = VaultReadScope(
+        region=settings.oci.region,
+        vault_ocid=os.environ["OTM_APPLICATION_VAULT_OCID"],
+        compartment_ocid=os.environ["OTM_APPLICATION_VAULT_COMPARTMENT_OCID"],
+    )
+    vault = configured_vault_reader(settings, scope, identity=identity)
+    mfa = HostedMfaReader(vault, os.environ["OTM_MFA_SECRET_OCID"])
+
+    # Only the configured SMTP secret reference can be requested through this transport.
+    def smtp_secret(reference):
+        if reference != settings.notifications.password_secret_reference:
+            raise ValueError("HOSTED_SMTP_REFERENCE_CHANGED")
+        return vault.current(reference).value.get_secret_value()
+
+    notifier, _, _ = compose_notifications(
+        settings, workspace_queue(settings.local_auth.workspace_id), secret_loader=smtp_secret
+    )
+    engine = hosted_engine(
+        os.environ["OTM_DATABASE_URL"],
+        os.environ["OTM_DATABASE_CA_FILE"],
+        role="api",
+        pool_size=settings.hosted.database_pool_size,
+    )
+    return create_hosted_application(
+        settings,
+        environment,
+        engine,
+        mfa,
+        frontend=Path(os.environ.get("OTM_FRONTEND_DIST", "/opt/otm/public")),
+        notifier=notifier,
+        identity=identity,
+    )
+
+
+# Parse an explicit hosted role and validate the trusted target before any OCI or database calls.
 def main(argv=None):
     engine = None
+    failure = "HOSTED_MIGRATION_FAILED"
     try:
         parser = PrivateParser(description=__doc__)
-        parser.add_argument("command", choices=["migrate"])
+        parser.add_argument("command", choices=["migrate", "api", "org-feed"])
         parser.add_argument("--config", type=Path, required=True)
         parser.add_argument(
             "--expected-environment", choices=["staging", "production"], required=True
         )
         args = parser.parse_args(argv)
-        hosted_settings(load_settings(args.config), args.expected_environment)
+        if args.command == "api":
+            failure = "HOSTED_API_STARTUP_FAILED"
+        settings = hosted_settings(load_settings(args.config), args.expected_environment)
+        if args.command == "org-feed":
+            from otm.organization.listener import feed_application
+
+            failure = "HOSTED_FEED_STARTUP_FAILED"
+            source = settings.hosted.organization_source
+            if source is None or settings.local_auth is None:
+                raise ValueError("HOSTED_FEED_BINDING_REQUIRED")
+            binding = (settings.local_auth.workspace_id, source.source_id, source.population_id)
+            engine = hosted_engine(
+                os.environ["OTM_DATABASE_URL"],
+                os.environ["OTM_DATABASE_CA_FILE"],
+                role="org_feed",
+                pool_size=settings.hosted.database_pool_size,
+            )
+            if not database_ready(engine):
+                raise ValueError("HOSTED_RUNTIME_DATABASE_NOT_READY")
+            store = SqlOrganizationStore(engine, None, utc_now)
+            uvicorn.run(
+                feed_application(store, binding),
+                host="0.0.0.0",
+                port=8443,
+                ssl_certfile="/etc/otm-feed/tls.crt",
+                ssl_keyfile="/etc/otm-feed/tls.key",
+                proxy_headers=False,
+                access_log=False,
+                server_header=False,
+            )
+            return 0
+        if args.command == "api":
+            serve_hosted_api(compose_oci_api(settings, args.expected_environment))
+            return 0
         engine = hosted_engine(
             os.environ["OTM_DATABASE_URL"], os.environ["OTM_DATABASE_CA_FILE"], role="migration"
         )
@@ -243,7 +349,7 @@ def main(argv=None):
         print("HOSTED_MIGRATION_COMPLETE:" + revision)
         return 0
     except Exception:
-        print("HOSTED_MIGRATION_FAILED")
+        print(failure)
         return 1
     finally:
         if engine is not None:

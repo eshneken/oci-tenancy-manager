@@ -1,5 +1,7 @@
 # Documentation
 
+- [OCI employee offboarding](how-to/real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — existing OCI tenancy actions and partial-failure operator qualification.
+
 - [OCI assigned baseline check](reference/configuration-drift.md#oci-assigned-baseline-check) — the read-only tenancy details check and its call budget.
 
 - [Exact retired Vault version cleanup](reference/oci-read-retry-audit.md#exact-retired-vault-version-cleanup--3-december-2026) — predecessor receipt, one-send scheduling and separate cleanup disposition; [live qualification Pending](how-to/real-oci-test-manifest.md#retired-vault-version-worker-cleanup--3-december-2026).
@@ -53,10 +55,11 @@ Earlier dated preservation receipts remain historical evidence.
 | Product scope and acceptance criteria | [Product specification](product/oci-tenancy-manager-spec.md) |
 | Present Atlas to stakeholders | [30-minute demo script, 12-minute route and synthetic CSV sequence](how-to/stakeholder-demo.md) |
 | Current architecture and approved future design | [Engineering design](engineering-design/README.md) |
+| Organization feed connectors | [Atlas receiver, manual seeding, guardrails and freshness](engineering-design/27-organization-feed-connectors.md) and [V1 submission contract](contracts/organization-feed-v1.md) |
 | Adopt existing shared-tenancy users | [Shared-import adoption and local publication receipt](engineering-design/24-imported-membership-adoption.md) — 477-test suite and saved8443 migration0029 publication PASS under explicit local risk acceptance; hosted checks remain required with the [exact owner-approved advisory exception](reference/frontend-security-exception.md), live OCI Pending |
 | Remove adopted OCI members and transfer ownership | [Native lifecycle requirements](engineering-design/24-imported-membership-adoption.md#oci-removal-and-ownership-transfer-for-adopted-accounts) and [Current members](reference/required-users-screen.md#adopted-members) |
 | Shared-root joining and replacement-owner access | [Later source follow-up](engineering-design/24-imported-membership-adoption.md#transfer-privilege-evidence-local-source-follow-up-and-real-adapter-gate) — [published local checkpoint](engineering-design/24-imported-membership-adoption.md#root-membership-and-owner-promotion-follow-up--17-november-2026) with targeted/retry qualification; fresh app1564f8c integration481 PASS, hosted checks require the [exact approved audit policy](reference/frontend-security-exception.md) |
-| Lifecycle action/failure email | [Responsible-only scope and parity](reference/lifecycle-email.md#lifecycle-notice-parity--6-november-2026), [source checkpoint](history/lifecycle-notice-parity-checkpoint-2026-11-06.md) |
+| Lifecycle action/failure email | [OCI development and staging qualification](how-to/lifecycle-email-runbook.md#6-qualify-oci-lifecycle-notices), [responsible-only scope and parity](reference/lifecycle-email.md#lifecycle-notice-parity--6-november-2026), [source checkpoint](history/lifecycle-notice-parity-checkpoint-2026-11-06.md) |
 | Find recorded work by type | [Operations filters](reference/operations.md#operation-type-filtering--10-november-2026), [checkpoint receipt](history/operations-filter-checkpoint-2026-11-10.md) |
 | Recovery-window wait before key replacement | [Targeted correction qualified; saved republication PASS](reference/signing-key-rotation.md#recovery-window-waiting) |
 | Signer setup authority and rotation regression scope | [Current authority checks](reference/signing-key-rotation.md#setup-authority-and-ship-regression-checks--10-november-2026) |
@@ -275,7 +278,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 
 - [Hosted Kubernetes workload bundle](how-to/kubernetes-workloads.md) — disabled API/worker/migration manifests, immutable settings, credential references and strict schema checks; hosted runtime/activation pending.
 
-- [Hosted startup foundation](how-to/hosted-startup.md) — explicit TLS/roles, readiness, migration, worker composition and [initial organization setup](how-to/hosted-startup.md#initial-organization-mapping-and-import).
+- [Hosted startup](how-to/hosted-startup.md) — explicit TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](how-to/hosted-startup.md#api-and-worker-composition), and [initial organization setup](how-to/hosted-startup.md#initial-organization-mapping-and-import).
 
 - [Schema-changing release maintenance](how-to/hosted-administration.md#schema-changing-application-release) — approved V1 drain/migrate/start/reopen procedure; unchanged-schema releases roll normally.
 

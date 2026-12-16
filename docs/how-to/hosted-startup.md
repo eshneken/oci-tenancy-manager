@@ -14,7 +14,7 @@ selected implicitly. Secrets must come from explicit runtime dependencies, never
 | --- | --- |
 | `public_origin` | Required exact public HTTPS origin; loopback/unspecified addresses are rejected; notification links must agree |
 | `trusted_proxy_cidrs` | Required 1–64 bounded CIDRs; forwarded headers are trusted only from these proxies, never all sources |
-| `database_pool_size` | 1–16 connections per API/worker SQLAlchemy pool, default 2; no overflow |
+| `database_pool_size` | 1–16 connections per API, worker or receiver SQLAlchemy pool, default 2; no overflow |
 | `worker_shutdown_seconds` | 1–240 seconds, default 120, within the worker pod's 300-second termination grace |
 
 Public templates contain synthetic origins/networks. Replace them with reviewed environment
@@ -26,7 +26,8 @@ values. Configure the ingress proxy networks here, rather than the end-user acce
 Use `[hosted.organization_source]` from the [staging](../../backend/config/staging.application.toml)
 and [production](../../backend/config/production.application.toml) templates. Set an approved
 `source_id` and a `population_id` for each environment. Keep both IDs stable after the first mapping Apply.
-Set `max_age_seconds` to the permitted age of a dated export. Leave
+Set `max_age_seconds` to the maximum observation age from receipt for new uploads or source
+capture for historical inputs. The screen uses a separate 48-hour freshness window. Leave
 `census_contract_confirmed = false` until the source is approved as authoritative for absence
 review. A CSV marked complete cannot confer that authority by itself.
 
@@ -47,7 +48,7 @@ the deployment uses a different role name. The startup path itself does not gran
 In each environment, sign in as an administrator. Open **Application Settings → Organization
 Mapping** and enter the real root and segment leaders. Select **Preview changes**, review the
 proposed mapping, then select **Apply changes**. From **Organization**, upload the CSV through
-the authenticated UI with the export's actual UTC capture time and completeness. Verify that the
+the authenticated **Upload CSV** action using a current full export. Verify that the
 employee count and segment assignments match the approved export and mapping.
 
 Keep employee feeds and person-level mappings in approved private storage and the app database.
@@ -56,6 +57,12 @@ manager emails and names out of source control, deployment inputs and CI artifac
 page loads create no organization rows. Once saved, the database owns the mapping and associated
 source policy. Changing the TOML template or restarting the service leaves that saved policy in
 effect. A source-policy change after setup requires a separately reviewed data change.
+
+For a new workspace, `manual_receipt_census` and `connector_receipt_census` under
+`[hosted.organization_source]` each default to false. Enable a channel only when its
+delivery time is approved as census evidence and `census_contract_confirmed` is true.
+Enablement affects absence review. Full metadata intake works with both disabled.
+See [internal receiver setup](kubernetes-workloads.md#internal-organization-receiver).
 
 ## Database connections and migrations
 
@@ -70,7 +77,7 @@ application table-owner role. Effective grants still need staging validation. AP
 requires its narrowly scoped row-lock/update grants as well as reads; workers need queue access.
 The migration role must own the application schema without being a superuser or role/database creator.
 
-The migration-only entry point is:
+The migration entry point is:
 
 ```sh
 python -m otm.hosted_runtime migrate --config /etc/otm/application.toml --expected-environment staging
@@ -84,11 +91,36 @@ bundled head is supported. API startup performs no DDL and never seeds administr
 
 ## API and worker composition
 
-`create_hosted_application` composes existing authentication, organization, audit and Operations
-services with an explicitly injected MFA secret reader and API-role pool. Enabled notifications
-also require an injected notifier with the active email policy. Provider-backed mutations
-remain unavailable in this partial composition. A real Vault/OCI composition root and executable
-API/worker launch wiring are subsequent work; this is not a standalone hosted application launcher.
+The hosted API launcher composes the API-role pool and one OKE workload signer for application
+Vault reads and authenticated parent-tenancy discovery. The command below describes the process
+entry point for staging qualification. The release bundle still holds both deployments.
+
+```sh
+python -m otm.hosted_runtime api --config /etc/otm/application.toml --expected-environment staging
+```
+
+Supply the following bindings for that API process:
+
+- `OTM_DATABASE_URL` and `OTM_DATABASE_CA_FILE` select the restricted API role and TLS CA.
+- `OTM_APPLICATION_VAULT_OCID` and `OTM_APPLICATION_VAULT_COMPARTMENT_OCID` select the exact
+  application Vault and compartment. The release profile supplies the OCI region and configured
+  parent tenancy. OKE projects the token and region for that environment.
+- `OTM_MFA_SECRET_OCID` selects the existing recovery-administrator seed in that Vault. The
+  database credential record must pin a numeric version as
+  `oci-vault:<secret-ocid>:<version-number>`. An operator must provision that existing seed
+  and the credential record separately. The launcher only reads the pinned version.
+- `OTM_FRONTEND_DIST` selects the packaged frontend and defaults to `/opt/otm/public`.
+
+The API rechecks administrator authority before each OCI attempt and before publishing the parent
+inventory. One unpaginated inventory takes four reads: `GetTenancy`, `ListOrganizations`,
+`ListOrganizationTenancies`, and `ListRegionSubscriptions`. Additional pages repeat only the
+relevant list call. Bounded backoff applies to the affected read, under the existing 30-second
+inventory deadline. The IAM statement for parent and region reads is enabled independently of
+onboarding. The hosted API still holds child compartment discovery and OCI mutations.
+
+When SMTP is enabled, the launcher can resolve the configured password reference from application
+Vault. This does not register the hosted notification delivery worker or qualify SMTP delivery.
+Keep hosted mail disabled until worker registration and the staging inbox test pass.
 
 `serve_hosted_api` binds one process to port 8080 inside the pod, disables Uvicorn's implicit proxy
 trust and access logging, and allows 90 seconds for graceful shutdown within the 120-second pod grace.

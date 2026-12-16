@@ -1200,8 +1200,33 @@ dialog p {
 .org-upload-dialog h2 {
   margin-top: 0;
 }
-.org-upload-dialog .org-check {
-  margin-top: 18px;
+.feed-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 12px;
+  line-height: 1.5;
+}
+.feed-freshness time {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.feed-freshness strong {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  border-radius: 3px;
+  padding: 3px 9px;
+  font-size: 14px;
+}
+.feed-current {
+  color: #116043;
+  background: #e2f5eb;
+}
+.feed-overdue {
+  color: #874007;
+  background: #ffedcd;
 }
 .organization-actions {
   display: flex;
@@ -1674,6 +1699,7 @@ dialog p {
 
 /* Shared configuration forms reuse the console's spacing, target sizes and narrow-screen wrapping. */
 .configuration-rollout { margin-top: 24px; }
+#baseline-updates { scroll-margin-top: 24px; }
 .configuration-rollout h2,.configuration-rollout h3 { margin-top: 0; }
 .configuration-progress { border-top: 1px solid #d7dfe7; padding-top: 20px; margin-top: 20px; }
 .configuration-progress ul { list-style: none; padding: 0; }

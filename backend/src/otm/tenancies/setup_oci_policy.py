@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from otm.email_policy import EmailRoute
 from otm.operations.contracts import ActorIdentity, canonical_hash
+from otm.operations.responsibility import approval_actor_matches
 from otm.providers.onboarding_baseline_oci import ChildBaselineWriter
 from otm.providers.onboarding_console_oci import ChildConsoleWriter
 from otm.providers.onboarding_identity_oci import ChildUserRequest
@@ -24,8 +25,7 @@ from otm.tenancies.setup_oci_inputs import (
 )
 
 
-# Mutable projections never substitute for the exact approved immutable handoff and responsible
-# actor.
+# Authenticate the approved handoff and its consenting administrator, including after takeover.
 def approved_context(connection, workspace, row, intent):
     event = (
         connection.execute(
@@ -49,7 +49,7 @@ def approved_context(connection, workspace, row, intent):
     if (
         canonical_hash(event["data"]) != event["data_hash"]
         or actor.key != event["actor_subject"]
-        or actor.key != row["responsible_actor_subject"]
+        or not approval_actor_matches(connection, row, actor, approval.operation_revision)
         or approval.operation_id != row["id"]
         or approval.intent_event_id != row["current_intent_event_id"]
         or approval.baseline_id != intent.baseline.id

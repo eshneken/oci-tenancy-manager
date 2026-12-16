@@ -91,6 +91,7 @@ def finalization_case(monkeypatch):
         action="finalize_setup",
         confirm_cleanup=True,
     )
+    c.row["revision"] += 1
     consent = OnboardingEvidence(
         step="retire_temporary",
         outcome="accepted",
@@ -225,7 +226,7 @@ def test_finalization_consent_rejects_stale_or_retargeted_review(monkeypatch, da
     if damage == "consent":
         c.approval.cleanup_confirmed = False
     elif damage == "actor":
-        c.row["responsible_actor_subject"] = "actor:other"
+        c.consent["actor_subject"] = "actor:other"
     elif damage == "hash":
         c.consent["data_hash"] = "0" * 64
     elif damage == "intent":

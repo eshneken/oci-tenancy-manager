@@ -67,7 +67,7 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
     )
     settings = load_settings(config)
     organization_profile = root / "organization.json"
-    organization_profile.write_text(example_config().model_dump_json())
+    organization_profile.write_text(example_config(manual_receipt_census=True).model_dump_json())
     organization_profile.chmod(0o600)
     seed, password = pyotp.random_base32(), secrets.token_urlsafe(24)
     reference = DirectorySecrets(custody).put(seed)
@@ -188,7 +188,8 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
             "nt_hash,edit_revision) ON public.otm_baseline_version TO {}",
             "GRANT SELECT,INSERT ON public.org_workspace,public.org_person,public.org_feed,"
             "public.org_version,public.org_member TO {}",
-            "GRANT UPDATE(proposed_version_id,applied_version_id,configuration_id,configuration,"
+            "GRANT UPDATE(manual_seed_feed_id,proposed_version_id,applied_version_id,"
+            "configuration_id,configuration,"
             "registry_revision) ON public.org_workspace TO {}",
             "GRANT UPDATE(state,diagnostics,proposed_version_id,applied_version_id) "
             "ON public.org_feed TO {}",

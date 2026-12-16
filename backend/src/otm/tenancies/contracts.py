@@ -146,6 +146,10 @@ class OrganizationAction(Contract):
     confirm_no_associations: bool = False
     confirm_manager: bool = False
     confirm_shared: bool = False
+    # Offboarding termination must explicitly acknowledge deletion of other child user accounts.
+    confirm_oci_user_purge: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 # A provider-bound association freezes exact targets; a later merge/feed cannot redirect a job.
@@ -223,6 +227,18 @@ class LifecycleTarget(Contract):
 
 # The committed immutable intent contains no passwords, PEM keys or raw source-feed content.
 class OrganizationIntent(Contract):
+    # The offboarding operation owns the person reservations shared by these exact OCI jobs.
+    oci_offboarding_children: tuple[UUID, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Exact current association IDs expected to remain after every child completes.
+    oci_offboarding_retained: tuple[UUID, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # Parent-owned person reservation. Tenancy and provider authority stay on the child intent.
+    oci_offboarding_parent: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     # A frozen scoped grant is dispatched only by the OCI shared-member worker.
     oci_shared_member: (
         Literal[
@@ -336,6 +352,22 @@ class OrganizationIntent(Contract):
     # Native setup and shared-member graphs must retain their exact action and provider boundary.
     @model_validator(mode="after")
     def baseline_setup_required(self):
+        if self.oci_offboarding_children is not None and (
+            self.action != "offboard_person"
+            or self.oci_offboarding_retained is None
+            or self.oci_offboarding_parent is not None
+            or self.target.tenancy_ocid is not None
+        ):
+            raise ValueError("INVALID_OCI_OFFBOARDING_INTENT")
+        if self.oci_offboarding_parent is not None and not (
+            self.person_was_absent
+            and (
+                self.oci_termination_source
+                or self.oci_owner_transfer
+                or self.oci_shared_member == "consolidated-remove-1"
+            )
+        ):
+            raise ValueError("INVALID_OCI_OFFBOARDING_CHILD")
         if self.oci_termination_user_purge and self.oci_termination_source is None:
             raise ValueError("OCI_TERMINATION_SOURCE_REQUIRED")
         if self.oci_termination_source is not None and (

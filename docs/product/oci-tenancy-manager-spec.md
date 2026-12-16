@@ -1241,17 +1241,15 @@ their production authorities are implemented. See the
 human approval commitments are unchanged.
 
 
-### Accepted manual-upload source time
+### Full organization uploads and freshness
 
-30 October2026. The production upload screen will require the administrator to confirm an
-**Organization data as of** date/time, defaulting to current server UTC. This is an explicit
-administrator attestation, not a timestamp inferred from a filename, CSV cell, browser clock or
-receipt time. It maps to `Envelope.captured_at`, `org_feed.captured_at` and the revision source
-capture time. `received_at` remains the independent server receipt clock. Normal scope, freshness,
-census authority/completeness, incoming-profile coverage and source-order checks still apply;
-the field does not authorize automatic deletion or turn partial data into a complete census.
-The four-column CSV format is unchanged. This design decision is captured now; the upload UI
-remains the next implementation slice.
+Save Organization Mapping and publish a full administrator CSV before enabling automated intake.
+Atlas assigns UTC receipt time after the body arrives. New uploads use that instant for ordering
+and the applied feed’s **Organization data as of** display. An exact retry retains its original time.
+The status is **Current** through 48 hours, **Overdue** afterward and **No organization data**
+before first publication. The neutral **Upload CSV** action accepts a full snapshot and resets
+the automated comparison baseline on success. Absence review still requires independently
+qualified census evidence. See the [feed contract](../contracts/organization-feed-v1.md).
 
 ## Validated local implementation: organization workflow parity
 

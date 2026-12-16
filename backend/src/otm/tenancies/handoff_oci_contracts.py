@@ -95,6 +95,8 @@ class OciSetupApproval(Contract):
     recovery_policy_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     client_request_key: UUID
     request_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    # Bind consent to the authority at the reviewed operation revision across later takeovers.
+    operation_revision: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
     # Shared account mappings are frozen from the exact verified handoff inventory.
     import_manifest: ImportManifest | None = Field(default=None, exclude_if=lambda v: v is None)
     # Only an explicit retirement confirmation grants conditional final cleanup consent.

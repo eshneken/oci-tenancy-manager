@@ -516,12 +516,40 @@ it("polls machine waiting and offers handoff only after pending registration", a
   const waiting:OnboardingView={...base,provider_mode:"oci",suggested_handoff:null,
     machine_wait:true,available_actions:[]};
   const c=mount(waiting);
+  const refresh=vi.spyOn(c.client,"invalidateQueries");
+  expect(await screen.findByRole("heading",{name:"Waiting for OCI"})).toBeVisible();
   await screen.findByText(/Waiting for OCI tenancy setup and registration/);
+  expect(screen.queryByRole("heading",{name:"Administrator action required"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Verify handoff"})).toBeNull();
+  refresh.mockClear();
   c.read.mockResolvedValue({...waiting,revision:3,machine_wait:false,
     created_tenancy_ocid:"ocid1.tenancy.oc1..syntheticchild",available_actions:["verify_handoff"]});
   await waitFor(()=>expect(screen.getByRole("button",{name:"Verify handoff"})).toBeVisible(),{timeout:3000});
+  expect(screen.getByRole("heading",{name:"Administrator action required"})).toBeVisible();
+  expect(refresh).toHaveBeenCalledWith({queryKey:["operations","detail",identifier]});
   expect(c.read.mock.calls.length).toBeGreaterThan(1);
+});
+
+// A paused OCI review must gain and lose controls as responsibility changes in another session.
+it("refreshes setup authority in an already open OCI review",async()=>{
+  vi.useFakeTimers();
+  const allowed:OnboardingView={...verified,provider_mode:"oci",can_act:true};
+  const c=mount(allowed);
+  const refresh=vi.spyOn(c.client,"invalidateQueries");
+  await act(async()=>{await vi.advanceTimersByTimeAsync(1);});
+  const confirmation=screen.getByRole("checkbox",{name:/I confirm the exact temporary accounts/});
+  confirmation.focus();
+  expect(confirmation).toHaveFocus();
+  refresh.mockClear();
+  c.read.mockResolvedValue({...allowed,revision:5,can_act:false,available_actions:[]});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(5001);});
+  expect(screen.queryByRole("button",{name:"Start setup"})).toBeNull();
+  expect(screen.getByRole("status")).toHaveFocus();
+  expect(refresh).toHaveBeenCalledWith({queryKey:["operations","detail",identifier]});
+  c.read.mockResolvedValue({...allowed,revision:6});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(5001);});
+  expect(screen.getByRole("button",{name:"Start setup"})).toBeDisabled();
+  expect(c.write).not.toHaveBeenCalled();
 });
 
 // The same server-fenced retry can recover reads or local registration without another child create.

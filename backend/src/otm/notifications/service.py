@@ -17,7 +17,7 @@ from otm.notifications.contracts import (
 )
 from otm.operations.contracts import canonical_hash
 from otm.operations.responsibility import execution_authority, latest_claim
-from otm.storage.tables import administrator, audit_event, notification_outbox
+from otm.storage.tables import administrator, audit_event, notification_outbox, operation
 from otm.storage.transaction import require_transaction
 from otm.tenancies.onboarding import load_intent
 
@@ -116,6 +116,19 @@ class LifecycleNotifier:
             at,
         )
 
+    # Read this transaction's updated lifecycle state while the caller holds its row lock.
+    def stage_operation(self, connection, row, at):
+        current = (
+            connection.execute(
+                select(operation).where(
+                    operation.c.workspace_id == row["workspace_id"], operation.c.id == row["id"]
+                )
+            )
+            .mappings()
+            .one()
+        )
+        return self.stage(connection, current, at)
+
     # The caller already owns lifecycle row/authority locks; email acceptance shares its
     # transaction.
     def stage(self, connection, row, at):
@@ -125,7 +138,7 @@ class LifecycleNotifier:
         # Authenticate lifecycle scope without imposing handoff-only eligibility on other actions.
         frozen = load_intent(connection, row, onboarding_only=False)
         intent = frozen.intent
-        if intent.action not in {
+        if getattr(intent, "oci_offboarding_parent", None) is not None or intent.action not in {
             "create_tenancy",
             "import_tenancy",
             "join_shared",
@@ -139,11 +152,11 @@ class LifecycleNotifier:
         if intent.action in {
             "create_tenancy",
             "import_tenancy",
-        } and intent.onboarding_version not in {1, 2, 3, 4}:
+        } and intent.onboarding_version not in {1, 2, 3, 4, 5}:
             return None
         if row["state"] not in {"waiting", "needs_attention", "failed"} or (
             row["state"] == "waiting"
-            and row["wait_reason"] not in {"onboarding_handoff", "onboarding_review"}
+            and row["wait_reason"] not in {"onboarding_handoff", "onboarding_review", "oci_pilot"}
         ):
             self._supersede(connection, row, at)
             return None
@@ -180,10 +193,11 @@ class LifecycleNotifier:
             .one_or_none()
         )
         original = grant["email"] if grant else None
-        route = self.policy.route(original)
+        initiated = row.get("initiating_actor_subject") == row["responsible_actor_subject"]
+        route = self.policy.route_lifecycle(original, initiated=initiated)
         state, code = "pending", None
         try:
-            self.policy.guard(route)
+            self.policy.guard_lifecycle(route, initiated=initiated)
         except EmailPolicyBlocked:
             state, code = "blocked", "EMAIL_ROUTE_BLOCKED"
         if (

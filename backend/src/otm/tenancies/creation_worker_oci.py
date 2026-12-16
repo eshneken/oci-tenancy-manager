@@ -12,7 +12,7 @@ from otm.providers.read_backoff_oci import read_failure_details, retry_read
 from otm.storage.tables import operation_step
 from otm.tenancies.bootstrap_oci import BootstrapPreparationBlocked
 from otm.tenancies.handoff_oci_contracts import OciHandoffEvidence
-from otm.tenancies.onboarding import load_intent, transition
+from otm.tenancies.onboarding import load_intent
 from otm.tenancies.read_oci_contracts import OciReadEvidence
 from otm.tenancies.setup_oci_policy import approved_context
 
@@ -36,6 +36,7 @@ class OciCreationWorker:
         finalizer=None,
         shared_members=None,
         termination=None,
+        offboarding=None,
     ):
         self.authority, self.preparation, self.vault = authority, preparation, vault
         self.controller, self.enqueuer, self.mail_policy = controller, enqueuer, mail_policy
@@ -44,6 +45,7 @@ class OciCreationWorker:
         self.finalizer = finalizer
         self.shared_members = shared_members
         self.termination = termination
+        self.offboarding = offboarding
 
     # A held cleanup preserves its exact uncertain step and cloud receipts, without another send.
     def finalization_failure(self, identifier):
@@ -66,7 +68,7 @@ class OciCreationWorker:
                 checked_at=self.authority.clock(),
             )
             self.authority._audit(connection, row, proof)
-            transition(
+            self.authority.transition(
                 connection,
                 row,
                 self.authority.clock(),
@@ -94,7 +96,7 @@ class OciCreationWorker:
                 row["state"] == "running" and row["stage"] == "Prepare OCI bootstrap credential"
             )
             if bootstrap and self.authority.clock() - row["accepted_at"] >= timedelta(hours=1):
-                transition(
+                self.authority.transition(
                     connection,
                     row,
                     self.authority.clock(),
@@ -112,11 +114,23 @@ class OciCreationWorker:
     def run(self, identifier):
         from otm.tenancies.rejected_bootstrap_oci import RejectedBootstrapCleanup
 
+        parent = None
+        if self.offboarding is not None:
+            intent = self.offboarding.locate(identifier)
+            if intent is not None:
+                if intent.oci_offboarding_children is not None:
+                    self.offboarding.run(identifier)
+                    return
+                parent = intent.oci_offboarding_parent
         if self.termination is not None and self.termination.handles(identifier):
             self.termination.run(identifier)
+            if parent:
+                self.offboarding.run(parent)
             return
         if self.shared_members is not None and self.shared_members.handles(identifier):
             self.shared_members.run(identifier)
+            if parent:
+                self.offboarding.run(parent)
             return
         if RejectedBootstrapCleanup(self.authority, self.vault).run(identifier) is True:
             return
@@ -248,7 +262,7 @@ class OciCreationWorker:
                     current["state"] in {"queued", "running"}
                     and current["wait_reason"] == "oci_setup"
                 ):
-                    transition(
+                    self.authority.transition(
                         connection,
                         current,
                         self.authority.clock(),
@@ -265,7 +279,7 @@ class OciCreationWorker:
                     current["state"] in {"queued", "running"}
                     and current["wait_reason"] == "oci_setup"
                 ):
-                    transition(
+                    self.authority.transition(
                         connection,
                         current,
                         self.authority.clock(),
@@ -319,7 +333,7 @@ class OciCreationWorker:
                     safe_code="OCI_CREATION_PREFLIGHT_BLOCKED",
                 ),
             )
-            transition(
+            self.authority.transition(
                 connection,
                 row,
                 self.authority.clock(),
@@ -351,7 +365,7 @@ class OciCreationWorker:
                     safe_code="OCI_REGISTRY_UNAVAILABLE",
                 ),
             )
-            transition(
+            self.authority.transition(
                 connection,
                 row,
                 self.authority.clock(),
@@ -455,7 +469,7 @@ class OciCreationWorker:
             if follow_up:
                 self.enqueuer.enqueue(connection, identifier, delay_seconds=30, deduplicate=True)
             elif not verified:
-                transition(
+                self.authority.transition(
                     connection,
                     row,
                     self.authority.clock(),
@@ -583,7 +597,7 @@ class OciCreationWorker:
                 )
             )
             eligible = bool(observed and self.controller.setup_eligible(row, observed.child))
-            transition(
+            self.authority.transition(
                 connection,
                 row,
                 self.authority.clock(),

@@ -17,11 +17,11 @@ stable person/tenancy relationships, SSO issuer/subject and login identities are
 test mailbox. The environment email override is an operator-owned delivery/contact policy, not an
 organization transformation, employee alias, UI control or permission to impersonate another user.
 
-Each local/staging environment uses one explicitly configured test destination for actual external
-email delivery and OTM-supplied email contacts. No default employee, creator, owner, manager,
-designee or administrator address is used when the required test destination is missing. Missing
-test routing blocks email-capable external work rather than falling back to canonical addresses.
-Read-only/non-delivering application work is not permission to send mail without this check.
+Local and staging environments require an explicit test destination for employee email and
+OTM-supplied provider contacts. An interactive staging lifecycle notice may use the initiating
+administrator's active, verified grant. All other staging destinations use the configured test
+administrator. Missing test routing blocks email-capable work. A read-only operation cannot
+authorize delivery.
 
 Production rejects test override destinations and test-routing bypasses. It resolves the appropriate
 verified real contact under the normal recipient rules. A missing responsible-admin contact remains
@@ -32,7 +32,7 @@ Exact settings/CLI/API field names belong to the forthcoming runtime contract, n
 | Environment | Delivery/contact requirement | Failure behavior |
 | --- | --- | --- |
 | Local | One explicit test destination for any externally email-capable operation; canonical identities unchanged. | Missing route cannot fall back to employee email. The local recovery administrator's original contact remains null. |
-| Staging | Required explicit test destination validated before delivery/OCI credentials and deployment. | Reject missing/invalid/mismatched environment routing. No real recipient fallback. |
+| Staging | OCI Email Delivery sends lifecycle notices to the authenticated initiating administrator while that administrator remains the responsible actor. Scheduled work, other lifecycle notices, and employee or OCI contact routes use one configured test administrator mailbox. | Reject missing or invalid test configuration. A changed or revoked recipient cannot receive a queued notice. Employee mailboxes are never used as a staging fallback. |
 | Production | No test override or bypass; verified normal contacts and current entitlement. | Reject unsafe startup/release configuration; unresolved contact blocks delivery. |
 
 ## Cover OCI-generated messages as well as SMTP

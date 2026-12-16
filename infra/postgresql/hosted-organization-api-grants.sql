@@ -3,7 +3,7 @@
 GRANT SELECT, INSERT ON public.org_workspace, public.org_feed, public.org_person,
     public.org_version, public.org_member, public.org_recommendation TO otm_api;
 
-GRANT UPDATE (configuration_id, configuration, proposed_version_id, applied_version_id)
+GRANT UPDATE (manual_seed_feed_id, configuration_id, configuration, proposed_version_id, applied_version_id)
     ON public.org_workspace TO otm_api;
 GRANT UPDATE (state, diagnostics, proposed_version_id, applied_version_id)
     ON public.org_feed TO otm_api;

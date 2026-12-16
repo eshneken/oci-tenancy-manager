@@ -36,12 +36,13 @@ export function Onboarding({
     queryKey: ["onboarding", operationId],
     queryFn: ({ signal }) => api.onboarding(operationId, signal),
     retry: false,
-    // Password preparation is a machine wait; human handoff/review and terminal states stop polling.
-    refetchInterval: (query) =>
-      (["queued", "running"].includes(query.state.data?.state ?? "")
-        || query.state.data?.state === "waiting" && (query.state.data.phase === "configuring" || query.state.data.machine_wait))
-        ? 1500
-        : false,
+    // Observe active work quickly and keep paused OCI controls current across administrator sessions.
+    refetchInterval: ({state:{data:view}}) => {
+      if(!view)return false;
+      if(["queued","running"].includes(view.state) || view.state==="waiting" && (view.phase==="configuring" || view.machine_wait))return 1500;
+      if(view.provider_mode==="oci" && (view.state==="needs_attention" || view.state==="waiting" && ["handoff","review"].includes(view.phase)))return 5000;
+      return false;
+    },
   });
   const data = result.data;
   const [handoff, setHandoff] = useState<OnboardingHandoff>({
@@ -57,7 +58,14 @@ export function Onboarding({
   const key = useRef(crypto.randomUUID());
   const controller = useRef<AbortController | null>(null);
   const retryCommand = useRef<OnboardingCommand | null>(null);
+  const authorityNotice = useRef<HTMLParagraphElement>(null);
+  const lastSetupFocus = useRef<HTMLElement | null>(null);
   useEffect(() => { setBusy(false); return () => controller.current?.abort(); }, [operationId]);
+  // Restore keyboard focus only when an authority change removed the focused control.
+  useEffect(() => {
+    if(data?.can_act===false && lastSetupFocus.current && !lastSetupFocus.current.isConnected && document.activeElement===document.body)
+      authorityNotice.current?.focus();
+  },[data?.can_act]);
   useEffect(() => {
     if (
       result.error instanceof ApiError &&
@@ -90,7 +98,7 @@ export function Onboarding({
       data?.import_review?.inventory_hash, data?.provider_mode,
       data?.available_actions.includes("start_setup"), data?.available_actions.includes("finalize_setup")]);
 
-  // Phase transitions refresh the related record once; polling the same phase does not fan out reads.
+  // Refresh operation controls when eligibility changes without a state or phase transition.
   useEffect(() => {
     if (!data) return;
     void client.invalidateQueries({
@@ -98,7 +106,7 @@ export function Onboarding({
     });
     if (data.phase === "complete") void refreshOrganization(client);
     else void client.invalidateQueries({ queryKey: ["operations", "list"] });
-  }, [client, operationId, data?.state, data?.phase]);
+  }, [client, operationId, data?.state, data?.phase, data?.machine_wait, data?.can_act]);
 
   // A changed form starts a new command; an unchanged transport retry reuses its request key.
   function edited() {
@@ -187,6 +195,7 @@ export function Onboarding({
     <section
       className="operation-panel onboarding-panel"
       aria-labelledby="onboarding-title"
+      onFocusCapture={event=>{lastSetupFocus.current=event.target;}}
     >
       <div className="page-heading">
         <div>
@@ -194,7 +203,7 @@ export function Onboarding({
             {data.origin === "create" ? "NEW TENANCY" : "IMPORT TENANCY"}
           </span>
           <h2 id="onboarding-title" aria-live="polite" aria-atomic="true">
-            {preflightHeld ? "Creation needs attention" : finalizing ? "Ready to finalize setup" : finalizationPending || finalizationReview ? "Awaiting finalization" : data.issue_code === "OCI_SETUP_QUALIFICATION_REQUIRED" ? "Setup paused" : !simulated && data.phase === "complete" ? "Setup verified" : phaseLabels[data.phase]}
+            {!simulated && data.machine_wait ? "Waiting for OCI" : preflightHeld ? "Creation needs attention" : finalizing ? "Ready to finalize setup" : finalizationPending || finalizationReview ? "Awaiting finalization" : data.issue_code === "OCI_SETUP_QUALIFICATION_REQUIRED" ? "Setup paused" : !simulated && data.phase === "complete" ? "Setup verified" : phaseLabels[data.phase]}
           </h2>
           <p>
             Owner: {data.owner_name} · Initiated by:{" "}
@@ -227,7 +236,7 @@ export function Onboarding({
         </div>
       </details>
       {data.can_act === false && data.issue_code !== "OCI_SETUP_QUALIFICATION_REQUIRED" && !finalizationPending && (
-        <p className="notice">
+        <p ref={authorityNotice} className="notice" role="status" tabIndex={-1}>
           The responsible administrator must complete the next setup action.
         </p>
       )}

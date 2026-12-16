@@ -29,8 +29,9 @@ run "consolidated_staging_runtime_permissions" {
       ], [
       "Allow any-user to inspect organizations-entity in tenancy where all {request.principal.type = 'workload', request.principal.cluster_id = '${var.cluster_ocid}', request.principal.namespace = 'otm-staging', request.principal.service_account = 'otm-api'}",
       "Allow any-user to inspect organizations-tenancy in tenancy where all {request.principal.type = 'workload', request.principal.cluster_id = '${var.cluster_ocid}', request.principal.namespace = 'otm-staging', request.principal.service_account = 'otm-api'}",
+      "Allow any-user to inspect tenancies in tenancy where all {request.principal.type = 'workload', request.principal.cluster_id = '${var.cluster_ocid}', request.principal.namespace = 'otm-staging', request.principal.service_account = 'otm-api', request.permission = 'TENANCY_INSPECT', any {request.operation = 'GetTenancy', request.operation = 'ListRegionSubscriptions'}}",
     ]))
-    error_message = "Consolidation retains exact API and worker Vault grants and only the API's two discovery grants."
+    error_message = "Consolidation retains exact API and worker Vault grants and only the API's scoped discovery grants."
   }
 }
 run "exact_production_namespace" {
@@ -86,7 +87,7 @@ run "onboarding_worker_permissions" {
   }
   assert {
     condition = (
-      length(oci_identity_policy.application.statements) == 23 &&
+      length(oci_identity_policy.application.statements) == 24 &&
       alltrue([for purpose in ["automation-key", "recovery-password"] : length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "ScheduleSecretDeletion") && strcontains(statement, "SECRET_DELETE") && strcontains(statement, "target.secret.name = /otm-${purpose}-*/")]) == 1]) &&
       alltrue([for purpose in ["automation-key", "recovery-password"] : alltrue([for permission in ["SECRET_UPDATE", "SECRET_VERSION_DELETE"] : length([for statement in oci_identity_policy.application.statements : statement if strcontains(statement, "ScheduleSecretVersionDeletion") && strcontains(statement, "request.permission = '${permission}'") && strcontains(statement, "target.secret.name = /otm-${purpose}-*/")]) == 1])]) &&
       alltrue([for statement in oci_identity_policy.application.statements : !strcontains(statement, "ScheduleSecretVersionDeletion") || (

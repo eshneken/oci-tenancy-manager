@@ -5,16 +5,14 @@ import { resolve } from "node:path";
 export async function initialMapping(page: Page) {
   await page.getByRole("link", { name: "Organization", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Upload organization CSV" }),
+    page.getByRole("button", { name: "Upload CSV" }),
   ).toBeDisabled();
   const denied = await page.request.post("/api/organization/feeds", {
     headers: {
       "content-type": "text/csv",
       origin: new URL(page.url()).origin,
       "x-otm-request": "1",
-      "x-otm-as-of": new Date(Date.now() - 60_000).toISOString(),
       "x-otm-delivery": crypto.randomUUID(),
-      "x-otm-complete": "true",
     },
     data: "EMPLOYEE_FULL_NAME,EMAIL,MGR,TOP_MGR\nRoot,root@example.test,,\n",
   });
@@ -132,7 +130,7 @@ export async function initialMapping(page: Page) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("link", { name: "Organization", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Upload organization CSV" }),
+    page.getByRole("button", { name: "Upload CSV" }),
   ).toBeEnabled();
 }
 
@@ -219,7 +217,7 @@ export async function departedMapping(page: Page) {
   expect(applied.status()).toBe(200);
   await expect(page.getByText(/Organization mapping applied/)).toBeVisible();
   await page.getByRole("link", { name: "Organization", exact: true }).click();
-  await page.getByRole("button", { name: "Upload organization CSV" }).click();
+  await page.getByRole("button", { name: "Upload CSV" }).click();
   await page.getByLabel("Organization CSV", { exact: true }).setInputFiles({
     name: "departures.csv",
     mimeType: "text/csv",
@@ -227,9 +225,7 @@ export async function departedMapping(page: Page) {
       "EMPLOYEE_FULL_NAME,EMAIL,MGR,TOP_MGR\nRoot,root@example.test,,\nLeader Two,two@example.test,root@example.test,root@example.test\nDelegate,delegate@example.test,root@example.test,root@example.test\n",
     ),
   });
-  await page
-    .getByLabel("Organization data as of (UTC)", { exact: true })
-    .fill(new Date(Date.now() - 10 * 60_000).toISOString().slice(0, 16));
+
   await page.getByRole("button", { name: "Process feed", exact: true }).click();
   await expect(page.getByText(/Organization feed processed/)).toBeVisible();
   await page
@@ -504,7 +500,7 @@ export async function replaceOrganizationLeader(page: Page) {
   await expect(root).toHaveAttribute("readonly", "");
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("link", { name: "Organization", exact: true }).click();
-  await page.getByRole("button", { name: "Upload organization CSV" }).click();
+  await page.getByRole("button", { name: "Upload CSV" }).click();
   await page.getByLabel("Organization CSV", { exact: true }).setInputFiles({
     name: "new-organization-leader.csv",
     mimeType: "text/csv",
@@ -512,9 +508,7 @@ export async function replaceOrganizationLeader(page: Page) {
       "EMPLOYEE_FULL_NAME,EMAIL,MGR,TOP_MGR\nSuccessor,successor@example.test,,\nLeader Two,two@example.test,successor@example.test,successor@example.test\nDelegate,delegate@example.test,successor@example.test,successor@example.test\n",
     ),
   });
-  await page
-    .getByLabel("Organization data as of (UTC)", { exact: true })
-    .fill(new Date(Date.now() - 5 * 60_000).toISOString().slice(0, 16));
+
   await page.getByRole("button", { name: "Process feed", exact: true }).click();
   await expect(page.getByText(/Organization feed processed/)).toBeVisible();
   await page

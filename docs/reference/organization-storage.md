@@ -8,12 +8,18 @@
 ## Scope and authority
 
 `SqlOrganizationStore` persists feeds, stable identities and complete proposed/applied snapshots in
-five production tables. It requires an injected `SessionService`, verified `AdminPrincipal` and
+five production tables. The browser path requires an injected `SessionService`, verified `AdminPrincipal` and
 server-owned UTC clock; no default actor, local actor header, permissive authorizer or raw-candidate
-publication method exists. Every command rechecks current grants, then locks the same protected
+publication method exists. Every browser command rechecks current grants, then locks the same protected
 administrator/session boundary used by CSV export before locking its workspace. Expiry is checked
 after waiting for the administrator/session locks; the workspace lock follows. Service attribution records automatic metadata computation; it grants
 no alternative access. Read methods recheck authority and use coherent read-only snapshots.
+
+Migration 0083 adds the nullable, workspace-scoped `manual_seed_feed_id` foreign key.
+The isolated listener locks its deployment workspace and verifies saved scope and the manual seed.
+It uses a dedicated database role. New deliveries use `connector:` and `manual-v1:` UUID namespaces.
+Guardrail failures store aggregate evidence in receipt diagnostics. The browser receives the code,
+and the listener returns allowlisted counts. [Admission rules](../engineering-design/27-organization-feed-connectors.md)
 
 **Authentication workspace and source population are independent.** `org_workspace.id` comes from
 the verified application session. The configured `policy.source_id`/`population_id` qualify the
@@ -41,6 +47,7 @@ erDiagram
     string id PK
     uuid configuration_id
     jsonb configuration
+    uuid manual_seed_feed_id FK
     uuid applied_version_id FK
     uuid proposed_version_id FK
     string applied_kind
@@ -128,8 +135,7 @@ The parity migration extends current_organization with live managed controls and
 
 Internal input bounds are64KiB for configuration JSON,4MiB for canonical intake JSON,1–5000
 source employee rows, at most256characters for source/population IDs and512for delivery identity.
-These service bounds supplement the CSV parser's2MiB raw-file cap. Public upload body/stream
-controls are not implemented by this private repository.
+These service bounds supplement the CSV parser's2MiB raw-file cap. Both HTTP upload paths bound the incoming stream before parsing.
 
 Stored code values are closed: feed state is `received`, `staged`, `published`, `rejected` or
 `superseded`; an outcome adds `duplicate` while `original_state` records the existing feed state.
@@ -213,17 +219,15 @@ managed status belongs to the stable person. Full OCI/SSO/OKE/email/managed-role
 remains separate. No synchronous prototype fake-success bypass is ported.
 
 
-### Accepted manual-upload source time
+### Full organization uploads and freshness
 
-30 October2026. The production upload screen will require the administrator to confirm an
-**Organization data as of** date/time, defaulting to current server UTC. This is an explicit
-administrator attestation, not a timestamp inferred from a filename, CSV cell, browser clock or
-receipt time. It maps to `Envelope.captured_at`, `org_feed.captured_at` and the revision source
-capture time. `received_at` remains the independent server receipt clock. Normal scope, freshness,
-census authority/completeness, incoming-profile coverage and source-order checks still apply;
-the field does not authorize automatic deletion or turn partial data into a complete census.
-The four-column CSV format is unchanged. This design decision is captured now; the upload UI
-is implemented by the authenticated screen adapter; the source-time decision does not qualify actual corporate feed authority.
+Save Organization Mapping and publish a full administrator CSV before enabling automated intake.
+Atlas assigns UTC receipt time after the body arrives. New uploads use that instant for ordering
+and the applied feed’s **Organization data as of** display. An exact retry retains its original time.
+The status is **Current** through 48 hours, **Overdue** afterward and **No organization data**
+before first publication. The neutral **Upload CSV** action accepts a full snapshot and resets
+the automated comparison baseline on success. Absence review still requires independently
+qualified census evidence. See the [feed contract](../contracts/organization-feed-v1.md).
 
 ## Migration0009 control extensions
 

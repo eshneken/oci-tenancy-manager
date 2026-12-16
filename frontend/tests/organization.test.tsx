@@ -110,7 +110,7 @@ describe("Organization screens", () => {
     expect(await screen.findByText(row.full_name)).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
     expect(screen.getByText("Unmapped")).toBeInTheDocument();
-    expect(screen.getByText(/Complete census qualified/)).toHaveTextContent(
+    expect(screen.getByText(/Organization data as of/)).toHaveTextContent(
       "UTC",
     );
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
@@ -206,7 +206,7 @@ describe("Organization screens", () => {
       await screen.findByText("No organization feed loaded"),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Upload organization CSV" }),
+      screen.getByRole("button", { name: "Upload CSV" }),
     ).toBeDisabled();
     await userEvent.type(screen.getByRole("searchbox"), "missing");
     expect(
@@ -223,12 +223,41 @@ describe("Organization screens", () => {
       await screen.findByText("No actionable organization drift"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Absence checks not qualified/),
-    ).toBeInTheDocument();
+      screen.queryByText(/Absence checks not qualified/),
+    ).not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: /Informational & changes/ }),
     );
     expect(screen.getByText("No informational changes")).toBeInTheDocument();
+  });
+
+  // Evaluate delivery freshness from the server clock, including the exact two-day boundary.
+  it.each([
+    ["2026-10-28T12:00:01Z", "Current"],
+    ["2026-10-28T11:59:59Z", "Overdue"],
+  ])("shows %s as %s", async (source_as_of, status) => {
+    vi.spyOn(api, "organization").mockResolvedValue({ ...directory, source_as_of });
+    mount(<Organization drift={false} expired={vi.fn()} navigate={vi.fn()} />);
+    expect(await screen.findByText(status)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Upload CSV" })).toHaveClass("secondary");
+  });
+
+  // The visible tab must cross 48 hours without a reload and recover on the next scheduled read.
+  it("keeps the exact cutoff current and picks up a fresh push automatically", async () => {
+    vi.useFakeTimers();
+    const read = vi.spyOn(api, "organization")
+      .mockResolvedValueOnce({ ...directory, source_as_of: "2026-10-28T12:00:01Z" })
+      .mockResolvedValue({ ...directory, server_time: "2026-10-30T12:01:00Z" });
+    mount(<Organization drift={false} expired={vi.fn()} navigate={vi.fn()} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+    expect(screen.getByText("Current")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByText("Overdue")).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Current")).toBeVisible();
   });
 
   // A failed read remains distinct from an empty organization; current authorization loss ends the view.
@@ -251,20 +280,18 @@ describe("Organization screens", () => {
     await waitFor(() => expect(expired).toHaveBeenCalled());
   });
 
-  // Every new dialog starts a fresh acquisition and requires a server-defaulted explicit UTC attestation.
+  // Every new dialog starts a fresh acquisition with a server-assigned receipt time.
   it("uploads a complete feed, resets new upload inputs and permits safe cancel", async () => {
-    vi.spyOn(api, "organization").mockResolvedValue(directory);
+    vi.spyOn(api, "organization").mockResolvedValue({ ...directory, latest: outcome });
     const upload = vi
       .spyOn(api, "uploadOrganization")
       .mockResolvedValue(outcome);
     mount(<Organization drift={false} expired={vi.fn()} navigate={vi.fn()} />);
     await userEvent.click(
-      await screen.findByRole("button", { name: "Upload organization CSV" }),
+      await screen.findByRole("button", { name: "Upload CSV" }),
     );
     await screen.findByRole("dialog");
-    expect(screen.getByLabelText("Organization data as of (UTC)")).toHaveValue(
-      "2026-10-30T12:00",
-    );
+    expect(screen.queryByLabelText("Organization data as of (UTC)")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Process feed" }));
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Choose an organization CSV",
@@ -275,34 +302,28 @@ describe("Organization screens", () => {
       { type: "text/csv" },
     );
     await userEvent.upload(screen.getByLabelText("Organization CSV"), file);
-    await userEvent.click(
-      screen.getByLabelText("This file contains the complete organization"),
-    );
+
     await userEvent.click(screen.getByRole("button", { name: "Process feed" }));
     expect(
       await screen.findByText(/Organization feed processed/),
     ).toBeInTheDocument();
     expect(upload).toHaveBeenCalledWith(
       file,
-      "2026-10-30T12:00:00.000Z",
       expect.any(String),
-      false,
       expect.any(AbortSignal),
     );
-    const firstKey = upload.mock.calls[0][2];
+    const firstKey = upload.mock.calls[0][1];
     await userEvent.click(
-      screen.getByRole("button", { name: "Upload organization CSV" }),
+      screen.getByRole("button", { name: "Upload CSV" }),
     );
     await screen.findByRole("dialog");
-    expect(
-      screen.getByLabelText("This file contains the complete organization"),
-    ).toBeChecked();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     await userEvent.upload(screen.getByLabelText("Organization CSV"), file);
     await userEvent.click(screen.getByRole("button", { name: "Process feed" }));
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
-    expect(upload.mock.calls[1][2]).not.toEqual(firstKey);
+    expect(upload.mock.calls[1][1]).not.toEqual(firstKey);
     await userEvent.click(
-      screen.getByRole("button", { name: "Upload organization CSV" }),
+      screen.getByRole("button", { name: "Upload CSV" }),
     );
     await screen.findByRole("dialog");
     fireEvent(
@@ -314,7 +335,7 @@ describe("Organization screens", () => {
 
   // File size is checked locally while server checks remain authoritative for content and graph validity.
   it("bounds files, shows safe parser errors and preserves request keys for exact retries", async () => {
-    vi.spyOn(api, "organization").mockResolvedValue(directory);
+    vi.spyOn(api, "organization").mockResolvedValue({ ...directory, latest: outcome });
     const upload = vi
       .spyOn(api, "uploadOrganization")
       .mockRejectedValue(
@@ -322,7 +343,7 @@ describe("Organization screens", () => {
       );
     mount(<Organization drift={false} expired={vi.fn()} navigate={vi.fn()} />);
     await userEvent.click(
-      await screen.findByRole("button", { name: "Upload organization CSV" }),
+      await screen.findByRole("button", { name: "Upload CSV" }),
     );
     await screen.findByRole("dialog");
     const file = new File(["x"], "org.csv", { type: "text/csv" });
@@ -345,14 +366,14 @@ describe("Organization screens", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Retry here with unchanged inputs",
     );
-    expect(upload.mock.calls[0][2]).toEqual(upload.mock.calls[1][2]);
-    fireEvent.change(screen.getByLabelText("Organization data as of (UTC)"), {
-      target: { value: "2026-10-30T11:00" },
+    expect(upload.mock.calls[0][1]).toEqual(upload.mock.calls[1][1]);
+    fireEvent.change(screen.getByLabelText("Organization CSV"), {
+      target: { files: [new File(["updated"], "new.csv")] },
     });
     upload.mockResolvedValue({ ...outcome, state: "rejected" });
     await userEvent.click(screen.getByRole("button", { name: "Process feed" }));
     expect(await screen.findByText(/Feed was not applied/)).toBeInTheDocument();
-    expect(upload.mock.calls[2][2]).not.toEqual(upload.mock.calls[0][2]);
+    expect(upload.mock.calls[2][1]).not.toEqual(upload.mock.calls[0][1]);
   });
 
   // Pending uploads cannot masquerade as cancelled work; leaving the route aborts private transport.
@@ -370,7 +391,7 @@ describe("Organization screens", () => {
       <Organization drift={false} expired={expired} navigate={vi.fn()} />,
     );
     await userEvent.click(
-      await screen.findByRole("button", { name: "Upload organization CSV" }),
+      await screen.findByRole("button", { name: "Upload CSV" }),
     );
     await screen.findByRole("dialog");
     await userEvent.upload(
@@ -387,7 +408,7 @@ describe("Organization screens", () => {
     await act(async () => reject(new ApiError(401)));
     expect(expired).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Process feed" }));
-    const signal = upload.mock.calls.at(-1)![4]!;
+    const signal = upload.mock.calls.at(-1)![2]!;
     mounted.unmount();
     expect(signal.aborted).toBe(true);
     await act(async () => reject(new Error("late")));
@@ -444,7 +465,7 @@ describe("Organization transport", () => {
     });
     expect(fetch.mock.calls[0][0]).toContain("query=%27+OR+1%3D1");
     const file = new File(["x"], "org.csv");
-    await api.uploadOrganization(file, directory.server_time, "delivery", true);
+    await api.uploadOrganization(file, "delivery");
     expect(fetch).toHaveBeenLastCalledWith(
       "/api/organization/feeds",
       expect.objectContaining({
@@ -452,7 +473,7 @@ describe("Organization transport", () => {
         headers: expect.objectContaining({
           "Content-Type": "text/csv",
           "X-OTM-Request": "1",
-          "X-OTM-Complete": "true",
+          "X-OTM-Delivery": "delivery",
         }),
       }),
     );
@@ -466,7 +487,7 @@ describe("Organization transport", () => {
         }),
       });
       await expect(
-        api.uploadOrganization(file, directory.server_time, "delivery", true),
+        api.uploadOrganization(file, "delivery"),
       ).rejects.toBeInstanceOf(CsvUploadError);
     }
     fetch.mockResolvedValue({
@@ -475,11 +496,11 @@ describe("Organization transport", () => {
       json: async () => ({ code: "OTHER", message: "private" }),
     });
     await expect(
-      api.uploadOrganization(file, directory.server_time, "delivery", true),
+      api.uploadOrganization(file, "delivery"),
     ).rejects.toBeInstanceOf(ApiError);
     fetch.mockResolvedValue({ ok: false, status: 503 });
     await expect(
-      api.uploadOrganization(file, directory.server_time, "delivery", true),
+      api.uploadOrganization(file, "delivery"),
     ).rejects.toMatchObject({ status: 503 });
   });
 });

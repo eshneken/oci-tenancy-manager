@@ -8,6 +8,7 @@ import { OrganizationReviews } from "./OrganizationReviews";
 import { PersonActions, refreshOrganization } from "./PersonActions";
 import { followLink } from "./navigation";
 
+const freshnessWindow = 48 * 60 * 60 * 1000;
 const initial: OrganizationQuery = {
   page: 1,
   page_size: 10,
@@ -36,6 +37,35 @@ const labels: Record<string, string> = {
   METADATA_UPDATED: "Metadata updated",
 };
 
+// Advance the server-derived age between reads even when the browser clock is skewed.
+function FeedFreshness({ received, serverTime }: { received: string; serverTime: string }) {
+  const remaining = freshnessWindow - (Date.parse(serverTime) - Date.parse(received));
+  const [expiredAt, setExpiredAt] = useState("");
+  useEffect(() => {
+    if (remaining < 0) return;
+    const timer = window.setTimeout(() => setExpiredAt(serverTime), remaining + 1);
+    return () => window.clearTimeout(timer);
+  }, [remaining, serverTime]);
+  const overdue = remaining < 0 || expiredAt === serverTime;
+  return (
+    <div className="feed-freshness" role="status">
+      <strong className={overdue ? "feed-overdue" : "feed-current"}>
+        <span aria-hidden="true">{overdue ? "⚠" : "✓"}</span>
+        {overdue ? "Overdue" : "Current"}
+      </strong>
+      <span>
+        Organization data as of{" "}
+        <time dateTime={received}>
+          {new Date(received).toLocaleString("en-US", {
+            timeZone: "UTC",
+            timeZoneName: "short",
+          })}
+        </time>
+      </span>
+    </div>
+  );
+}
+
 // Keep the approved directory and drift flow on live, scoped organization data.
 export function Organization({
   drift,
@@ -55,11 +85,9 @@ export function Organization({
   const resetHeading = useRef<HTMLHeadingElement>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
-  const [asOf, setAsOf] = useState("");
-  const [complete, setComplete] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ id: string; published: boolean } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const controller = useRef<AbortController | null>(null);
   const delivery = useRef("");
@@ -69,9 +97,19 @@ export function Organization({
     placeholderData: (previous) => previous,
     retry: false,
     refetchInterval: (value) =>
-      value.state.data?.pending_workflows ? 2000 : false,
+      value.state.data?.pending_workflows ? 2000 : 60_000,
+    refetchOnWindowFocus: "always",
   });
   const data = read.data;
+  // Retire transient upload feedback when the directory refreshes or the receipt ages out.
+  useEffect(() => {
+    if (!notice || notice.id !== data?.latest?.snapshot_id) return;
+    const remaining = notice.published && data.source_as_of
+      ? freshnessWindow - (Date.parse(data.server_time) - Date.parse(data.source_as_of))
+      : 10_000;
+    const timer = window.setTimeout(() => setNotice(null), Math.min(10_000, remaining + 1));
+    return () => window.clearTimeout(timer);
+  }, [notice, data?.latest?.snapshot_id, data?.source_as_of, data?.server_time]);
   useEffect(() => {
     if (
       read.error instanceof ApiError &&
@@ -96,15 +134,13 @@ export function Organization({
     data?.findings.filter((item) => item.category !== "actionable") ?? [];
   const findings = tab === "actionable" ? actionable : information;
 
-  // Default from the server UTC clock; require the administrator to attest the export's actual time.
+  // Check current mapping access before starting a new full delivery.
   async function openUpload() {
     const fresh = await read.refetch();
-    if (fresh.error || !fresh.data) return;
+    if (fresh.error || !fresh.data?.upload_enabled) return;
     setFile(null);
     setError("");
-    setComplete(true);
     delivery.current = "";
-    setAsOf(fresh.data.server_time.slice(0, 19));
     setUploadOpen(true);
   }
 
@@ -133,15 +169,6 @@ export function Organization({
       setError("CSV exceeds the 2 MiB upload limit.");
       return;
     }
-    if (
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(asOf) ||
-      !Number.isFinite(Date.parse(asOf + "Z")) ||
-      new Date(asOf + "Z").toISOString().slice(0, asOf.length) !== asOf ||
-      asOf.startsWith("0000-")
-    ) {
-      setError("Confirm a valid organization data date and time.");
-      return;
-    }
     delivery.current ||= crypto.randomUUID();
     controller.current = new AbortController();
     const signal = controller.current.signal;
@@ -150,17 +177,14 @@ export function Organization({
     try {
       const result = await api.uploadOrganization(
         file,
-        new Date(asOf + "Z").toISOString(),
         delivery.current,
-        complete,
         signal,
       );
       if (signal.aborted) return;
-      setNotice(
-        result.state === "published" || result.original_state === "published"
-          ? "Organization feed processed. Valid metadata is up to date."
-          : "Feed was not applied. Review the intake diagnostics; the current organization is unchanged.",
-      );
+      setNotice({
+        id: result.snapshot_id,
+        published: result.state === "published" || result.original_state === "published",
+      });
       dialog.current?.close();
       setUploadOpen(false);
       setFile(null);
@@ -197,6 +221,13 @@ export function Organization({
               ? "Review organization exceptions separately from informational changes."
               : "Current employees and their accountability structure."}
           </p>
+          {data && !read.isError && (
+            data.source_as_of && data.applied_at ? (
+              <FeedFreshness received={data.source_as_of} serverTime={data.server_time} />
+            ) : (
+              <p className="muted">No organization data</p>
+            )
+          )}
         </div>
         {!drift && (
           <div className="organization-actions">
@@ -209,11 +240,11 @@ export function Organization({
               </button>
             )}
             <button
-              className="button primary"
+              className="button secondary"
               disabled={!data?.upload_enabled}
               onClick={() => void openUpload()}
             >
-              Upload organization CSV
+              Upload CSV
             </button>
           </div>
         )}
@@ -237,9 +268,11 @@ export function Organization({
           </div>
         ))}
       </div>
-      {notice && (
+      {notice && !read.isError && notice.id === data?.latest?.snapshot_id && (
         <p className="notice" role="status">
-          {notice}
+          {notice.published
+            ? "Organization feed processed. Valid metadata is up to date."
+            : "Feed was not applied. Review the intake diagnostics; the current organization is unchanged."}
         </p>
       )}
       {read.isPending ? (
@@ -268,19 +301,6 @@ export function Organization({
                 >
                   Open Organization Mapping
                 </a>
-              </p>
-            )}
-            {data.applied_at && (
-              <p className="muted">
-                Organization data as of{" "}
-                {new Date(data.source_as_of!).toLocaleString("en-US", {
-                  timeZone: "UTC",
-                  timeZoneName: "short",
-                })}{" "}
-                ·{" "}
-                {data.absence_eligible
-                  ? "Complete census qualified for absence checks"
-                  : "Absence checks not qualified for this feed"}
               </p>
             )}
             {data.latest && (data.latest.diagnostics?.length ?? 0) > 0 && (
@@ -714,7 +734,7 @@ export function Organization({
               className="button secondary"
               onClick={() => {
                 closeReset();
-                setNotice("");
+                setNotice(null);
                 setQuery(initial);
                 void client.invalidateQueries({ queryKey: ["organization"] });
               }}
@@ -744,7 +764,7 @@ export function Organization({
               <h2 id="org-upload-title">Upload organization CSV</h2>
             </div>
             <p>
-              Use UTF-8 CSV with exactly EMPLOYEE_FULL_NAME, EMAIL, MGR and
+              Upload the full organization as UTF-8 CSV with exactly EMPLOYEE_FULL_NAME, EMAIL, MGR and
               TOP_MGR. Maximum 2 MiB and 5,000 employees.
             </p>
             <label>
@@ -760,40 +780,6 @@ export function Organization({
                 }}
               />
             </label>
-            <label>
-              Organization data as of (UTC)
-              <input
-                type="datetime-local"
-                step="1"
-                value={asOf}
-                required
-                disabled={busy}
-                onChange={(event) => {
-                  setAsOf(event.target.value);
-                  delivery.current = "";
-                }}
-              />
-            </label>
-            <p className="muted">
-              Confirm when the exported organization data was current. Upload
-              time may be different.
-            </p>
-            <label className="org-check">
-              <input
-                type="checkbox"
-                checked={complete}
-                disabled={busy}
-                onChange={(event) => {
-                  setComplete(event.target.checked);
-                  delivery.current = "";
-                }}
-              />
-              This file contains the complete organization
-            </label>
-            <p className="muted">
-              Partial feeds update metadata but cannot identify absent
-              employees. Valid metadata updates automatically.
-            </p>
             {error && (
               <p className="alert" role="alert">
                 {error}

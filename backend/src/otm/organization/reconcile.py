@@ -341,8 +341,14 @@ def prepare(
 
     # A completeness declaration alone cannot establish a census: authority, freshness,
     # required profiles and rooted incoming paths must all support absence inference.
+    receipt_qualified = True
+    if envelope.external_snapshot_id.startswith("connector:"):
+        receipt_qualified = policy.connector_receipt_census
+    elif envelope.external_snapshot_id.startswith("manual-v1:"):
+        receipt_qualified = policy.manual_receipt_census
     absence_eligible = (
-        not configuration_only
+        receipt_qualified
+        and not configuration_only
         and policy.authoritative
         and policy.census_contract_confirmed
         and capture is not None

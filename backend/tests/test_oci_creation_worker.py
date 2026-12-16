@@ -2,6 +2,7 @@
 
 import json
 from datetime import timedelta
+from functools import partial
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 from uuid import uuid4
@@ -12,6 +13,7 @@ from test_creation_dispatch import result
 
 from otm.operations.contracts import canonical_hash
 from otm.storage.organization import OrganizationConflict
+from otm.tenancies.creation_dispatch import OciCreationDispatch
 from otm.tenancies.creation_worker_oci import OciCreationWorker
 from otm.tenancies.onboarding_contracts import OnboardingEvidence, OnboardingHandoff
 from otm.tenancies.onboarding_oci import OciOnboarding
@@ -27,6 +29,8 @@ def worker_case():
         accepted_at=c.authority.clock(),
     )
     c.controller, c.queue, c.setup = Mock(), Mock(), Mock()
+    c.authority.notifications = None
+    c.authority.transition = partial(OciCreationDispatch.transition, c.authority)
     c.controller._steps.return_value = {}
     c.worker = OciCreationWorker(
         c.authority, c.preparer, c.writer, c.controller, c.queue, Mock(), c.setup
@@ -35,6 +39,37 @@ def worker_case():
     c.connection.execute.return_value = Mock(scalar_one_or_none=Mock(return_value=None))
     c.controller.setup_eligible.return_value = True
     return c
+
+
+# Route parent delivery to settlement and execute each exact child through its native worker.
+@pytest.mark.parametrize("role", ["parent", "termination", "shared_members", "ordinary"])
+def test_offboarding_dispatch_reuses_native_workflows(role):
+    c = worker_case()
+    parent = uuid4()
+    c.worker.offboarding = Mock()
+    c.worker.termination, c.worker.shared_members = Mock(), Mock()
+    c.worker.termination.handles.return_value = role == "termination"
+    c.worker.shared_members.handles.return_value = role == "shared_members"
+    c.worker.offboarding.locate.return_value = (
+        None
+        if role == "ordinary"
+        else NS(
+            oci_offboarding_children=() if role == "parent" else None,
+            oci_offboarding_parent=None if role == "parent" else parent,
+        )
+    )
+    c.worker.current = Mock(return_value=(c.row, None, {}))
+    c.worker.run(c.identifier)
+    if role == "ordinary":
+        c.worker.offboarding.run.assert_not_called()
+        c.worker.current.assert_called_once_with(c.identifier)
+    elif role == "parent":
+        c.worker.offboarding.run.assert_called_once_with(c.identifier)
+        c.worker.termination.handles.assert_not_called()
+        c.worker.shared_members.handles.assert_not_called()
+    else:
+        getattr(c.worker, role).run.assert_called_once_with(c.identifier)
+        c.worker.offboarding.run.assert_called_once_with(parent)
 
 
 # Accepted create replay performs only observation and never another submission or preparation.

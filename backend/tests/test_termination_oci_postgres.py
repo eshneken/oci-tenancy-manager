@@ -15,7 +15,7 @@ from sqlalchemy import create_engine, literal, select, text, update
 from sqlalchemy.exc import DBAPIError
 from test_management_guards_oci_postgres import activate_guarded, management_worker
 from test_oci_creation_admission_postgres import oci_admission
-from test_organization_storage_postgres import factors, login_case, organization_case
+from test_organization_storage_postgres import factors, intake, login_case, organization_case
 
 from otm.operations.contracts import canonical_hash
 from otm.providers.termination_oci import OciChildTermination
@@ -37,6 +37,7 @@ from otm.storage.tables import (
     user_presence_connection,
 )
 from otm.tenancies.deletion import TenancyDeletionCommand
+from otm.tenancies.offboarding_oci import OciOffboardingWorker
 from otm.tenancies.recovery_password import RecoveryPasswordAccess, current_head
 from otm.tenancies.recovery_password_contracts import (
     RecoveryPasswordEvidence,
@@ -145,6 +146,94 @@ def command(case):
         confirm_manager=preview.manager_warning,
         confirm_shared=preview.shared_warning,
     )
+
+
+# A definitive failed child leaves the absence review open for a new exact plan.
+# A successful retry uses the normal termination worker and then closes the person decision.
+def test_offboarding_reuses_termination_after_known_failure(termination_case):
+    from test_local_auth_postgres import command as login_command
+    from test_organization_fixtures import example_records
+
+    from otm.tenancies.contracts import AssociationChoice, OrganizationAction
+    from otm.tenancies.directory import registry_state
+    from otm.tenancies.onboarding import load_intent
+
+    r = termination_case
+    r.c.clock.return_value = max(r.c.clock(), r.ending.clock()) + timedelta(seconds=30)
+    r.ending.clock.return_value = r.c.clock()
+    issued = r.c.service.sign_in(login_command(r.c))
+    r.c.principal = r.c.sessions.authenticate(issued.handle.get_secret_value())
+    r.c.store.ingest(
+        r.c.principal,
+        intake(
+            r.c,
+            "offboarding",
+            rows=tuple(row for row in example_records() if row.email != r.person.email),
+        ),
+    )
+    worker = OciOffboardingWorker(r.ending.authority, r.service)
+
+    # Keep action admission aligned with the current reviewed association and operation snapshot.
+    def submit():
+        view = r.service.preview(r.c.principal, r.person.id)
+        assert "offboard_person" in view.actions
+        return r.service.act(
+            r.c.principal,
+            OrganizationAction(
+                action="offboard_person",
+                person_id=r.person.id,
+                context=view.context,
+                client_request_key=uuid4(),
+                confirm_destructive=True,
+                plan=(AssociationChoice(association_id=view.associations[0].id, action="delete"),),
+            ),
+        )
+
+    # Query the joined request to operate on the exact admitted child.
+    def native_id(receipt):
+        with r.c.engine.connect() as connection:
+            record = (
+                connection.execute(select(operation).where(operation.c.id == receipt.operation_id))
+                .mappings()
+                .one()
+            )
+            (child,) = load_intent(
+                connection, record, onboarding_only=False
+            ).intent.oci_offboarding_children
+            return child
+
+    first = submit()
+    first_child = native_id(first)
+    r.client.list_organizations.return_value.data.items[0].lifecycle_state = "INACTIVE"
+    r.ending.run(first_child)
+    worker.run(first.operation_id)
+    with r.c.engine.connect() as connection:
+        assert (
+            connection.scalar(select(operation.c.state).where(operation.c.id == first.operation_id))
+            == "failed"
+        )
+        state = registry_state(connection, r.ending.workspace)
+        assert state.controls[r.person.id]["pending_operation_id"] is None
+        assert state.controls[r.person.id]["directory_status"] == "included"
+    r.writer.delete_organization_tenancy.assert_not_called()
+
+    second = submit()
+    child = native_id(second)
+    assert child != first_child
+    r.client.list_organizations.return_value.data.items[0].lifecycle_state = "ACTIVE"
+    r.ending.run(child)
+    worker.run(second.operation_id)
+    with r.c.engine.connect() as connection:
+        wait = connection.scalar(
+            select(operation_step.c.inputs).where(operation_step.c.operation_id == child)
+        )
+    r.child.lifecycle_state = "DELETING"
+    r.ending.clock.return_value = datetime.fromisoformat(wait["readback_at"])
+    r.ending.run(child)
+    worker.run(second.operation_id)
+    worker.run(second.operation_id)
+    r.writer.delete_organization_tenancy.assert_called_once()
+    assert r.service.preview(r.c.principal, r.person.id).directory_status == "offboarded"
 
 
 # Only a verified initiation can close reservations. Redelivery never repeats DELETE.
