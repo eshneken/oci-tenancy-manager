@@ -73,7 +73,7 @@ class ReleaseCandidate(Contract):
             self.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
         ).encode()
 
-    # Whole-candidate identity includes image digests, bundle, schema, source and accepted findings.
+    # Whole-candidate identity includes image digest, SBOM, bundle, schema and source.
     @property
     def fingerprint(self):
         return hashlib.sha256(self.canonical_bytes()).hexdigest()

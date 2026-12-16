@@ -5,7 +5,7 @@
 [Operator review](../how-to/application-releases.md) · [Promotion design](../engineering-design/24-environments-and-promotion.md)
 
 A candidate binds one protected source commit, successful Checkpoint run, publishing run/attempt,
-two immutable image references, their SBOMs, public deployment source and installed schema contract.
+one immutable image reference, its SBOM, public deployment source and installed schema contract.
 It is **not staging acceptance**. The pure models/helper add no HTTP endpoint, database table,
 application workflow or deployment authority. Native publication and genuine laptop signature checks
 and hosted verification dispatch are qualified below; remaining custody cases and OCI qualification stay pending.

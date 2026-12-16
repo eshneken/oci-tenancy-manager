@@ -30,7 +30,7 @@ provide Kubernetes namespace/role isolation. V1 intentionally uses no pod policy
 do not filter link-local traffic, so resolver rule entries do not block metadata HTTP. Least-privilege
 workload/instance identity, IMDSv1 disabled and live metadata/network checks remain required.
 
-Only Edge and API subnets allow public IPs and use an internet gateway. Nodes/Pods use NAT and a
+Only Edge, Gateway and API subnets allow public IPs and use an internet gateway. Nodes/Pods use NAT and a
 regional service gateway. Database has only the service route. No IPv6, inbound SSH or external
 TCP12250/TCP10250 is configured. The globally addressed ICMP exception is restricted to the precise
 fragmentation-needed message. No unrestricted public TCP/UDP ingress exists.

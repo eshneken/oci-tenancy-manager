@@ -209,6 +209,7 @@ run "staging_owns_exact_storage_only" {
   }
   assert {
     condition = (
+      contains(oci_identity_policy.workflow_platform[0].statements, "Allow any-user to read api-workrequests in compartment otm-staging where all {${local.workflow_subject}}") &&
       oci_identity_policy.workflow_platform[0].name == "otm-staging-github-platform" &&
       oci_identity_policy.workflow_platform[0].compartment_id == var.storage_policy.compartment_ocid &&
       length(oci_identity_policy.workflow_platform[0].statements) <= 50 &&
@@ -271,6 +272,9 @@ run "production_owns_its_settings" {
       oci_identity_domains_app.exchange[0].display_name == "otm-github-production" &&
       length(oci_identity_domains_identity_propagation_trust.github) == 1 &&
       one(oci_identity_domains_identity_propagation_trust.github[0].client_claim_values) == "otm-infrastructure-production" &&
+      alltrue([for statement in oci_identity_policy.workflow_platform[0].statements :
+        !can(regex(" (api-gateways|api-deployments|api-workrequests|load-balancers) ", statement))
+      ]) &&
       oci_identity_policy.workflow_platform[0].name == "otm-production-github-platform" &&
       alltrue([for statement in oci_identity_policy.workflow_platform[0].statements : strcontains(statement, "request.principal.ext_environment = 'production'") && strcontains(statement, "in compartment otm-production")]) &&
       length(oci_identity_policy.github_identity) == 1 &&

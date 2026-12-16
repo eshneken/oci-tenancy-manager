@@ -57,7 +57,7 @@ not implemented deployment claims. Environment entry points stay separate and bi
 
 | GitHub workflow / current scope | Responsibility / authority |
 | --- | --- |
-| `build-application.yml` — first native hosted publication qualified | Follows exact successful master-push Checkpoint; builds/scans two ARM64 images, binds SBOM/public-source/schema metadata and standard attestations. No staging/production mutation authority |
+| `build-application.yml` — first native hosted publication qualified | Follows exact successful master-push Checkpoint; builds and scans one ARM64 application image, binds SBOM/public-source/schema metadata and standard attestations. No staging/production mutation authority |
 | `verify-application-release.yml` — hosted success and wrong-Checkpoint rejection qualified | Master-only manual run selection, exact native artifact download and six read-only provenance/SBOM checks; no acceptance or deployment authority |
 | `infra-staging.yml` — composed source held | One protected plan and separately approved apply from the composed staging root/state. |
 | `infra-production.yml` — composed source held | Review and apply production's own composed plan after successful same-source staging acceptance, explicit test confirmation, parity/image checks and production approval. |
@@ -147,7 +147,7 @@ attestation binds build identity and image digest. Record only safe nonsecret fi
 | Staging acceptance reference | Trusted deployment/run linked to this candidate, deployed artifact identities, applicable automated/manual acceptance and result |
 
 Use one canonical candidate without OCI environment credentials in the build job. The implemented
-[source publisher](../how-to/application-releases.md) selects GHCR for two immutable ARM64 images,
+[source publisher](../how-to/application-releases.md) selects GHCR for one immutable ARM64 application image,
 without introducing a third OCI environment. Native GHCR publication and genuine laptop
 provenance/SBOM verification and hosted verification dispatch are qualified. Remaining access/custody
 variants and OCI deployment/acceptance still require qualification. If each tenancy requires its own

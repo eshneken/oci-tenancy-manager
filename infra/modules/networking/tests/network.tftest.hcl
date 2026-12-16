@@ -438,14 +438,55 @@ run "gateway_private_backend" {
     values          = { id = "flb-synthetic" }
   }
   assert {
-    condition     = oci_apigateway_gateway.app[0].endpoint_type == "PUBLIC" && one(oci_apigateway_gateway.app[0].network_security_group_ids) == "nsg-edge-synthetic" && oci_core_subnet.frontend["gateway"].cidr_block == "10.80.0.128/26" && oci_core_subnet.frontend["flb"].prohibit_internet_ingress && oci_load_balancer_load_balancer.app[0].is_private && one(oci_load_balancer_load_balancer.app[0].network_security_group_ids) == "flb-synthetic"
+    condition = (
+      oci_apigateway_gateway.app[0].endpoint_type == "PUBLIC" &&
+      one(oci_apigateway_gateway.app[0].network_security_group_ids) == "nsg-edge-synthetic" &&
+      oci_core_subnet.frontend["gateway"].cidr_block == "10.80.0.128/26" &&
+      oci_core_subnet.frontend["flb"].cidr_block == "10.80.0.192/28" &&
+      oci_core_subnet.frontend["flb"].prohibit_internet_ingress &&
+      oci_core_subnet.frontend["flb"].prohibit_public_ip_on_vnic &&
+      oci_core_subnet.frontend["flb"].route_table_id == "route-database-synthetic" &&
+      alltrue([for subnet in oci_core_subnet.frontend : one(subnet.security_list_ids) == "list-closed-synthetic"]) &&
+      oci_load_balancer_load_balancer.app[0].is_private &&
+      one(oci_load_balancer_load_balancer.app[0].network_security_group_ids) == "flb-synthetic"
+    )
     error_message = "Only the gateway may be public. Preserve separate frontend and private listener groups."
   }
   assert {
-    condition     = alltrue([for k, rule in oci_core_network_security_group_security_rule.frontend_in : rule.source_type == "NETWORK_SECURITY_GROUP" && rule.source == (k == "gateway" ? "nsg-edge-synthetic" : "flb-synthetic") && rule.network_security_group_id == (k == "gateway" ? "flb-synthetic" : "nsg-nodes-synthetic") && rule.tcp_options[0].destination_port_range[0].min == (k == "gateway" ? 8080 : 31080) && rule.tcp_options[0].destination_port_range[0].max == rule.tcp_options[0].destination_port_range[0].min && oci_core_network_security_group_security_rule.frontend_out[k].destination == rule.network_security_group_id]) && length(oci_apigateway_deployment.app[0].specification[0].routes) == 2
-    error_message = "Allow only the gateway to listener and listener to worker hops."
+    condition = (
+      length(oci_core_network_security_group_security_rule.frontend_in) == 2 &&
+      length(oci_core_network_security_group_security_rule.frontend_out) == 2 &&
+      alltrue([for k, rule in oci_core_network_security_group_security_rule.frontend_in :
+        rule.direction == "INGRESS" && rule.protocol == "6" && !rule.stateless &&
+        rule.source_type == "NETWORK_SECURITY_GROUP" &&
+        rule.source == (k == "gateway" ? "nsg-edge-synthetic" : "flb-synthetic") &&
+        rule.network_security_group_id == (k == "gateway" ? "flb-synthetic" : "nsg-nodes-synthetic") &&
+        rule.tcp_options[0].destination_port_range[0].min == (k == "gateway" ? 8080 : 31080) &&
+        rule.tcp_options[0].destination_port_range[0].max == rule.tcp_options[0].destination_port_range[0].min &&
+        oci_core_network_security_group_security_rule.frontend_out[k].network_security_group_id == rule.source &&
+        oci_core_network_security_group_security_rule.frontend_out[k].destination == rule.network_security_group_id &&
+        oci_core_network_security_group_security_rule.frontend_out[k].tcp_options == rule.tcp_options
+      ]) &&
+      alltrue([for rule in oci_core_network_security_group_security_rule.frontend_out :
+        rule.destination_type == "NETWORK_SECURITY_GROUP" && rule.direction == "EGRESS" && !rule.stateless && rule.protocol == "6"
+      ])
+    )
+    error_message = "Allow only paired gateway to listener and listener to worker hops."
+  }
+  assert {
+    condition = (
+      oci_load_balancer_listener.app[0].port == 8080 &&
+      oci_load_balancer_backend_set.app[0].health_checker[0].port == 31080 &&
+      oci_apigateway_deployment.app[0].path_prefix == "/" &&
+      { for route in oci_apigateway_deployment.app[0].specification[0].routes : route.path => route.backend[0].url } == {
+        "/"        = "http://10.80.0.194:8080/"
+        "/{path*}" = "http://10.80.0.194:8080/$${request.path[path]}"
+      }
+    )
+    error_message = "Both root and nested routes must use the same private backend."
   }
 }
+
 run "database_bastion_scopes_tunnel" {
   command = plan
   variables { database_bastion_enabled = true }

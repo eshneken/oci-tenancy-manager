@@ -2,8 +2,8 @@
 
 16 November 2026 · Native ARM publication and genuine signatures verified · OCI qualification separate
 
-The [release contract](../reference/artifact-releases.md) binds two immutable image digests, their
-SBOMs, public deployment source, installed schema contract and exact source/build identity. The
+The [release contract](../reference/artifact-releases.md) binds one immutable image digest, its
+SBOM, public deployment source, installed schema contract and exact source/build identity. The
 verifier authenticates those artifacts through GitHub's standard attestation verifier. It never
 deploys, modifies application data or declares a candidate accepted by staging.
 
