@@ -55,6 +55,9 @@ class ReleaseCandidate(Contract):
     # Canonical application-settings JSON schema from this exact installed source revision.
     settings_schema_sha256: Sha256
 
+    # Omitted for clean builds to preserve prior signed bytes. Staging rejects marked candidates.
+    publication_only_exception: Literal["CVE-2026-119586"] | None = None
+
     # Prevent image repository substitution at artifact boundaries.
     @model_validator(mode="after")
     def exact_images(self):
@@ -70,7 +73,7 @@ class ReleaseCandidate(Contract):
     # Deterministic bytes are the subject of the release descriptor's provenance attestation.
     def canonical_bytes(self):
         return json.dumps(
-            self.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+            self.model_dump(mode="json", exclude_none=True), sort_keys=True, separators=(",", ":")
         ).encode()
 
     # Whole-candidate identity includes image digest, SBOM, bundle, schema and source.
@@ -83,6 +86,8 @@ class ReleaseCandidate(Contract):
 # No API, CLI or deployment workflow accepts a caller-supplied pass flag through this helper.
 def match_staging_acceptance(candidate, *, trusted_repository, accepted_fingerprint):
     candidate = ReleaseCandidate.model_validate(candidate)
+    if candidate.publication_only_exception is not None:
+        raise ValueError("STAGING_PUBLICATION_ONLY")
     if candidate.repository != trusted_repository or candidate.fingerprint != accepted_fingerprint:
         raise ValueError("STAGING_CANDIDATE_MISMATCH")
     return candidate

@@ -23,8 +23,7 @@ RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.12-alpine3.24@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89 AS runtime
 # Refresh supported-distribution packages; no compilers or hand-built system libraries enter runtime.
-# Enforce the CVE-2026-119586 fix even when ARM64 and x86 package indexes differ.
-RUN apk upgrade --no-cache && apk add --no-cache ca-certificates openssl 'sqlite-libs>=3.54.1-r1' \
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates openssl \
     && addgroup -g 10001 otm && adduser -D -H -u 10001 -G otm -s /sbin/nologin otm
 # Use installed tools, suppress bytecode writes, flush logs and locate immutable built frontend assets.
 ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OTM_FRONTEND_DIST=/opt/otm/public

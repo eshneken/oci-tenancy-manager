@@ -228,7 +228,9 @@ def test_authorization_fetches_independent_evidence(tmp_path, monkeypatch, fault
 
 
 # One successful scan permits a single push; failures cannot write a complete descriptor.
-@pytest.mark.parametrize("fault", [None, "architecture", "scan", "registry", "contract"])
+@pytest.mark.parametrize(
+    "fault", [None, "architecture", "scan", "registry", "contract", "restricted"]
+)
 def test_build_once_and_failure_boundaries(tmp_path, monkeypatch, fault):
     release_environment(tmp_path, monkeypatch)
     monkeypatch.setattr(MODULE, "export_source", lambda output, source: ROOT)
@@ -257,12 +259,12 @@ def test_build_once_and_failure_boundaries(tmp_path, monkeypatch, fault):
     def scan(tag, output, role):
         if fault == "scan":
             raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
-        return "c" * 64, ()
+        return "c" * 64, (("CVE-2026-119586",) if fault == "restricted" else ())
 
     monkeypatch.setattr(MODULE, "command", docker)
     monkeypatch.setattr(MODULE, "scan_image", scan)
     output = tmp_path / "release"
-    if fault:
+    if fault and fault != "restricted":
         with pytest.raises(ValueError, match="RELEASE_"):
             MODULE.build(output, 1)
         assert not (output / "release.json").exists()
@@ -273,6 +275,9 @@ def test_build_once_and_failure_boundaries(tmp_path, monkeypatch, fault):
         assert sum(arguments[1] == "build" for arguments in calls) == 1
         assert sum(arguments[1] == "push" for arguments in calls) == 1
         item = MODULE.ReleaseCandidate.model_validate_json((output / "release.json").read_bytes())
+        assert item.publication_only_exception == (
+            "CVE-2026-119586" if fault == "restricted" else None
+        )
         assert item.source_sha == "a" * 40 and item.platform == "linux/arm64"
         assert item.deployment_source_sha256 == MODULE.digest(
             (output / "deployment-source.tar").read_bytes()
@@ -381,3 +386,63 @@ def test_package_constraint_is_bounded(monkeypatch, capsys):
     with pytest.raises(ValueError, match="RELEASE_COMMAND_FAILED"):
         MODULE.command(["docker", "build", "private"])
     assert json.loads(capsys.readouterr().out) == {"docker_failure": "PACKAGE_CONSTRAINT"}
+
+
+# The temporary exception cannot extend to another source, advisory, scan type or package.
+@pytest.mark.parametrize(
+    "fault",
+    [
+        None,
+        "parent",
+        "subject",
+        "expired",
+        "repository",
+        "severity",
+        "package",
+        "version",
+        "fix",
+        "id",
+        "type",
+        "extra",
+    ],
+)
+def test_sqlite_exception_is_single_release_only(tmp_path, monkeypatch, capsys, fault):
+    from datetime import UTC, datetime
+
+    scan_fixture(tmp_path, monkeypatch)
+    path = tmp_path / "application-scan.json"
+    report = json.loads(path.read_text())
+    item = {
+        "VulnerabilityID": "CVE-2026-119586" if fault != "id" else "CVE-2099-9999",
+        "PkgName": "sqlite-libs" if fault != "package" else "other",
+        "InstalledVersion": "3.54.1-r0" if fault != "version" else "3.54.0-r0",
+        "FixedVersion": "3.54.1-r1" if fault != "fix" else "3.54.1-r2",
+        "Severity": "HIGH" if fault != "severity" else "CRITICAL",
+    }
+    report["Results"][0]["Vulnerabilities"] = [item, item] if fault == "extra" else [item]
+    if fault == "type":
+        report["Results"][0]["Type"] = "other"
+    path.write_text(json.dumps(report))
+    monkeypatch.setenv(
+        "GITHUB_REPOSITORY",
+        "eshneken/oci-tenancy-manager" if fault != "repository" else "example/other",
+    )
+    monkeypatch.setenv("GITHUB_SHA", "1" * 40)
+    parent = "badda8db0995589707892703aef7d3584f5805ae" if fault != "parent" else "2" * 40
+    subject = (
+        "Diagnose OTM release failures and qualify the ARM64 runtime (#67)"
+        if fault != "subject"
+        else "unrelated"
+    )
+    monkeypatch.setattr(MODULE, "command", Mock(return_value=f"parent {parent}\n\n{subject}"))
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = datetime(2026, 12, 18 if fault == "expired" else 16, tzinfo=UTC)
+    monkeypatch.setattr(MODULE, "datetime", clock)
+    if fault:
+        with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
+            MODULE.scan_image("example/image:synthetic", tmp_path, "application")
+        assert "publication_only_exception" not in capsys.readouterr().out
+    else:
+        _, accepted = MODULE.scan_image("example/image:synthetic", tmp_path, "application")
+        assert accepted == ("CVE-2026-119586",)
+        assert "publication_only_exception" in capsys.readouterr().out

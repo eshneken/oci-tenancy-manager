@@ -10,6 +10,7 @@ import ssl
 import subprocess
 import tarfile
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 
 import certifi
@@ -105,7 +106,31 @@ def command(arguments):
     return result.stdout.decode().strip()
 
 
-# Scan exact local bytes; reject every reported high or critical finding.
+# Limit the operator-approved Alpine lag exception to the single protected squash after #66.
+# Read raw commit headers because a shallow checkout hides parents from git log.
+def sqlite_publication_exception(result, finding):
+    if (
+        result.get("Class") != "os-pkgs"
+        or result.get("Type") != "alpine"
+        or finding.get("VulnerabilityID") != "CVE-2026-119586"
+        or finding.get("PkgName") != "sqlite-libs"
+        or finding.get("InstalledVersion") != "3.54.1-r0"
+        or finding.get("FixedVersion") != "3.54.1-r1"
+        or finding.get("Severity") != "HIGH"
+        or os.environ.get("GITHUB_REPOSITORY") != "eshneken/oci-tenancy-manager"
+        or datetime.now(UTC) >= datetime(2026, 12, 18, tzinfo=UTC)
+    ):
+        return False
+    commit = command(["git", "cat-file", "commit", os.environ["GITHUB_SHA"]])
+    headers, _, message = commit.partition("\n\n")
+    parents = [line for line in headers.splitlines() if line.startswith("parent ")]
+    return parents == ["parent badda8db0995589707892703aef7d3584f5805ae"] and (
+        message.partition("\n")[0]
+        == "Diagnose OTM release failures and qualify the ARM64 runtime (#67)"
+    )
+
+
+# Preserve the complete scan and SBOM. Any additional finding blocks the whole image.
 def scan_image(tag, output, role):
     archive = output / (role + ".tar")
     stage("save-image")
@@ -168,7 +193,20 @@ def scan_image(tag, output, role):
     findings = [
         item for result in results for item in result.get("Vulnerabilities") or []
     ]
-    if findings:
+    accepted = ()
+    if len(findings) == 1:
+        result = next(result for result in results if result.get("Vulnerabilities"))
+        if sqlite_publication_exception(result, findings[0]):
+            accepted = ("CVE-2026-119586",)
+            print(
+                json.dumps(
+                    {
+                        "publication_only_exception": accepted,
+                        "package": "sqlite-libs-3.54.1-r0",
+                    }
+                )
+            )
+    if findings and not accepted:
         # Log only advisory IDs. Keep paths and package metadata private.
         advisories = sorted(
             {
@@ -187,7 +225,6 @@ def scan_image(tag, output, role):
             )
         )
         raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
-    accepted = ()
     sbom = output / (role + ".cdx.json")
     stage("generate-sbom")
     command([*base, "--format", "cyclonedx", "--output", "/scan/" + sbom.name])
@@ -296,7 +333,7 @@ def build(output, checkpoint):
         stage("verify-installed-contract")
         if role == "application" and installed_contract(tag) != expected_contract:
             raise ValueError("RELEASE_INSTALLED_CONTRACT_MISMATCH")
-        sbom_hash, _ = scan_image(tag, output, role)
+        sbom_hash, accepted = scan_image(tag, output, role)
         # Scan before publishing; a later failure leaves no complete candidate.
         stage("push-ghcr")
         command(["docker", "push", tag])
@@ -324,6 +361,7 @@ def build(output, checkpoint):
         build_run_id=run_id,
         build_attempt=attempt,
         application=identities["application"],
+        publication_only_exception=accepted[0] if accepted else None,
         deployment_source_sha256=digest(bundle),
         schema_revision=expected_contract["schema_revision"],
         settings_schema_sha256=settings_hash,
