@@ -66,6 +66,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      # Fresh hosted runners share Docker Hub quotas. Keep digest checks and upstream fallback.
+      - &docker-mirror
+        name: Configure Docker Hub mirror on the disposable runner
+        run: |
+          config=/etc/docker/daemon.json
+          if ! sudo test -f "$config"; then
+            echo '{}' | sudo tee "$config" >/dev/null
+          fi
+          sudo jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$config" > "$RUNNER_TEMP/daemon.json"
+          sudo dockerd --validate --config-file="$RUNNER_TEMP/daemon.json"
+          sudo install -m 600 "$RUNNER_TEMP/daemon.json" "$config"
+          sudo systemctl restart docker
+          docker info --format '{{json .RegistryConfig.Mirrors}}' | grep -Fq 'https://mirror.gcr.io'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -116,6 +129,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - *docker-mirror
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

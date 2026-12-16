@@ -128,7 +128,9 @@ subprocess timeout. The CI job keeps its 25-minute outer limit. Frontend unit/br
 because the runner’s `npm ci` replaces shared `frontend/node_modules`; concurrent writes caused
 ENOTEMPTY install failures and worker exits. Backend-only units/docs can remain independent.
 
-On hosted runners each integration lane pulls the pinned PostgreSQL and Mailpit images
+The hosted integration and security jobs use Docker’s registry mirror configuration on
+disposable runners only. The Google mirror serves digest-pinned public images with Docker Hub
+as fallback. Local Docker settings are unchanged. Each hosted integration lane pulls the pinned PostgreSQL and Mailpit images
 before starting containers. Only transient download failures receive bounded retries.
 The disposable Mailpit fixture checks the inbox API and SMTP greeting plus NOOP before
 delivery. Readiness probes never submit mail. Cleanup verifies Docker labels and immutable
