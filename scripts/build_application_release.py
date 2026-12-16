@@ -14,6 +14,7 @@ from pathlib import Path
 
 import certifi
 from alembic.script import ScriptDirectory
+from docker_test_resources import docker_failure
 from run_container_smoke import SCANNER
 
 from otm.artifact_release import (
@@ -89,10 +90,17 @@ def authorize():
     return validate_checkpoint(run, jobs, repository=repository, source_sha=source)
 
 
+# Announce each boundary before it runs so timeouts also leave a useful last stage.
+def stage(name):
+    print(json.dumps({"release_stage": name}), flush=True)
+
+
 # Fixed argv only; errors have a bounded stage label rather than raw subprocess/environment output.
 def command(arguments):
     result = subprocess.run(arguments, capture_output=True, check=False, timeout=600)
     if result.returncode:
+        if arguments[0] == "docker":
+            print(json.dumps({"docker_failure": docker_failure(result.stderr)}))
         raise ValueError("RELEASE_COMMAND_FAILED")
     return result.stdout.decode().strip()
 
@@ -100,6 +108,7 @@ def command(arguments):
 # Scan exact local bytes; reject every reported high or critical finding.
 def scan_image(tag, output, role):
     archive = output / (role + ".tar")
+    stage("save-image")
     command(["docker", "save", "--output", str(archive), tag])
     base = [
         "docker",
@@ -123,6 +132,7 @@ def scan_image(tag, output, role):
         "--input",
         f"/scan/{role}.tar",
     ]
+    stage("vulnerability-scan")
     command(
         [
             *base,
@@ -139,7 +149,7 @@ def scan_image(tag, output, role):
         ]
     )
     report = json.loads((output / (role + "-scan.json")).read_text())
-    results = report.get("Results")
+    results = report.get("Results") if isinstance(report, dict) else None
     if (
         not isinstance(results, list)
         or any(not isinstance(result, dict) for result in results)
@@ -155,13 +165,38 @@ def scan_image(tag, output, role):
             or any(not isinstance(item, dict) for item in findings)
         ):
             raise ValueError("RELEASE_SCAN_FINDINGS_INVALID")
-    if any(result.get("Vulnerabilities") for result in results):
+    findings = [
+        item for result in results for item in result.get("Vulnerabilities") or []
+    ]
+    if findings:
+        # Log only advisory IDs. Keep paths and package metadata private.
+        advisories = sorted(
+            {
+                item["VulnerabilityID"]
+                for item in findings
+                if isinstance(item.get("VulnerabilityID"), str)
+                and re.fullmatch(
+                    r"CVE-[0-9]{4}-[0-9]{4,12}|GHSA-(?:[a-z0-9]{4}-){2}[a-z0-9]{4}",
+                    item["VulnerabilityID"],
+                )
+            }
+        )
+        print(
+            json.dumps(
+                {"blocked_findings": len(findings), "advisories": advisories[:20]}
+            )
+        )
         raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
     accepted = ()
     sbom = output / (role + ".cdx.json")
+    stage("generate-sbom")
     command([*base, "--format", "cyclonedx", "--output", "/scan/" + sbom.name])
     inventory = json.loads(sbom.read_text())
-    if inventory.get("bomFormat") != "CycloneDX" or not inventory.get("components"):
+    if (
+        not isinstance(inventory, dict)
+        or inventory.get("bomFormat") != "CycloneDX"
+        or not inventory.get("components")
+    ):
         raise ValueError("RELEASE_SBOM_REQUIRED")
     return digest(sbom.read_bytes()), accepted
 
@@ -218,7 +253,9 @@ def build(output, checkpoint):
         int(os.environ["GITHUB_RUN_ATTEMPT"]),
     )
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    stage("export-source")
     source_root = export_source(output, source)
+    stage("deployment-contract")
     bundle, settings_hash = deployment_source(source_root)
     (output / "deployment-source.tar").write_bytes(bundle)
     identities = {}
@@ -231,6 +268,7 @@ def build(output, checkpoint):
     for role, context, dockerfile, suffix in (("application", ".", "Dockerfile", ""),):
         name = "ghcr.io/" + repository + suffix
         tag = f"{name}:build-{run_id}-{attempt}"
+        stage("build-image")
         command(
             [
                 "docker",
@@ -249,16 +287,20 @@ def build(output, checkpoint):
                 str(source_root / context),
             ]
         )
+        stage("verify-architecture")
         architecture = command(
             ["docker", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", tag]
         )
         if architecture != "linux/arm64":
             raise ValueError("RELEASE_ARM64_REQUIRED")
+        stage("verify-installed-contract")
         if role == "application" and installed_contract(tag) != expected_contract:
             raise ValueError("RELEASE_INSTALLED_CONTRACT_MISMATCH")
         sbom_hash, _ = scan_image(tag, output, role)
         # Scan before publishing; a later failure leaves no complete candidate.
+        stage("push-ghcr")
         command(["docker", "push", tag])
+        stage("verify-registry-digest")
         references = json.loads(
             command(
                 ["docker", "image", "inspect", "--format", "{{json .RepoDigests}}", tag]
@@ -274,6 +316,7 @@ def build(output, checkpoint):
         identities[role] = ReleaseImage(
             repository=name, digest=matching[0], sbom_sha256=sbom_hash
         )
+    stage("release-metadata")
     candidate = ReleaseCandidate(
         repository=repository,
         source_sha=source,
@@ -301,10 +344,20 @@ def main():
     options = parser.parse_args()
     os.umask(0o077)
     try:
+        stage("authorize-checkpoint")
         checkpoint = authorize()
+        stage("prepare-release")
         print(build(options.output.resolve(), checkpoint))
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        print("APPLICATION_RELEASE_REJECTED")
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as exc:
+        # Exceptions can include raw provider responses, private paths or process arguments.
+        reason = "timeout" if isinstance(exc, subprocess.TimeoutExpired) else "failed"
+        print(json.dumps({"error": "APPLICATION_RELEASE_REJECTED", "reason": reason}))
         return 1
     return 0
 
