@@ -4,6 +4,7 @@ import importlib.util
 import json
 import subprocess
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -275,7 +276,7 @@ def smoke_boundary(tmp_path, monkeypatch):
                         (directory / "image-scan.json").write_text(
                             "invalid json" if fault == "malformed_report" else json.dumps(report)
                         )
-                    code = 1 if fault == "scanner_exit" else 0
+                    code = {"scanner_exit": 1, "unexplained_findings": 42}.get(fault, 0)
                     stdout = b"scanner diagnostic"
                 elif "/probe.py" in arguments or "/runtime_probe.py" in arguments:
                     failed = (fault == "installed_probe" and "/probe.py" in arguments) or (
@@ -349,7 +350,14 @@ def test_qualification_cleans_successful_scan_inputs(smoke_boundary):
 # seam=none; no_claim=controlled scanner responses do not establish real advisory detection.
 @pytest.mark.parametrize(
     "fault",
-    ["scanner_exit", "missing_report", "malformed_report", "missing_os", "missing_language"],
+    [
+        "scanner_exit",
+        "unexplained_findings",
+        "missing_report",
+        "malformed_report",
+        "missing_os",
+        "missing_language",
+    ],
 )
 def test_qualification_rejects_failed_or_incomplete_scan(smoke_boundary, fault):
     summary, calls = smoke_boundary(fault)
@@ -391,3 +399,62 @@ def test_qualification_rejects_cleanup_failure(smoke_boundary, fault):
     assert summary["stage"] == "cleanup"
     assert any(MODULE.SCANNER in command for command in calls)
     assert any(command[1:3] == ["image", "rm"] for command in calls) == (fault == "cleanup_failure")
+
+
+# Only one exact Alpine library finding can pass before expiry. Other findings still block.
+@pytest.mark.parametrize(
+    "change",
+    [
+        "approved",
+        "expired",
+        "critical",
+        "mixed",
+        "arch",
+        "purl",
+        "package",
+        "version",
+        "id",
+        "class",
+        "fix",
+    ],
+)
+def test_sqlite_library_exception(change):
+    finding = {
+        "PkgName": "sqlite-libs",
+        "PkgIdentifier": {
+            "PURL": "pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4"
+        },
+        "InstalledVersion": "3.54.1-r0",
+        "FixedVersion": "3.54.1-r1",
+        "Severity": "HIGH",
+        "VulnerabilityID": "CVE-2026-119586",
+    }
+    findings = [finding]
+    report = {
+        "Metadata": {"ImageConfig": {"architecture": "amd64" if change == "arch" else "arm64"}},
+        "Results": [
+            {
+                "Type": "alpine",
+                "Class": "lang-pkgs" if change == "class" else "os-pkgs",
+                "Vulnerabilities": findings,
+            }
+        ],
+    }
+    now = datetime(2026, 12, 30 if change == "expired" else 29, tzinfo=UTC)
+    if change == "approved":
+        assert MODULE.reviewed_findings(report, now) == ("CVE-2026-119586",)
+        return
+    if change == "mixed":
+        findings.append({"VulnerabilityID": "CVE-2099-0001"})
+    finding.update(
+        {
+            "critical": {"Severity": "CRITICAL"},
+            "purl": {"PkgIdentifier": {}},
+            "package": {"PkgName": "sqlite"},
+            "version": {"InstalledVersion": "3.54.1-r1"},
+            "id": {"VulnerabilityID": "CVE-2099-0001"},
+            "fix": {"FixedVersion": "3.54.2-r0"},
+        }.get(change, {})
+    )
+    with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
+        MODULE.reviewed_findings(report, now)

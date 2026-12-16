@@ -199,3 +199,16 @@ def test_required_jobs_are_exhaustive(fault):
         jobs["jobs"][0]["status"] = "running"
     with pytest.raises(ValueError, match="RELEASE_REQUIRED_CHECKS_INCOMPLETE"):
         validate_checkpoint(run, jobs, repository=REPOSITORY, source_sha=SHA)
+
+
+# Signed publication restrictions prevent staging acceptance even with an exact fingerprint.
+def test_publication_only_descriptor_cannot_be_accepted():
+    clean = candidate()
+    assert "publication_only_exception" not in json.loads(clean.canonical_bytes())
+    marked = clean.model_copy(update={"publication_only_exception": "CVE-2026-119586"})
+    assert marked.fingerprint != clean.fingerprint
+    assert ReleaseCandidate.model_validate_json(marked.canonical_bytes()) == marked
+    with pytest.raises(ValueError, match="STAGING_PUBLICATION_ONLY"):
+        match_staging_acceptance(
+            marked, trusted_repository=REPOSITORY, accepted_fingerprint=marked.fingerprint
+        )

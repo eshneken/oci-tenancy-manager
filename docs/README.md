@@ -80,7 +80,7 @@ Earlier dated preservation receipts remain historical evidence.
 | App ingress and recovery-console source restrictions | [Shared allowlist contract](engineering-design/06-platform-and-delivery.md#shared-inbound-source-allowlist--13-november-2026) — one private environment input; live enforcement pending |
 | Create/import bootstrap handoff and copy fields | [Public bootstrap handoff](reference/tenancy-onboarding.md#public-bootstrap-handoff--12-november-2026), [complete action and field dictionary](reference/tenancy-onboarding.md#complete-contract-field-dictionary) |
 | External OCI tenancy import | [Operator handoff and owner mapping](how-to/external-tenancy-import-operator.md), [destination membership verification](engineering-design/08-oci-sdk-call-design.md#external-import-destination-proof) |
-| Maintained container base, isolated qualification and security gate | [Container development](how-to/container-development.md) |
+| Maintained container base, isolated qualification and security gate | [Container development and image scan exceptions](how-to/container-development.md) |
 | Run the application | [Local HTTPS setup](reference/local-application.md) — saved PostgreSQL 18.7 preview and separate [OCI development setup](reference/local-application.md#local-oci-provider-development) |
 | Manual required-user presence checks | [Current check fields, authority and ER](reference/user-presence-checks.md) |
 | Presence-only connection foundation | [Current fields, ER and qualification boundary](reference/user-presence-connections.md) |
@@ -298,7 +298,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 - [Managed ingress](how-to/managed-ingress.md) and [network boundaries](engineering-design/25-https-ingress-and-certificates.md)
 
 
-- [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
+- [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — release failure diagnostics, candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
 
 - [Private infrastructure plan contract](reference/infrastructure-plans.md) and
   [operator procedure](how-to/infrastructure-plans.md) — staging infrastructure scope, security-rule reconciliation and fixed-environment
