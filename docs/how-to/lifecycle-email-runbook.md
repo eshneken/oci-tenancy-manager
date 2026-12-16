@@ -136,8 +136,8 @@ waits do not trigger notices. A resumed operation can notify its responsible adm
 a new state that requires action. Oracle-generated mail uses the separate
 activation/contact route and is not captured by Mailpit.
 
-For hosted staging qualification, use an OCI Email Delivery endpoint over TLS. Before enabling
-delivery in hosted staging, configure the approved sender, OCI SMTP username, a trusted
+The staging profile uses the Ashburn OCI Email Delivery SMTP endpoint over TLS on port 465.
+Before enabling it in hosted staging, configure the approved sender, OCI SMTP username, a trusted
 secret reference for the SMTP password, and the single approved test administrator mailbox.
 Qualify submission and verify the effective destination in a real inbox. For an interactive
 lifecycle notice, the initiating administrator must still hold the same active grant and be

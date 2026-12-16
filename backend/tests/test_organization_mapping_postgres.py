@@ -66,7 +66,7 @@ def test_initial_mapping_gate_typed_emails_and_stable_server_ids(login_case):
     assert not web.mapping.read(principal).configured
     csv = b"EMPLOYEE_FULL_NAME,EMAIL,MGR,TOP_MGR\nRoot,root@example.test,,\n"
     with pytest.raises(OrganizationConflict, match="NOT_CONFIGURED"):
-        web.upload(principal, csv, c.clock(), uuid4(), True)
+        web.upload(principal, csv, c.clock(), uuid4())
     assert not web.mapping.read(principal).configured
     candidate = MappingCandidate.model_validate_json(
         '{"root_email":"ROOT@example.test","segments":[{"label":"Industry","leader_email":"one@example.test","designee_emails":[]}]}'

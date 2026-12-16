@@ -1431,7 +1431,7 @@ OCI integration remain Pending in the [manual manifest](how-to/real-oci-test-man
 
 ## NSG-only source regressions
 
-Four held bundles contain eight resources each. All 32 must pass strict schema validation, and the invalid-field canary must fail.
+Four held bundles contain eight resources each. Two additional OCI receiver bundles contain 11 objects each. All 54 objects must pass strict schema validation, and the invalid-field canary must fail.
 
 ## Managed ingress checks
 

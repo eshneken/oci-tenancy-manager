@@ -17,6 +17,7 @@ from otm.notifications.runtime import compose_notifications
 from otm.providers.email_contacts import activation_address, identity_contacts
 from otm.settings import ApplicationSettings, load_settings
 
+MFA_FIXTURE = "ocid1.vaultsecret.oc1.iad.syntheticmfa"
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 
 
@@ -471,3 +472,225 @@ def test_hosted_staging_mail_uses_one_destination_for_organization_contacts():
     assert contact.primary_email == contact.recovery_email == override
     with pytest.raises(EmailPolicyBlocked):
         policy.guard_address(identity)
+
+
+# A hosted recovery login reads only the deployed application's pinned MFA version.
+@pytest.mark.parametrize(
+    "reference, valid",
+    [
+        (f"oci-vault:{MFA_FIXTURE}:3", True),
+        (f"oci-vault:{MFA_FIXTURE}:03", False),
+        ("oci-vault:ocid1.vaultsecret.oc1.iad.unrelated:3", False),
+        ("local-secret:synthetic", False),
+    ],
+)
+def test_hosted_mfa_requires_pinned_secret_and_numeric_version(reference, valid):
+    from pydantic import SecretStr
+
+    from otm.secrets.contracts import VaultUnavailable
+    from otm.secrets.hosted_mfa import HostedMfaReader
+
+    ocid = MFA_FIXTURE
+    vault = Mock()
+    vault.version.return_value = SimpleNamespace(value=SecretStr("A" * 32))
+    reader = HostedMfaReader(vault, ocid)
+    if valid:
+        assert reader.get(reference) == "A" * 32
+        vault.version.assert_called_once_with(ocid, 3)
+        vault.version.return_value = SimpleNamespace(value=SecretStr("bad"))
+        with pytest.raises(VaultUnavailable, match="HOSTED_MFA_VALUE_INVALID"):
+            reader.get(reference)
+    else:
+        with pytest.raises(VaultUnavailable, match="HOSTED_MFA_REFERENCE_INVALID"):
+            reader.get(reference)
+        vault.version.assert_not_called()
+    vault.current.assert_not_called()
+
+
+# Hosted OCI mode uses the injected platform identity and exposes only the parent inventory route.
+def test_hosted_oci_parent_inventory_routes(hosted):
+    from datetime import UTC, datetime
+
+    parent = "ocid1.tenancy.oc1..syntheticparent"
+    registered = "ocid1.tenancy.oc1..registered"
+    unregistered = "ocid1.tenancy.oc1..unregistered"
+    raw = hosted.settings.model_dump()
+    raw.update(
+        provider_mode="oci",
+        oci=dict(tenancy_ocid=parent, region="us-ashburn-1", auth_method="oke_workload_identity"),
+    )
+    settings = ApplicationSettings.model_validate(raw)
+    identity = Mock()
+    discovery = Mock()
+    discovery.discover.return_value = dict(
+        parent_tenancy_ocid=parent,
+        organization_id="synthetic-organization",
+        observed_at=datetime.now(UTC),
+        regions=(),
+        tenancies=(
+            dict(tenancy_ocid=registered, name="registered", lifecycle_state="ACTIVE"),
+            dict(tenancy_ocid=unregistered, name="unregistered", lifecycle_state="ACTIVE"),
+        ),
+    )
+    with (
+        patch.object(runtime, "database_ready", return_value=True),
+        patch.object(runtime, "platform_identity") as fallback,
+        patch.object(runtime, "discovery_from_identity", return_value=discovery) as compose,
+        patch.object(runtime, "registered_children", return_value={registered}) as registry,
+    ):
+        app = runtime.create_hosted_application(
+            settings, "staging", hosted.engine, Mock(), frontend=hosted.frontend, identity=identity
+        )
+        with TestClient(app, base_url=settings.hosted.public_origin) as client:
+            assert client.get("/api/oci/discovery").status_code == 401
+            discovery.discover.assert_not_called()
+            client.cookies.set("__Host-otm_session", "synthetic-session")
+            with (
+                patch.object(runtime.SessionService, "authenticate"),
+                patch.object(runtime.SessionService, "require_admin") as require_admin,
+            ):
+                assert client.get("/api/oci/discovery/status").json() == {
+                    "enabled": True,
+                    "provider_mode": "oci",
+                }
+                result = client.get("/api/oci/discovery")
+                assert callable(discovery.discover.call_args.kwargs["guard"])
+                assert require_admin.call_count == 3
+                assert result.status_code == 200
+                assert [child["tenancy_ocid"] for child in result.json()["tenancies"]] == [
+                    unregistered
+                ]
+                assert (
+                    client.get(f"/api/oci/discovery/{unregistered}/compartments").status_code == 404
+                )
+        compose.assert_called_once_with(identity, parent, runtime.utc_now)
+        registry.assert_called_once_with(hosted.engine, settings.local_auth.workspace_id, parent)
+        fallback.assert_not_called()
+        discovery.compartments.assert_not_called()
+
+
+# The API launcher shares one OKE signer, passes the exact Vault scope, and keeps SMTP secrets lazy.
+def test_hosted_oci_launcher_composition(hosted, monkeypatch):
+    from pydantic import SecretStr
+
+    raw = hosted.settings.model_dump()
+    raw.update(
+        provider_mode="oci",
+        oci=dict(
+            tenancy_ocid="ocid1.tenancy.oc1..syntheticparent",
+            region="us-ashburn-1",
+            auth_method="oke_workload_identity",
+        ),
+    )
+    raw["notifications"].update(
+        enabled=True,
+        username="test-smtp",
+        password_secret_reference="ocid1.vaultsecret.oc1.iad.smtppassword",
+    )
+    settings = ApplicationSettings.model_validate(raw)
+    values = {
+        "OTM_APPLICATION_VAULT_OCID": "ocid1.vault.oc1.iad.synthetic",
+        "OTM_APPLICATION_VAULT_COMPARTMENT_OCID": "ocid1.compartment.oc1..synthetic",
+        "OTM_MFA_SECRET_OCID": MFA_FIXTURE,
+        "OTM_DATABASE_URL": "postgresql+psycopg://api:fake@db.example.test:5432/otm",
+        "OTM_DATABASE_CA_FILE": "/etc/otm-ca/ca.crt",
+        "OTM_FRONTEND_DIST": str(hosted.frontend),
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+    vault = Mock()
+    vault.current.return_value = SimpleNamespace(value=SecretStr("test-value"))
+    with (
+        patch.object(runtime, "platform_identity") as identity,
+        patch.object(runtime, "configured_vault_reader", return_value=vault) as reader,
+        patch.object(runtime, "hosted_engine", return_value=hosted.engine) as engine,
+        patch.object(runtime, "create_hosted_application") as application,
+        patch.object(runtime, "compose_notifications", wraps=compose_notifications) as notify,
+    ):
+        assert runtime.compose_oci_api(settings, "staging") is application.return_value
+        assert reader.call_args.kwargs["identity"] is identity.return_value
+        assert reader.call_args.args[1].vault_ocid == values["OTM_APPLICATION_VAULT_OCID"]
+        assert (
+            reader.call_args.args[1].compartment_ocid
+            == values["OTM_APPLICATION_VAULT_COMPARTMENT_OCID"]
+        )
+        assert application.call_args.kwargs["identity"] is identity.return_value
+        engine.assert_called_once_with(
+            values["OTM_DATABASE_URL"],
+            values["OTM_DATABASE_CA_FILE"],
+            role="api",
+            pool_size=settings.hosted.database_pool_size,
+        )
+        assert application.call_args.args[3].secret_ocid == values["OTM_MFA_SECRET_OCID"]
+        vault.current.assert_not_called()
+        load = notify.call_args.kwargs["secret_loader"]
+        with pytest.raises(ValueError, match="HOSTED_SMTP_REFERENCE_CHANGED"):
+            load("ocid1.vaultsecret.oc1.iad.other")
+        assert load(settings.notifications.password_secret_reference) == "test-value"
+        vault.current.assert_called_once_with(settings.notifications.password_secret_reference)
+
+    with pytest.raises(ValueError, match="HOSTED_OCI_API_PROFILE_REQUIRED"):
+        runtime.compose_oci_api(hosted.settings, "staging")
+
+
+# Hosted API CLI dispatch never invokes the migration path, and failures receive API diagnostics.
+def test_hosted_api_command_dispatch(hosted, capsys):
+    args = ["api", "--config", str(hosted.path), "--expected-environment", "staging"]
+    with (
+        patch.object(runtime, "compose_oci_api") as compose,
+        patch.object(runtime, "serve_hosted_api") as serve,
+        patch.object(runtime, "migrate_database") as migrate,
+    ):
+        assert runtime.main(args) == 0
+        serve.assert_called_once_with(compose.return_value)
+        migrate.assert_not_called()
+        compose.side_effect = ValueError("private failure")
+        assert runtime.main(args) == 1
+        assert capsys.readouterr().out == "HOSTED_API_STARTUP_FAILED\n"
+
+
+# The listener uses a dedicated verified pool and TLS process without mounting browser routes.
+def test_hosted_feed_process(hosted, monkeypatch):
+    monkeypatch.setenv("OTM_FEED_POD_IP", "10.42.0.7")
+    monkeypatch.setenv("OTM_DATABASE_URL", "synthetic")
+    monkeypatch.setenv("OTM_DATABASE_CA_FILE", "ca.crt")
+    with (
+        patch.object(runtime, "load_settings", return_value=hosted.settings),
+        patch.object(runtime, "hosted_engine", return_value=hosted.engine) as engine,
+        patch.object(runtime, "database_ready", return_value=True),
+        patch.object(runtime.uvicorn, "run") as serve,
+    ):
+        assert (
+            runtime.main(
+                ["org-feed", "--config", str(hosted.path), "--expected-environment", "staging"]
+            )
+            == 0
+        )
+        assert engine.call_args.kwargs["role"] == "org_feed"
+        assert serve.call_args.kwargs["host"] == "10.42.0.7"
+        assert serve.call_args.kwargs["ssl_keyfile"] == "/etc/otm-feed/tls.key"
+        assert serve.call_args.kwargs["proxy_headers"] is False
+        assert {route.path for route in serve.call_args.args[0].routes} == {
+            "/health/live",
+            "/internal/v1/organization/feeds",
+        }
+        hosted.engine.dispose.assert_called_once()
+
+
+# A missing or invalid pod IP must fail before opening the database or listening.
+@pytest.mark.parametrize(
+    "address", [None, "invalid", "0.0.0.0", "::", "127.0.0.1", "ff02::1", "::ffff:0.0.0.0"]
+)
+def test_feed_rejects_invalid_pod_address(hosted, monkeypatch, address):
+    monkeypatch.delenv("OTM_FEED_POD_IP", raising=False)
+    if address is not None:
+        monkeypatch.setenv("OTM_FEED_POD_IP", address)
+    with (
+        patch.object(runtime, "load_settings", return_value=hosted.settings),
+        patch.object(runtime, "hosted_engine") as engine,
+        patch.object(runtime.uvicorn, "run") as serve,
+    ):
+        args = ["org-feed", "--config", str(hosted.path), "--expected-environment", "staging"]
+        assert runtime.main(args) == 1
+        engine.assert_not_called()
+        serve.assert_not_called()

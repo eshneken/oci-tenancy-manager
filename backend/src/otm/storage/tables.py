@@ -397,6 +397,11 @@ org_workspace = Table(
     Column("applied_version_id", Uuid(as_uuid=True)),
     Column("proposed_version_id", Uuid(as_uuid=True)),
     Column("current_baseline_id", Uuid(as_uuid=True)),
+    Column("manual_seed_feed_id", Uuid(as_uuid=True)),
+    ForeignKeyConstraint(
+        ["id", "manual_seed_feed_id"], ["public.org_feed.workspace_id", "public.org_feed.id"],
+        name="fk_org_manual_seed", deferrable=True, initially="DEFERRED", use_alter=True,
+    ),
     Column("applied_kind", String(16), nullable=False, server_default="applied"),
     Column("proposed_kind", String(16), nullable=False, server_default="proposed"),
     CheckConstraint(

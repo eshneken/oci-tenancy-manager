@@ -39,12 +39,18 @@ def test_synthetic_schema_candidates(tmp_path):
     assert MODULE.candidates(tmp_path) == [
         "staging.json",
         "staging-oci.json",
+        "staging-feed.json",
         "production.json",
         "production-oci.json",
+        "production-feed.json",
     ]
     for environment in ("staging", "production"):
         data = json.loads((tmp_path / (environment + ".json")).read_text())
         assert len(data["items"]) == 8
+        feed = json.loads((tmp_path / (environment + "-feed.json")).read_text())
+        assert {
+            item["kind"] for item in feed["items"] if item["metadata"]["name"] == "otm-org-feed"
+        } == {"ServiceAccount", "Deployment", "Service"}
         assert all(item["metadata"]["namespace"] == "otm-" + environment for item in data["items"])
     invalid = json.loads((tmp_path / "invalid.json").read_text())
     assert (

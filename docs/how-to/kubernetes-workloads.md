@@ -18,6 +18,7 @@ language. The renderer reuses the existing strict application/release settings v
 | API Deployment | Zero replicas; rolling-update contract, port 8080 and process/readiness probe contracts |
 | Worker Deployment | Zero replicas; Recreate avoids overlapping old/new workers during rollout |
 | Migration Job | Suspended, one completion/parallelism, no automatic retry, ten-minute deadline |
+| Optional internal receiver | Dedicated ServiceAccount, zero-replica Deployment and HTTPS ClusterIP Service |
 | API ClusterIP Service | Internal-only port 8080; no public load balancer or ingress |
 | Network boundary | OCI NSGs only in V1; no NetworkPolicy or pod policy engine |
 
@@ -124,7 +125,7 @@ uv run --project backend python scripts/check_kubernetes_bundle.py
 ```
 
 The second command uses a uniquely owned disposable Docker container, not a new app instance or
-Kubernetes cluster. It validates 32 synthetic objects across simulated and OCI bundles in both environments against strict Kubernetes 1.37.1 schemas and
+Kubernetes cluster. It validates 54 synthetic resources across simulated, OCI and OCI with internal receiver candidates in both environments against strict Kubernetes 1.37.1 schemas and
 requires rejection of one deliberately invalid Deployment field. Missing/skipped schemas, tool/network
 failure and unexpected results fail the check. It accesses the public registry/schema service, with
 normal TLS verification; it never receives operator settings or cloud credentials. Containers and
@@ -179,3 +180,28 @@ The [14 November NSG-only decision](nsg-only-networking.md) supersedes earlier N
 ## Ingress
 
 [Managed ingress](managed-ingress.md) is provisioned by Terraform. The held bundle does not create a public Service.
+
+
+## Internal organization receiver
+
+After migration 0083, refresh the [browser API grants](../../infra/postgresql/hosted-organization-api-grants.sql).
+Provision a separate non-owner, non-inheriting login `otm_org_feed` without role memberships.
+Apply [receiver grants](../../infra/postgresql/hosted-organization-feed-grants.sql) as table owner.
+Provide the verified PostgreSQL URL as key `url` of Secret `otm-org-feed-database` and a Service
+DNS certificate and key as `tls.crt` and `tls.key` of Secret `otm-org-feed-tls` in the Atlas namespace.
+
+Pass `--org-feed` to the existing bundle command with a complete hosted profile including
+`local_auth.workspace_id` and `hosted.organization_source`. The optional zero-replica Deployment
+runs `python -m otm.hosted_runtime org-feed` with the application config and expected environment.
+The Downward API supplies `status.podIP` as `OTM_FEED_POD_IP`. The listener binds only that
+address. Missing, malformed, wildcard, loopback, multicast and IPv4-mapped IPv6 addresses fail
+startup. Its dedicated ClusterIP Service exposes HTTPS 443 to container port 8443. Keep the Service
+and pod addresses reachable only from the trusted cluster. Verify external and cross-environment
+isolation before scaling. The private FLB serves the separate browser application.
+
+Save the mapping and publish a full CSV manually in each environment. Verify
+`GET /health/live` and the [V1 contract](../contracts/organization-feed-v1.md) from inside
+the cluster. Test a rejected push, exact replay and recovery before scheduling. During an
+intentional reset suspend automation and settle active deliveries before manual publication.
+A structural change clears the seed even if reverted. A label edit preserves it. Disable
+the receiver by scaling its Deployment to zero. Hosted activation remains pending.

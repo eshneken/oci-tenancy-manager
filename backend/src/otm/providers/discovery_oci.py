@@ -9,6 +9,7 @@ from pydantic import TypeAdapter
 
 from otm.contracts import Contract, Text, UtcInstant
 from otm.providers.inspection_contracts import TenancyOcid
+from otm.providers.read_backoff_oci import retry_refresh_read
 from otm.tenancies.views import CompartmentOption, CreationRegion
 
 
@@ -49,20 +50,25 @@ class OciDiscovery:
         self.parent = TypeAdapter(TenancyOcid).validate_python(parent_tenancy_ocid)
         self.clock, self.elapsed = clock, elapsed
 
-    # Every call shares the request's elapsed-time budget and cannot retry after expiration.
-    def _read(self, read, deadline, **kwargs):
-        if self.elapsed() >= deadline:
-            raise DiscoveryUnavailable("OCI_DISCOVERY_UNAVAILABLE")
-        response = read(retry_strategy=oci.retry.NoneRetryStrategy(), **kwargs)
+    # Hosted reads revalidate session authority before every bounded attempt. Other callers
+    # retain their existing single-read behavior under the same overall request deadline.
+    def _read(self, read, deadline, *, guard=None, **kwargs):
+        # Check the deadline again after acquiring current authority.
+        def request():
+            if self.elapsed() >= deadline:
+                raise DiscoveryUnavailable("OCI_DISCOVERY_UNAVAILABLE")
+            return read(retry_strategy=oci.retry.NoneRetryStrategy(), **kwargs)
+
+        response = retry_refresh_read(request, guard) if guard is not None else request()
         if self.elapsed() >= deadline:
             raise DiscoveryUnavailable("OCI_DISCOVERY_UNAVAILABLE")
         return response
 
     # Refuse repeated tokens, duplicate entities and excessive pages instead of partial inventory.
-    def _pages(self, read, deadline, *, collection=True):
+    def _pages(self, read, deadline, *, collection=True, guard=None):
         rows, tokens, page = [], set(), None
         for _ in range(100):
-            response = self._read(read, deadline, page=page, limit=100)
+            response = self._read(read, deadline, guard=guard, page=page, limit=100)
             rows.extend(response.data.items if collection else response.data)
             if len(rows) > 10000:
                 raise DiscoveryUnavailable("OCI_DISCOVERY_INCOMPLETE")
@@ -75,18 +81,21 @@ class OciDiscovery:
         raise DiscoveryUnavailable("OCI_DISCOVERY_INCOMPLETE")
 
     # Confirm the parent and organization before returning any child metadata.
-    def discover(self) -> DiscoverySnapshot:
-        return self._discover(self.elapsed() + 30)
+    def discover(self, *, guard=None) -> DiscoverySnapshot:
+        return self._discover(self.elapsed() + 30, guard=guard)
 
     # Allow compartment discovery to retain the original budget across its parent inventory reads.
-    def _discover(self, deadline) -> DiscoverySnapshot:
+    def _discover(self, deadline, *, guard=None) -> DiscoverySnapshot:
         try:
-            parent = self._read(self.identity.get_tenancy, deadline, tenancy_id=self.parent).data
+            parent = self._read(
+                self.identity.get_tenancy, deadline, guard=guard, tenancy_id=self.parent
+            ).data
             if parent.id != self.parent:
                 raise ValueError("PARENT_MISMATCH")
             organizations = self._pages(
                 lambda **kwargs: self.organizations.list_organizations(self.parent, **kwargs),
                 deadline,
+                guard=guard,
             )
             if len(organizations) != 1:
                 raise ValueError("ORGANIZATION_UNVERIFIED")
@@ -101,6 +110,7 @@ class OciDiscovery:
                     organization.id, **kwargs
                 ),
                 deadline,
+                guard=guard,
             )
             identifiers = [row.tenancy_id for row in rows]
             parents = [row for row in rows if row.role == "PARENT"]
@@ -119,7 +129,10 @@ class OciDiscovery:
             ):
                 raise ValueError("ROLE_UNVERIFIED")
             regions = self._read(
-                self.identity.list_region_subscriptions, deadline, tenancy_id=self.parent
+                self.identity.list_region_subscriptions,
+                deadline,
+                guard=guard,
+                tenancy_id=self.parent,
             ).data
             keys = [region.region_name for region in regions]
             if len(keys) > 10000 or len(keys) != len(set(keys)):
@@ -191,3 +204,21 @@ class OciDiscovery:
             )
         except Exception:
             raise DiscoveryUnavailable("OCI_DISCOVERY_UNAVAILABLE") from None
+
+
+# Both serving environments use the same bounded OCI read clients and exact parent scope.
+def discovery_from_identity(identity, parent_tenancy_ocid, clock):
+    options = dict(
+        signer=identity.signer,
+        retry_strategy=oci.retry.NoneRetryStrategy(),
+        timeout=(3, 8),
+        log_requests=False,
+    )
+    return OciDiscovery(
+        oci.identity.IdentityClient(dict(identity.client_config), **options),
+        oci.tenant_manager_control_plane.OrganizationClient(
+            dict(identity.client_config), **options
+        ),
+        parent_tenancy_ocid,
+        clock,
+    )

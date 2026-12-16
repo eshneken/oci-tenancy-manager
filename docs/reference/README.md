@@ -66,7 +66,7 @@ is in [the engineering chapters](../engineering-design/README.md).
 - [Read-only Operations list and detail](operations.md)
 - [Organization intake and reconciliation domain](organization-domain.md)
 - [Organization Mapping implementation and operator guide](organization-mapping.md), including [root manager names](organization-mapping.md#root-manager-display-name) and [hosted setup](../how-to/hosted-startup.md#initial-organization-mapping-and-import)
-- [Organization directory and CSV intake](organization-screens.md)
+- [Organization freshness and full CSV intake](organization-screens.md)
 - [Production organization snapshot storage](organization-storage.md)
 - [Organization reviews and tenancy workflows](organization-workflows.md), including [fresh directory return and destructive consent](organization-workflows.md#destructive-consent-and-directory-return-correction--source-checkpoint) — qualified locally; live OCI remains pending
 - [Guided onboarding responsibility takeover](responsibility.md) — simulator and OCI create/import.
