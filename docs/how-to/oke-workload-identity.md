@@ -16,8 +16,10 @@ Laptop API-key development is [separate](laptop-oci-development.md).
 `infra/modules/workload-vault-access` creates one tenancy-root runtime policy per hosted
 environment. Its two Vault statements require the workload principal type, exact cluster OCID,
 fixed namespace, exact role service account, hosting compartment and application Vault.
-Two more statements grant Organizations inventory inspection to the same exact API identity.
-The workload conditions restrict who can use each statement. Hosted enrollment stays pending.
+Three more statements grant parent discovery to the same exact API identity. Two cover Organizations
+inventory inspection. The third limits `TENANCY_INSPECT` to `GetTenancy` and
+`ListRegionSubscriptions`. These grants also apply when onboarding is disabled. Live hosted
+discovery and enrollment qualification remain pending. See the [API launcher](hosted-startup.md#api-and-worker-composition).
 
 Each composed infrastructure root passes its exact application-secrets Vault OCID from
 `module.secrets.custody` and the OKE cluster ID from `module.oke.cluster`. Terraform can then

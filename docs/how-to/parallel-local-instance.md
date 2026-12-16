@@ -60,7 +60,7 @@ the same browser without replacing each other's login. Do not substitute `localh
 
 The test organization starts empty. A synthetic source policy is ready; save the Root/Alpha/Beta
 mappings in the runbook before the first CSV. You do not need to reset first. The runbook links all
-six files and gives increasing as-of times and expected results.
+six files and describes receipt ordering and expected results.
 
 ## 3. Reset only the test organization for another run
 

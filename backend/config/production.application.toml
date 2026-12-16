@@ -41,7 +41,7 @@ application_origin = "https://otm.example.test"
 public_origin = "https://otm.example.test"
 # Only actual ingress proxy source networks may supply forwarded headers; no universal trust.
 trusted_proxy_cidrs = ["192.0.2.0/24"]
-# Per-process SQLAlchemy pool,1-16 connections, no overflow; native worker adds at most2.
+# Each API, worker or feed pool uses 1–16 connections. Native workers add at most two.
 database_pool_size = 2
 # Worker drain1-240 seconds, below Kubernetes worker termination grace300 seconds.
 worker_shutdown_seconds = 120
@@ -51,9 +51,13 @@ worker_shutdown_seconds = 120
 source_id = "manual-directory-csv"
 # Deployment-scoped population identifier, 1–256 nonblank characters, stable across imports.
 population_id = "production-directory"
-# Source age limit, 1–2147483647 seconds; 86400 accepts exports up to 24 hours old.
+# Observation age, 1–2147483647 seconds from receipt for new uploads. UI uses 48 hours.
 max_age_seconds = 86400
 # Set true only after approving this source as a complete census eligible for absence review.
 census_contract_confirmed = false
+# Allow administrator receipt time for absence review only after separate qualification.
+manual_receipt_census = false
+# Allow machine delivery time for absence review only after separate qualification.
+connector_receipt_census = false
 # Replace this synthetic address with an approved non-personal operations mailbox.
 administrator_alert_email = "organization-operations@example.test"

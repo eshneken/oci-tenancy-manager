@@ -91,6 +91,10 @@ class SourcePolicy(Contract):
     authoritative: bool
     # Administrator-confirmed census contract; required alongside authority for absence checks.
     census_contract_confirmed: bool
+    # Permit receipt-timed manual snapshots as census evidence only after explicit qualification.
+    manual_receipt_census: bool = False
+    # Independently qualify automated receipt time for absence checks in this population.
+    connector_receipt_census: bool = False
     # Positive source-age limit in seconds; stale trusted reapply may review, never infer absence.
     max_age_seconds: int = Field(gt=0)
     # Development-only undated metadata; never qualifies a census.
@@ -329,6 +333,8 @@ class Revision(Contract):
     population_id: str
     published_at: AwareDatetime
     source_captured_at: AwareDatetime | None
+    # Read from the immutable feed receipt on load. Keep frozen revision JSON backward compatible.
+    received_at: AwareDatetime | None = Field(default=None, exclude=True)
     declared_completeness: Completeness
     assessed_coverage: Completeness
     absence_eligible: bool

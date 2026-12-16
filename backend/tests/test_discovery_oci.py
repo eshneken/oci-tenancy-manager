@@ -232,7 +232,6 @@ def test_row_bound_rejects_oversized_page():
     identity.list_region_subscriptions.assert_not_called()
 
 
-
 # OCI may list only children, including an empty collection before any child is enrolled.
 @pytest.mark.parametrize("empty", [False, True])
 def test_discovery_parent_bound_without_parent_row(empty):
@@ -244,7 +243,6 @@ def test_discovery_parent_bound_without_parent_row(empty):
     assert len(snapshot.tenancies) == (0 if empty else 1)
 
 
-
 # A malformed collection cannot reclassify the verified parent as a managed child.
 def test_parent_cannot_be_returned_as_child():
     provider, _, organizations = fixture()
@@ -252,3 +250,18 @@ def test_parent_cannot_be_returned_as_child():
     rows[0].role = "CHILD"
     with pytest.raises(DiscoveryUnavailable):
         provider.discover()
+
+
+# Hosted revocation between pages stops the next request and withholds the partial inventory.
+def test_hosted_discovery_rechecks_authority_before_each_page():
+    provider, identity, organizations = fixture()
+    rows = organizations.list_organization_tenancies.return_value.data.items
+    organizations.list_organization_tenancies.side_effect = [
+        response(rows[:1], "next"),
+        response(rows[1:]),
+    ]
+    guard = Mock(side_effect=[None, None, None, PermissionError("revoked")])
+    with pytest.raises(DiscoveryUnavailable, match="OCI_DISCOVERY_UNAVAILABLE"):
+        provider.discover(guard=guard)
+    assert organizations.list_organization_tenancies.call_count == 1
+    identity.list_region_subscriptions.assert_not_called()

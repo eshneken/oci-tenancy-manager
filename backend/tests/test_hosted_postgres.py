@@ -239,7 +239,8 @@ def tls_database(tmp_path_factory):
         owner_engine = create_engine(owner_engine.url.set(port=port), hide_parameters=True)
         engines.append(owner_engine)
         passwords = {
-            role: secrets.token_urlsafe(32) for role in ("otm_migration", "otm_api", "otm_worker")
+            role: secrets.token_urlsafe(32)
+            for role in ("otm_migration", "otm_api", "otm_worker", "otm_org_feed")
         }
         with owner_engine.begin() as connection:
             raw = connection.connection.driver_connection
@@ -330,6 +331,9 @@ def migrated(tls_database):
     )
     with c.migration.begin() as connection:
         connection.exec_driver_sql(path.read_text())
+        connection.exec_driver_sql(
+            path.with_name("hosted-organization-feed-grants.sql").read_text()
+        )
     return c
 
 
@@ -460,8 +464,6 @@ def test_hosted_authenticated_api_and_health(migrated, tmp_path, factors, enviro
             headers={
                 **csrf,
                 "content-type": "text/csv",
-                "x-otm-as-of": (clock() - timedelta(minutes=1)).isoformat(),
-                "x-otm-complete": "true",
                 "x-otm-delivery": str(uuid4()),
             },
         )
@@ -470,6 +472,21 @@ def test_hosted_authenticated_api_and_health(migrated, tmp_path, factors, enviro
         directory = client.get("/api/organization").json()
         assert directory["employee_count"] == 3 and not directory["absence_eligible"]
         assert "employee@directory.example.test" in {row["email"] for row in directory["items"]}
+        from otm.organization.listener import feed_application
+
+        listener = pool(c, "org_feed")
+        assert runtime.database_ready(listener)
+        source = settings.hosted.organization_source
+        binding = (policy.workspace_id, source.source_id, source.population_id)
+        clock.return_value += timedelta(seconds=1)
+        store = runtime.SqlOrganizationStore(listener, None, clock)
+        with TestClient(feed_application(store, binding)) as receiver:
+            accepted = receiver.post(
+                "/internal/v1/organization/feeds",
+                content=csv,
+                headers={"content-type": "text/csv", "x-otm-delivery": str(uuid4())},
+            )
+            assert accepted.status_code == 200, accepted.json()
         delivery = client.get("/api/email-policy").json()
         assert delivery["effective_test_email"] == settings.mail_policy().email_override
         handle = client.cookies.get(COOKIE_NAME)
@@ -512,6 +529,19 @@ def test_hosted_authenticated_api_and_health(migrated, tmp_path, factors, enviro
         assert not connection.scalar(
             text("SELECT has_table_privilege('otm_api', 'public.procrastinate_jobs', 'INSERT')")
         )
+        for table in ("otm_administrator", "otm_tenancy", "otm_operation", "procrastinate_jobs"):
+            assert not connection.scalar(
+                text("SELECT has_any_column_privilege('otm_org_feed', :target, 'INSERT,UPDATE')"),
+                {"target": "public." + table},
+            )
+        for column in ("manual_seed_feed_id", "configuration", "configuration_id"):
+            assert not connection.scalar(
+                text(
+                    "SELECT has_column_privilege('otm_org_feed','public.org_workspace',"
+                    ":column,'UPDATE')"
+                ),
+                {"column": column},
+            )
         persisted = connection.scalar(
             select(org_workspace.c.configuration).where(org_workspace.c.id == policy.workspace_id)
         )["policy"]

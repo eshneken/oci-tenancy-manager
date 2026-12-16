@@ -110,10 +110,14 @@ class HostedOrganizationSource(Contract):
     source_id: Text
     # Population identifier, 1–256 nonblank characters, scoped by the deployment operator.
     population_id: Text
-    # Maximum accepted source age in seconds, 1–2147483647, based on the stated UTC capture time.
+    # Observation limit, 1–2147483647 seconds from receipt or historical capture. UI uses 48 hours.
     max_age_seconds: PositiveSeconds = 86400
     # True only for an approved authoritative census; qualified complete feeds may flag absences.
     census_contract_confirmed: bool = False
+    # True only after qualifying manual delivery time for absence evidence at initial setup.
+    manual_receipt_census: bool = False
+    # True only after qualifying automatic delivery time for absence evidence at initial setup.
+    connector_receipt_census: bool = False
     # Approved single production operations mailbox, up to 254 characters. Required in
     # production and omitted in staging, where the configured testing override applies.
     administrator_alert_email: str | None = None
@@ -128,7 +132,7 @@ class HostedSettings(Contract):
     public_origin: HttpsOrigin
     # Trusted proxy networks:1-64 bounded non-universal CIDRs; never implicitly trust headers.
     trusted_proxy_cidrs: tuple[str, ...]
-    # Pool size per API/worker process:1-16, no overflow; native worker adds at most2.
+    # Per API, worker or feed pool, 1–16 connections plus up to two native worker connections.
     database_pool_size: Annotated[int, Field(ge=1, le=16)] = 2
     # Worker graceful-drain seconds:1-240, below the pod worker grace of300 seconds.
     worker_shutdown_seconds: Annotated[int, Field(ge=1, le=240)] = 120

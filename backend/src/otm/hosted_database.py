@@ -37,9 +37,11 @@ def hosted_settings(settings, environment):
 
 # Use a managed DNS endpoint and explicit valid CA; no local TLS exception or libpq env overrides.
 def hosted_connection_options(database_url, ca_file, *, role):
-    if role not in {"api", "worker", "migration"}:
+    if role not in {"api", "worker", "migration", "org_feed"}:
         raise ValueError("HOSTED_DATABASE_ROLE_INVALID")
     url, options = database_connection_options(database_url, ca_file)
+    if role == "org_feed" and url.username != "otm_org_feed":
+        raise ValueError("HOSTED_FEED_DATABASE_ROLE_REQUIRED")
     host = url.host.rstrip(".").lower()
     try:
         ipaddress.ip_address(host)
@@ -112,6 +114,26 @@ def database_ready(engine):
         with engine.begin() as connection:
             connection.exec_driver_sql("SET LOCAL statement_timeout='1000ms'")
             connection.exec_driver_sql("SET LOCAL lock_timeout='1000ms'")
+            if engine.get_execution_options().get("otm_hosted_role") == "org_feed":
+                # A feed login must never be able to define its own mapping or manual trust anchor.
+                if not connection.scalar(
+                    text(
+                        "SELECT current_user = 'otm_org_feed' AND session_user = current_user "
+                        "AND NOT EXISTS (SELECT FROM pg_catalog.pg_auth_members "
+                        "WHERE member = current_user::regrole) "
+                        "AND has_column_privilege('public.org_workspace',"
+                        "'applied_version_id','UPDATE') "
+                        "AND NOT has_column_privilege('public.org_workspace',"
+                        "'configuration','UPDATE') "
+                        "AND NOT has_column_privilege('public.org_workspace',"
+                        "'manual_seed_feed_id','UPDATE') "
+                        "AND NOT has_any_column_privilege('public.otm_tenancy','UPDATE') "
+                        "AND NOT has_table_privilege('public.org_workspace','INSERT') "
+                        "AND NOT has_any_column_privilege('public.otm_administrator','UPDATE') "
+                        "AND NOT has_any_column_privilege('public.otm_operation','INSERT')"
+                    )
+                ):
+                    return False
             row = (
                 connection.execute(
                     text(

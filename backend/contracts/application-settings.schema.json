@@ -121,6 +121,16 @@
           "title": "Census Contract Confirmed",
           "type": "boolean"
         },
+        "connector_receipt_census": {
+          "default": false,
+          "title": "Connector Receipt Census",
+          "type": "boolean"
+        },
+        "manual_receipt_census": {
+          "default": false,
+          "title": "Manual Receipt Census",
+          "type": "boolean"
+        },
         "max_age_seconds": {
           "default": 86400,
           "maximum": 2147483647,

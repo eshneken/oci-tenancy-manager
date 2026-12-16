@@ -1,10 +1,9 @@
 # Organization Mapping — manual test runbook
 
-Use the isolated [Atlas Test instance](https://127.0.0.1:8444/organization-mapping), not your current
-Atlas at localhost:8443. Complete [parallel-instance enrollment](parallel-local-instance.md) first. All supplied people are fictional
-`example.test` identities. This exercise tests the actual application against the simulated OCI
-provider; it does not create or terminate real OCI tenancies. Allow about45–60minutes for the full
-exercise. Stop after any unexpected result; note the file, its as-of time, employee, action and result.
+Use an authorized disposable Atlas installation with the simulated OCI provider.
+Keep the saved review installation on 8443 separate. The [parallel instance](parallel-local-instance.md)
+is retired. All supplied people are fictional `example.test` identities. Allow 45–60 minutes.
+Stop after any unexpected result and record the file, Atlas receipt time, employee, action and result.
 Do not put real CSV files, credentials or screenshots containing employee data in GitHub.
 
 ## Prepare a clean test run
@@ -42,15 +41,12 @@ earlier files; do not upload them over a real organization or a test run you wan
 6. Preview: nominations are unverified before the first feed; no employee impact can yet be
    calculated. Back to editing retains your entries. Preview again and Apply. Reload to verify saved values.
 
-**Upload timing:** each file is a full census. Confirm Complete organization and an accurate
-Organization data as of (UTC) on every upload. For this synthetic exercise, pick a starting time
-about one hour ago and advance by one minute for **every deliberate new upload**, including repeats
-of the same file and corrections. Keep all selected times in the past and within the configured
-freshness window. The counter tracks uploads, not file numbers; repeating file02 consumes a new time
-before file03. An unchanged transport retry in the same open dialog retains its original inputs,
-request key and as-of time; do not edit those just to retry a request with an uncertain result.
-If the displayed snapshot says absence inference is not qualified, investigate source policy/profile
-diagnostics before expecting absence reviews. Do not weaken validation just to make a test pass.
+**Upload timing** — Upload each full file in sequence. Wait for publication and check the
+UTC receipt before proceeding. Atlas assigns the time. An exact retry in the same open dialog
+retains its delivery identity and original stored timestamp. For absence scenarios the saved
+synthetic source must be authoritative with `census_contract_confirmed` and
+`manual_receipt_census` enabled. Check the directory response’s `absence_eligible` and
+intake diagnostics before expecting absence reviews.
 
 ## 1. Initial organization and basic controls
 
@@ -89,7 +85,7 @@ No-association offboarding in step5 must not hide their configured-role defects.
 
 ## 3. New employee and silent metadata update
 
-Upload [01-new-and-metadata.csv](organization-mapping/01-new-and-metadata.csv) at the next as-of time.
+Upload [01-new-and-metadata.csv](organization-mapping/01-new-and-metadata.csv).
 
 - New Engineer appears with a new-employee action item.
 - Test Engineer becomes Test Engineer Updated with the same email and tenancy association.
@@ -104,7 +100,7 @@ Upload [01-new-and-metadata.csv](organization-mapping/01-new-and-metadata.csv) a
 Upload [02-employee-absence.csv](organization-mapping/02-employee-absence.csv).
 
 - Test Engineer Updated remains visible with Absence review, including any existing tenancy.
-- Upload the same file again with a later source time. It is a new snapshot; the absence stays open
+- Upload the same file again as a new delivery. It is a new snapshot; the absence stays open
   without creating duplicate open reviews for the same continuous absence.
 - If the engineer has an individual tenancy, initiate termination and finish the simulated flow.
   If they also have shared memberships, review/remove those independently or in an explicit offboarding plan. Standalone termination/member removal/transfer must preserve the profile and independent absence review, including after the last association is gone.
@@ -172,22 +168,20 @@ Do this **before uploading file04** to exercise a successor absent from the late
    exempt profile; turn on Include excluded profiles to inspect it. Alpha/Beta must remain healthy
    and existing tenancy relationships unchanged. Offboard employee and identity merge must not be
    offered for the configured root.
-10. Deliberately upload file04 again using the next increasing source time. The successor remains
+10. Deliberately upload file04 again as a new delivery. The successor remains
     exempt and its setup review does not reopen. Use Include excluded profiles if needed; an explicit
     Re-onboard action is available later when source-present and unassociated. Do not choose it during
-    this check unless intentionally testing a fresh onboarding episode. Then continue to file05 at
-    another later source time. This validates tenancy exemption, not removal of the hierarchy root.
+    this check unless intentionally testing a fresh onboarding episode. Then continue to file05 after publication. This validates tenancy exemption, not removal of the hierarchy root.
 
 If a new-root CSV is uploaded first and fails validation, the latest **accepted** feed remains the
-preview source. Change the root deliberately, then re-upload the corrected CSV with a later as-of
-time. A former-root row left in a fresh CSV with no manager is invalid now that it is not the root;
+preview source. Change the root deliberately, then re-upload the corrected CSV as a new delivery. A former-root row left in a fresh CSV with no manager is invalid now that it is not the root;
 remove that departed row or supply its real new manager. OTM does not repair the source CSV silently.
 
 ## 7. Fresh employee-row return after completed offboarding
 
 Upload [05-engineer-return.csv](organization-mapping/05-engineer-return.csv).
 
-- If Test Engineer was explicitly offboarded in step4, a fresh applied actual employee row restores the same stable identity and one onboarding episode when needed. A fresh partial feed can establish this person's presence too; no intervening absence cycle is required. Its terminated tenancy/membership must never be resurrected.
+- If Test Engineer was explicitly offboarded in step4, a fresh applied actual employee row restores the same stable identity and one onboarding episode when needed. No intervening absence cycle is required. Its terminated tenancy/membership must never be resurrected.
 - If the absence was still unresolved, it remains an administrator decision. Presence alone must
   not silently close it.
 - The repaired Alpha mapping stays assigned to Acting Alpha Leader. Returning or acknowledging an
@@ -212,7 +206,7 @@ Use a second browser tab, not a different account if only one is enrolled.
 ## Record your results
 
 For each section mark Pass / Fail / Not run. For a failure include the section number, file name,
-confirmed source time, identity/action and expected versus actual result. Include the Operations
+Atlas receipt time, identity/action and expected versus actual result. Include the Operations
 identifier for unsettled workflows. Screenshots should omit passwords, MFA codes and real HR data.
 
 | Checkpoint | Result / notes |
@@ -237,7 +231,7 @@ or source history to fabricate legacy states.
   review. Standalone termination/Remove shared member/Transfer owner leave directory status and
   independent absence unchanged. Last-link cleanup may flag new setup as needed, not remove them.
 - After explicitly offboarding an actually absent synthetic employee, apply the return file with a
-  genuinely later capture. Repeat with a fresh partial declared feed when safely available. Confirm
+  later receipt time. Confirm
   stable UUID/name updates, one setup episode as needed, retained retired resources/history and no
   automatic provisioning. References or a staged/replayed/stale feed cannot restore the person.
 - Legacy offboarded records with no removed_capture_at use prior source/publication freshness.

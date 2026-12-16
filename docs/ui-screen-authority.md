@@ -205,23 +205,20 @@ label has no link because no static audit destination exists. The current future
 walkthrough remains inert design evidence and is not a live remediation inbox.
 
 
-### Accepted manual-upload source time
+### Full organization uploads and freshness
 
-30 October2026. The production upload screen will require the administrator to confirm an
-**Organization data as of** date/time, defaulting to current server UTC. This is an explicit
-administrator attestation, not a timestamp inferred from a filename, CSV cell, browser clock or
-receipt time. It maps to `Envelope.captured_at`, `org_feed.captured_at` and the revision source
-capture time. `received_at` remains the independent server receipt clock. Normal scope, freshness,
-census authority/completeness, incoming-profile coverage and source-order checks still apply;
-the field does not authorize automatic deletion or turn partial data into a complete census.
-The four-column CSV format is unchanged. This design decision is captured now; the upload UI
-remains the next implementation slice.
-
+Save Organization Mapping and publish a full administrator CSV before enabling automated intake.
+Atlas assigns UTC receipt time after the body arrives. New uploads use that instant for ordering
+and the applied feed’s **Organization data as of** display. An exact retry retains its original time.
+The status is **Current** through 48 hours, **Overdue** afterward and **No organization data**
+before first publication. The neutral **Upload CSV** action accepts a full snapshot and resets
+the automated comparison baseline on success. Absence review still requires independently
+qualified census evidence. See the [feed contract](contracts/organization-feed-v1.md).
 
 ## Production Organization integration — 30 October 2026
 
 The [implemented directory and drift](../frontend/src/Organization.tsx) now use production snapshots
-and authenticated CSV/as-of upload. [The field/scope guide](reference/organization-screens.md)
+and authenticated full CSV upload. [The field/scope guide](reference/organization-screens.md)
 records all public fields and limits. This is an incremental port of the approved prototype interaction:
 tenancy associations/actions, permanent-ignore/closure and full informational history are not yet
 connected. The current screen labels that boundary rather than reporting fake success. Preserve the

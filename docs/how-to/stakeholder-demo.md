@@ -43,9 +43,9 @@ In **Application Settings → Organization Mapping**, configure this synthetic o
 
 Preview and apply the mapping, then upload [01-baseline](stakeholder-demo-01-baseline.csv).
 The three supplied CSVs were authored as synthetic examples, not derived from a private HR export.
-The baseline contains nine employee rows. Confirm the actual synthetic export time and Complete organization;
-the trusted source must also qualify for absence inference. A checkbox alone does not grant that
-authority. The first census establishes a baseline and does not create nine new-hire reviews.
+The baseline contains nine employee rows. Atlas assigns receipt time. For this exercise,
+use a synthetic authoritative source with `census_contract_confirmed` and `manual_receipt_census`
+enabled. The first census establishes a baseline and creates no new-hire reviews.
 
 Prepare and finish two simulated individual tenancies ahead of time:
 
@@ -101,8 +101,7 @@ a copy of01 to make exactly these changes:
 | Sam Chen | Add employee row reporting to Priya Shah, TOP_MGR Avery Patel. | New employee with onboarding action. |
 | Drew Park | Remove the row; no remaining row references Drew as manager/TOP_MGR. | Qualified absence review; no automatic offboarding or termination. |
 
-**Do:** Choose **Upload organization CSV**, confirm **Organization data as of (UTC)** and complete
-coverage, then **Process feed**. Open **Organization drift**. Show **Actionable** and the adjacent
+**Do:** With the synthetic manual census qualified, choose **Upload CSV**, select the full file, then **Process feed**. Open **Organization drift**. Show **Actionable** and the adjacent
 **Informational & history** view in the workflow-enabled screen. Search Casey in Organization and
 confirm `democasey` remained linked. An older intake-only screen may say Informational & changes;
 it is not the workflow-enabled build needed for this demo.
@@ -113,7 +112,7 @@ to assess, not permission to delete infrastructure.”
 
 **Checkpoint:** Sam has setup work, Drew has an absence review, and Casey's recorded metadata changed.
 If absence did not qualify, inspect the intake diagnostics instead of claiming a successful departure
-detection. A partial feed or still-referenced manager is not a valid shortcut to absence.
+detection. A manager still referenced in the CSV has positive presence evidence.
 
 ## 3. Create a tenancy for Sam
 

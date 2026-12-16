@@ -154,14 +154,13 @@ const joinedRows = [...rows, "New Employee,new@example.test,one@example.test,one
 // Share UI actions across independent scenarios. Versions and prior observations belong to each case.
 function organizationActions(page: Page, { advanceBaseline = false } = {}) {
   let userRefreshCaptured = false;
-  let uploadIndex = 0;
   const modal = page.getByRole("dialog");
   const employeeReview = page.getByRole("row").filter({hasText:"new@example.test"});
 
-  // Distinct qualified source times keep successive observations ordered without wall-clock waits.
+  // Each full upload receives its own server-side observation time.
   async function upload(values: string[]) {
     await page.getByRole("link", { name: "Organization", exact: true }).click();
-    await page.getByRole("button", { name: "Upload organization CSV" }).click();
+    await page.getByRole("button", { name: "Upload CSV" }).click();
     await page.getByLabel("Organization CSV", { exact: true }).setInputFiles({
       name: "synthetic.csv",
       mimeType: "text/csv",
@@ -169,13 +168,7 @@ function organizationActions(page: Page, { advanceBaseline = false } = {}) {
         "EMPLOYEE_FULL_NAME,EMAIL,MGR,TOP_MGR\n" + values.join("\n") + "\n",
       ),
     });
-    await page
-      .getByLabel("Organization data as of (UTC)", { exact: true })
-      .fill(
-        new Date(Date.now() - (40 - uploadIndex++) * 60_000)
-          .toISOString()
-          .slice(0, 16),
-      );
+
     // Await this upload's committed receipt, not a success notice retained from an earlier feed.
     const delivery=page.waitForResponse(response=>response.url().endsWith("/api/organization/feeds")&&response.request().method()==="POST");
     await page

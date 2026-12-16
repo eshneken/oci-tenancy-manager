@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime
+from hashlib import sha256
 from uuid import UUID, uuid4
 
 from pydantic import TypeAdapter
@@ -14,8 +15,16 @@ from sqlalchemy.engine import Engine
 
 from otm.auth.service import AdminPrincipal, SessionFailure, SessionService
 from otm.contracts import UtcInstant
-from otm.operations.contracts import canonical_hash
-from otm.organization.contracts import Configuration, Diagnostic, Intake, PersonState, Revision
+from otm.operations.contracts import ActorIdentity, canonical_hash
+from otm.organization.contracts import (
+    Configuration,
+    Diagnostic,
+    Envelope,
+    Intake,
+    PersonState,
+    Revision,
+)
+from otm.organization.guardrails import guard_failure
 from otm.organization.persistence_contracts import (
     ORGANIZATION_SERVICE_ACTOR,
     OrganizationEvidence,
@@ -34,6 +43,10 @@ from otm.storage.tables import (
     org_workspace,
 )
 from otm.storage.transaction import require_transaction
+
+FEED_ACTOR = ActorIdentity(
+    issuer="urn:otm:service", subject="organization-feed", display_name="Organization feed"
+)
 
 
 # Conflicting deliveries, configuration or publication heads require a fresh intentional command.
@@ -78,7 +91,10 @@ def outcome(row, *, duplicate=False):
                     {
                         "snapshot_id": str(row["id"]),
                         "state": row["state"],
-                        "diagnostics": row["diagnostics"],
+                        "diagnostics": [
+                            {key: value for key, value in item.items() if key != "guard"}
+                            for item in row["diagnostics"]
+                        ],
                     }
                 )
             ).diagnostics
@@ -107,13 +123,15 @@ def source_intake(feed, config):
 
 # Store scoped immutable organizations using the current administrator/session authority.
 class SqlOrganizationStore:
-    # A real session service and server clock are mandatory; there is no default actor/authorizer.
-    def __init__(self, engine: Engine, sessions: SessionService, clock: Callable[[], datetime]):
+    # The isolated listener has no administrator session service.
+    def __init__(
+        self, engine: Engine, sessions: SessionService | None, clock: Callable[[], datetime]
+    ):
         self.engine, self.sessions, self.clock = engine, sessions, clock
 
     # Derive scope from a verified session, independently of the source population namespace.
     def _principal(self, principal):
-        if not isinstance(principal, AdminPrincipal):
+        if self.sessions is None or not isinstance(principal, AdminPrincipal):
             raise SessionFailure(401, "AUTHENTICATION_REQUIRED")
         self.sessions.require_admin(principal, principal.session.workspace_id)
         return principal.session.workspace_id
@@ -275,7 +293,7 @@ class SqlOrganizationStore:
             or revision.source_captured_at != feed["captured_at"]
         ):
             raise ValueError("INVALID_ORGANIZATION_SOURCE_PROVENANCE")
-        return revision
+        return revision.model_copy(update={"received_at": feed.get("received_at")})
 
     # Head reads do not infer source population from auth scope or refresh session activity.
     def head(self, principal, *, proposed=False):
@@ -426,7 +444,7 @@ class SqlOrganizationStore:
 
     # Stage only trusted source-bound candidates; fatal raw graphs cannot be repaired
     # invisibly by overrides.
-    def _stage(self, connection, workspace, feed, config, state, at):
+    def _stage(self, connection, workspace, feed, config, state, at, *, baseline=None):
         intake = source_intake(feed, config)
         previous = (
             self._revision(connection, workspace, state["applied_version_id"])
@@ -455,16 +473,24 @@ class SqlOrganizationStore:
         )
         if superseded and not any(d.code == "SUPERSEDED_CAPTURE" for d in diagnostics):
             diagnostics += (Diagnostic(code="SUPERSEDED_CAPTURE", fatal=True),)
-        if raw.rejected or effective.rejected or superseded:
+        guard = None
+        if baseline is not None and not superseded:
+            guard = guard_failure(baseline, intake.records, config, raw)
+            if guard:
+                diagnostics = (Diagnostic(code=guard["code"], fatal=True),)
+        if guard or raw.rejected or effective.rejected or superseded:
             code = (
                 "superseded"
                 if superseded or any(d.code == "SUPERSEDED_CAPTURE" for d in diagnostics)
                 else "rejected"
             )
+            evidence = [d.model_dump(mode="json") for d in diagnostics]
+            if guard:
+                evidence[0]["guard"] = guard
             connection.execute(
                 update(org_feed)
                 .where(org_feed.c.id == feed["id"], org_feed.c.workspace_id == workspace)
-                .values(state=code, diagnostics=[d.model_dump(mode="json") for d in diagnostics])
+                .values(state=code, diagnostics=evidence)
             )
             self._audit(
                 connection,
@@ -584,8 +610,6 @@ class SqlOrganizationStore:
             or len(intake.envelope.external_snapshot_id) > 512
         ):
             raise ValueError("INVALID_ORGANIZATION_DELIVERY_ID")
-        data = intake.model_dump(mode="json")
-        digest = canonical_hash(data)
         with self._write(principal) as (connection, workspace, at):
             state = self._workspace(connection, workspace, lock=True)
             config = Configuration.model_validate_json(json.dumps(state["configuration"]))
@@ -594,79 +618,194 @@ class SqlOrganizationStore:
                 config.policy.population_id,
             ):
                 raise OrganizationConflict("ORGANIZATION_SOURCE_SCOPE_MISMATCH")
-            prior = (
-                connection.execute(
-                    select(org_feed).where(
-                        org_feed.c.workspace_id == workspace,
-                        org_feed.c.source_id == intake.envelope.source_id,
-                        org_feed.c.external_id == intake.envelope.external_snapshot_id,
-                    )
-                )
-                .mappings()
-                .one_or_none()
-            )
-            if prior:
-                if prior["digest"] != digest or prior["raw_digest"] != raw_digest:
-                    raise OrganizationConflict("ORGANIZATION_DELIVERY_CHANGED")
-                return outcome(prior, duplicate=True)
-            identifier = uuid4()
-            connection.execute(
-                org_feed.insert().values(
-                    id=identifier,
-                    workspace_id=workspace,
-                    source_id=intake.envelope.source_id,
-                    population_id=intake.envelope.population_id,
-                    external_id=intake.envelope.external_snapshot_id,
-                    received_at=at,
-                    captured_at=intake.envelope.captured_at,
-                    digest=digest,
-                    raw_digest=raw_digest,
-                    data=data,
-                    state="received",
-                    diagnostics=[],
-                )
-            )
-            feed = (
-                connection.execute(
-                    select(org_feed).where(
-                        org_feed.c.workspace_id == workspace, org_feed.c.id == identifier
-                    )
-                )
-                .mappings()
-                .one()
-            )
-            self._audit(
+            manual = intake.envelope.external_snapshot_id.startswith("manual-v1:")
+            if manual and (not config.lobs or intake.envelope.declared_completeness != "complete"):
+                raise OrganizationConflict("DEFINITION_REQUIRED")
+            feed, duplicate = self._ingest_locked(
                 connection,
                 workspace,
-                principal.actor,
-                "organization_feed_received",
                 at,
+                state,
                 config,
-                feed_id=identifier,
+                principal.actor,
+                intake,
+                raw_digest,
+                stage_only=stage_only,
+                channel="manual" if manual else None,
             )
-            self._stage(connection, workspace, feed, config, state, at)
-            state = self._workspace(connection, workspace)
-            feed = (
-                connection.execute(
-                    select(org_feed).where(
-                        org_feed.c.workspace_id == workspace, org_feed.c.id == identifier
-                    )
+            return outcome(feed, duplicate=duplicate)
+
+    # Resolve the seed and the rolling input separately. Reapplied mapping versions reuse a feed.
+    @staticmethod
+    def _baseline(connection, workspace, state, config):
+        seed = state["manual_seed_feed_id"]
+        if not seed or not connection.scalar(
+            select(org_feed.c.id).where(
+                org_feed.c.workspace_id == workspace,
+                org_feed.c.id == seed,
+                org_feed.c.state == "published",
+                org_feed.c.external_id.startswith("manual-v1:"),
+                org_feed.c.source_id == config.policy.source_id,
+                org_feed.c.population_id == config.policy.population_id,
+            )
+        ):
+            raise OrganizationConflict("MANUAL_SEED_REQUIRED")
+        feed = (
+            connection.execute(
+                select(org_feed)
+                .join(org_version, org_version.c.feed_id == org_feed.c.id)
+                .where(
+                    org_version.c.workspace_id == workspace,
+                    org_feed.c.workspace_id == workspace,
+                    org_version.c.id == state["applied_version_id"],
+                    org_feed.c.state == "published",
                 )
-                .mappings()
-                .one()
             )
-            if feed["state"] == "staged" and not stage_only:
-                self._apply(connection, workspace, feed["proposed_version_id"], state, config, at)
-            feed = (
-                connection.execute(
-                    select(org_feed).where(
-                        org_feed.c.workspace_id == workspace, org_feed.c.id == identifier
-                    )
+            .mappings()
+            .one()
+        )
+        source = source_intake(feed, config)
+        if source.envelope.declared_completeness != "complete":
+            raise OrganizationConflict("MANUAL_SEED_REQUIRED")
+        return source.records
+
+    # Only the isolated listener calls this path with its deployment-owned scope and service actor.
+    def submit_connector(self, binding, records, content, delivery, received_at):
+        workspace, source, population = binding
+        intake = Intake(
+            envelope=Envelope(
+                source_id=source,
+                population_id=population,
+                captured_at=received_at,
+                external_snapshot_id=f"connector:{delivery}",
+                declared_completeness="complete",
+            ),
+            records=records,
+        )
+        if len(intake.model_dump_json().encode()) > 4 * 1024 * 1024:
+            raise ValueError("INVALID_ORGANIZATION_INTAKE")
+        with self.engine.begin() as connection:
+            require_transaction(connection)
+            state = self._workspace(connection, workspace, lock=True)
+            config = Configuration.model_validate_json(json.dumps(state["configuration"]))
+            if not config.lobs:
+                raise OrganizationConflict("DEFINITION_REQUIRED")
+            if (config.policy.source_id, config.policy.population_id) != (source, population):
+                raise OrganizationConflict("BINDING_MISMATCH")
+            return self._ingest_locked(
+                connection,
+                workspace,
+                self.clock(),
+                state,
+                config,
+                FEED_ACTOR,
+                intake,
+                sha256(content).hexdigest(),
+                channel="connector",
+            )
+
+    # One workspace lock serializes replay, guardrails, publication and manual reseeding.
+    def _ingest_locked(
+        self,
+        connection,
+        workspace,
+        at,
+        state,
+        config,
+        actor,
+        intake,
+        raw_digest,
+        *,
+        stage_only=False,
+        channel=None,
+    ):
+        prior = (
+            connection.execute(
+                select(org_feed).where(
+                    org_feed.c.workspace_id == workspace,
+                    org_feed.c.source_id == intake.envelope.source_id,
+                    org_feed.c.external_id == intake.envelope.external_snapshot_id,
                 )
-                .mappings()
-                .one()
             )
-            return outcome(feed)
+            .mappings()
+            .one_or_none()
+        )
+        if prior and channel:
+            envelope = intake.envelope.model_copy(update={"captured_at": prior["received_at"]})
+            intake = intake.model_copy(update={"envelope": envelope})
+        data = intake.model_dump(mode="json")
+        digest = canonical_hash(data)
+        if prior:
+            if prior["digest"] != digest or prior["raw_digest"] != raw_digest:
+                raise OrganizationConflict("ORGANIZATION_DELIVERY_CHANGED")
+            return prior, True
+        baseline = None
+        if channel == "connector":
+            baseline = self._baseline(connection, workspace, state, config)
+        identifier = uuid4()
+        connection.execute(
+            org_feed.insert().values(
+                id=identifier,
+                workspace_id=workspace,
+                source_id=intake.envelope.source_id,
+                population_id=intake.envelope.population_id,
+                external_id=intake.envelope.external_snapshot_id,
+                received_at=intake.envelope.captured_at if channel else at,
+                captured_at=intake.envelope.captured_at,
+                digest=digest,
+                raw_digest=raw_digest,
+                data=data,
+                state="received",
+                diagnostics=[],
+            )
+        )
+        feed = (
+            connection.execute(
+                select(org_feed).where(
+                    org_feed.c.workspace_id == workspace, org_feed.c.id == identifier
+                )
+            )
+            .mappings()
+            .one()
+        )
+        self._audit(
+            connection,
+            workspace,
+            actor,
+            "organization_feed_received",
+            at,
+            config,
+            feed_id=identifier,
+        )
+        self._stage(connection, workspace, feed, config, state, at, baseline=baseline)
+        state = self._workspace(connection, workspace)
+        feed = (
+            connection.execute(
+                select(org_feed).where(
+                    org_feed.c.workspace_id == workspace, org_feed.c.id == identifier
+                )
+            )
+            .mappings()
+            .one()
+        )
+        if feed["state"] == "staged" and not stage_only:
+            self._apply(connection, workspace, feed["proposed_version_id"], state, config, at)
+        feed = (
+            connection.execute(
+                select(org_feed).where(
+                    org_feed.c.workspace_id == workspace, org_feed.c.id == identifier
+                )
+            )
+            .mappings()
+            .one()
+        )
+        if channel == "manual" and feed["state"] == "published":
+            connection.execute(
+                update(org_workspace)
+                .where(org_workspace.c.id == workspace)
+                .values(manual_seed_feed_id=identifier)
+            )
+        return feed, False
 
     # Explicit staged publication is still guarded and cannot submit a client-constructed candidate.
     def apply(self, principal, proposed_version_id: UUID):

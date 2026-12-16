@@ -6,7 +6,7 @@ import subprocess
 import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -281,7 +281,7 @@ def seed_simulation(c, scenario, monkeypatch):
         return datetime.now(UTC)
 
     store = SqlOrganizationStore(c.owner, c.sessions, clock)
-    store.configure_initial(c.principal, example_config())
+    store.configure_initial(c.principal, example_config(manual_receipt_census=True))
     # Keep the initial source IDs compatible with the browser's subsequent CSV deliveries.
     csv_rows = ["EMPLOYEE_FULL_NAME,EMAIL,MGR,TOP_MGR"]
     for person in example_records():
@@ -292,9 +292,8 @@ def seed_simulation(c, scenario, monkeypatch):
     outcome = OrganizationWeb(store, clock).upload(
         c.principal,
         ("\n".join(csv_rows) + "\n").encode(),
-        clock() - timedelta(hours=1),
+        clock(),
         uuid4(),
-        True,
     )
     assert outcome.state == "published"
     prepared = SimpleNamespace(store=store, principal=c.principal)
@@ -415,7 +414,7 @@ def run_browser_runtime(c, script, extra=None, *, responsive_polling=False, grep
     from test_organization_fixtures import example_config
 
     organization_profile = c.root / "organization.json"
-    organization_profile.write_text(example_config().model_dump_json())
+    organization_profile.write_text(example_config(manual_receipt_census=True).model_dump_json())
     organization_profile.chmod(0o600)
     api_env = environment(c.root, c.state)
     api_env.update(
@@ -564,11 +563,9 @@ def test_installed_organization_permissions_and_literal_source(runtime):
     )
     # Establish this case's own census before updating an employee with literal search text.
     baseline = source.replace(b"Robert'); DROP TABLE org_person;--", b"Engineer")
-    assert web.upload(
-        c.principal, baseline, clock() - timedelta(minutes=1), uuid4(), True
-    ).state == ("published")
+    assert web.upload(c.principal, baseline, clock(), uuid4()).state == "published"
     expected_count = sum(p.profile == "employee" for p in store.head(c.principal).people)
-    result = web.upload(c.principal, source, clock(), uuid4(), True)
+    result = web.upload(c.principal, source, clock(), uuid4())
     assert result.state == "published"
     view = web.directory(c.principal, OrganizationQuery(query="DROP TABLE"))
     assert view.employee_count == expected_count and view.total == 1
@@ -656,7 +653,7 @@ def test_local_organization_reset_cycle_and_rollback(reset_runtime):
         store.configure_initial(c.principal, config)
     web = OrganizationWeb(store, clock, config)
     assert (
-        web.upload(c.principal, source.getvalue().encode(), clock(), uuid4(), True).state
+        web.upload(c.principal, source.getvalue().encode(), clock(), uuid4()).state
         == "published"
     )
     from test_baseline_authoring import content
@@ -736,7 +733,7 @@ def test_local_organization_reset_cycle_and_rollback(reset_runtime):
     assert store.inspection(c.principal) == (None, None, None, None, ())
     store.configure_initial(c.principal, config)
     assert (
-        web.upload(c.principal, source.getvalue().encode(), clock(), uuid4(), True).state
+        web.upload(c.principal, source.getvalue().encode(), clock(), uuid4()).state
         == "published"
     )
     with pytest.raises(DBAPIError), c.api.begin() as connection:

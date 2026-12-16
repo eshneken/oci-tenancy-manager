@@ -1,7 +1,7 @@
 """Qualify local-only organization mapping and CSV upload with the installed runtime DB role."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pyotp
@@ -48,8 +48,6 @@ def test_oci_development_mapping_and_csv_import(runtime):
     csv_headers = {
         **csrf,
         "content-type": "text/csv",
-        "x-otm-as-of": (now - timedelta(minutes=1)).isoformat(),
-        "x-otm-complete": "true",
         "x-otm-delivery": str(uuid4()),
     }
     csv = (

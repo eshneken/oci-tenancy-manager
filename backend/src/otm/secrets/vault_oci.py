@@ -116,13 +116,13 @@ def oke_vault_reader(scope):
 
 
 # A configured laptop/hosted identity uses the same reader and guards, never another custody path.
-def configured_vault_reader(settings, scope):
+def configured_vault_reader(settings, scope, *, identity=None):
     try:
         settings = ApplicationSettings.model_validate(settings)
         scope = VaultReadScope.model_validate(scope)
         if settings.oci is None or settings.oci.region != scope.region:
             raise ValueError("VAULT_IDENTITY_REGION_MISMATCH")
-        identity = platform_identity(settings)
+        identity = platform_identity(settings) if identity is None else identity
         options = {
             "signer": identity.signer,
             "timeout": (5, 10),
