@@ -110,7 +110,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [V1 NSG-only networking](nsg-only-networking.md) — network controls, relay inputs and pending live checks; pod policy engine deferred.
 
-- [Managed ingress](managed-ingress.md) — inspect the HTTPS gateway, private listener and worker health.
+- [Managed ingress and gateway permissions](managed-ingress.md) — inspect the HTTPS gateway, private listener and worker health.
 
 - [Application release review](application-releases.md) — manual or automatic three-file verification, qualified master-only Actions dispatch, required integration-lane results and publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
 

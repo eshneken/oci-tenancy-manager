@@ -4,8 +4,12 @@ Start with the [staging infrastructure workflow](infrastructure-plans.md) and th
 [network design](../engineering-design/25-https-ingress-and-certificates.md). Use the
 staging profile, region, compartment and cluster context. Do not publish live inputs or logs.
 
-1. Review the hosted bootstrap policy for managing gateways and deployments
-   and reading gateway work requests. Plan and approve bootstrap separately before provisioning.
+1. Review the single `manage api-gateway-family` grant on `otm-staging-github-platform`.
+   Verify the staging compartment, exchange domain, protected workflow on master and staging
+   environment. This covers all [API Gateway resources](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/apigatewaypolicyreference.htm),
+   including certificates, work requests, subscribers and usage plans. Production withholds
+   this grant. Development has no hosted platform policy. OKE retains load balancer ownership.
+   Plan and approve bootstrap separately before provisioning.
 2. Verify the cluster controller can create a private FLB, attach the designated NSG and use a reserved private IP.
    Enable `gateway_enabled` in the protected infrastructure JSON. The saved staging ingress switch maps to this field during migration. Supply only one boolean switch. Verify that the reserved address is unbound before the first gateway apply. Check `OTM_ALLOWED_CIDRS`
    in the GitHub Environment. Review the plan for a retained public address, reserved private address, dedicated
