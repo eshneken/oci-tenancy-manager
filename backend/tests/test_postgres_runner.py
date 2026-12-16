@@ -90,3 +90,16 @@ def test_docker_launch_reports_only_safe_category(monkeypatch, message, reason):
     monkeypatch.setattr(runner.subprocess, "run", Mock(return_value=result))
     with pytest.raises(RuntimeError, match=f"^POSTGRES_START_{reason}$"):
         runner.start_database("test", "label", "owner", {}, "synthetic")
+
+
+# Registry selection must keep both official and namespaced images pinned on every runner.
+@pytest.mark.parametrize("repository", ["postgres", "axllent/mailpit", "aquasec/trivy"])
+def test_verification_image_preserves_digest(monkeypatch, repository):
+    from otm.disposable_images import verification_image
+
+    reference = repository + ":1@sha256:" + "a" * 64
+    monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
+    assert verification_image(reference) == reference
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "github-hosted")
+    prefix = "mirror.gcr.io/library/" if repository == "postgres" else "mirror.gcr.io/"
+    assert verification_image(reference) == prefix + reference

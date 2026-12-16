@@ -16,6 +16,7 @@ from docker_test_resources import docker_failure, remove_owned
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
+from otm.disposable_images import verification_image
 from otm.local_development import database_url, docker, read_state, setup
 from otm.maintenance import maintenance_engine
 
@@ -36,7 +37,7 @@ def scanner_image(manifest):
     )
     if match is None:
         raise ValueError("INVALID_SCANNER_MANIFEST")
-    return match.group(1)
+    return verification_image(match.group(1))
 
 
 SCANNER = scanner_image(ROOT / "tools/trivy/Dockerfile")

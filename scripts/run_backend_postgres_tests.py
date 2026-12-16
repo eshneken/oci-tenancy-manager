@@ -18,9 +18,10 @@ from defusedxml.common import DefusedXmlException
 from docker_test_resources import docker_failure, remove_owned
 from process_groups import run_python_group
 
+from otm.disposable_images import POSTGRES_IMAGE
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT_ROOT / "backend"
-IMAGE = "postgres:18.7@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a"
 
 
 # Expose bounded source-style identifiers; parameters, failures, SQL and credentials stay private.
@@ -146,10 +147,7 @@ def browser_failure_kinds(cases):
         "required_users_present_after_failure": r"\bE2E_REQUIRED_USERS_PRESENT_AFTER_FAILURE\b",
     }
     failures = [
-        item.text or ""
-        for case in cases
-        for item in case
-        if item.tag in {"failure", "error"}
+        item.text or "" for case in cases for item in case if item.tag in {"failure", "error"}
     ]
     return [
         kind
@@ -178,7 +176,7 @@ def start_database(container_name, label, owner, env, password):
             "POSTGRES_DB=otm_backend_test",
             "--publish",
             "127.0.0.1::5432",
-            IMAGE,
+            POSTGRES_IMAGE,
         ],
         env=env,
         check=False,

@@ -37,7 +37,7 @@ def test_scanner_manifest_accepts_updated_pin(tmp_path):
     manifest = tmp_path / "Dockerfile"
     image = "aquasec/trivy:0.77.1@sha256:" + "a" * 64
     manifest.write_text("# synthetic upstream pin\nFROM " + image + "\n")
-    assert MODULE.scanner_image(manifest) == image
+    assert MODULE.scanner_image(manifest) == MODULE.verification_image(image)
     assert MODULE.SCANNER == MODULE.scanner_image(ROOT / "tools/trivy/Dockerfile")
 
 
