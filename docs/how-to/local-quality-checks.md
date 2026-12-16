@@ -39,11 +39,10 @@ use affected units and focused cases during implementation under the approved lo
 
 ## Docker cleanup
 
-The PostgreSQL integration runner, container smoke test, Caddy check and Kubernetes schema
+The PostgreSQL integration runner, container smoke test, and Kubernetes schema
 validator clean up their own Docker resources when they exit. Cleanup verifies the run's
 ownership labels before removing a container or a built test image. Removing a test container
-also removes its anonymous volumes. The Caddy check separately verifies its named volume and
-network before removing them. Reports and logs stay in the local artifact directory.
+also removes its anonymous volumes. Reports and logs stay in the local artifact directory.
 
 Shared, digest-pinned upstream images remain available for subsequent runs. A Docker daemon
 outage or a forced process kill can prevent cleanup. Inspect any leftovers on the Docker context

@@ -97,11 +97,12 @@ variable "smtp_egress" {
   }
 }
 
-# Explicit infrastructure choice; false creates no public HTTP listener rules or reserved address.
-variable "caddy_ingress_enabled" {
+# Opt in to the regional public HTTPS gateway and isolated private load balancer.
+variable "gateway_enabled" {
   type        = bool
   default     = false
-  description = "Enable the approved HTTP-01/public80 and source-restricted443 Caddy network handoff."
+  nullable    = false
+  description = "Enable managed ingress restricted to the configured console networks."
 }
 
 # Optional private database operator entry point. Sessions are created separately by operators.

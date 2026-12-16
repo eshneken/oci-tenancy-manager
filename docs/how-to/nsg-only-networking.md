@@ -65,9 +65,7 @@ port465/587 in an NSG does not itself enforce TLS. Store SMTP credentials separa
 DNS/IP/routing/TLS and effective rule unions before enabling hosted notifications. Relay address or
 port changes require reviewed Terraform changes, separate from an ordinary app-only deployment.
 
-The base `caddy_ingress_enabled=false` configuration opens no backend/health ports. The optional
-[Caddy ingress source](caddy-ingress.md) defines the exact paired NodePorts and health-check NSGs;
-no permissive NodePort range or public backend ingress is opened. Image pulls are node-level
+The [managed ingress](managed-ingress.md) permits the private FLB to reach only the designated worker port. Image pulls are node-level
 traffic, not application pod traffic. Hosted commands remain held, replicas zero and migrations
 suspended until the remaining launch/deployment qualifications pass.
 
@@ -75,8 +73,7 @@ suspended until the remaining launch/deployment qualifications pass.
 
 Bundle tests assert no NetworkPolicy resources in either environment or provider mode, while retaining
 held commands, token-role restrictions and pod hardening. The base fixtures have 32 resources
-(eight per bundle, two modes, two environments). The later [optional Caddy source](caddy-ingress.md)
-adds two 14-object fixtures, making the current native gate 60 resources plus its required invalid-field rejection.
+(eight per bundle, two modes, two environments). Test effective NSG unions with live traffic.
 
 Terraform mocks verify no extra relay rule by default; exact NSG/destination/protocol/port behavior;
 implicit-TLS port465; and invalid ports, malformed/noncanonical/IPv6/default/unrestricted CIDRs,

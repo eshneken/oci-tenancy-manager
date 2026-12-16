@@ -287,7 +287,7 @@ Use one owner-only regular file per environment, mode `0600`, at most 256,000 by
 [workflow inputs](../reference/infrastructure-plans.md#inputs) under the sole `inputs` key.
 Bootstrap inserts the verified target automatically. Keep credentials out of that file.
 
-In each protected hosted GitHub Environment, set `OTM_ALLOWED_CIDRS` and `OTM_PUBLIC_HOSTNAME`
+Set `OTM_ALLOWED_CIDRS` in each protected hosted GitHub Environment and `OTM_PUBLIC_HOSTNAME` only in production
 as variables. Set `OTM_WORKER_CLOUD_INIT` as a variable when using a custom bootstrap. Use the
 same allowlist for recovery-console configuration. Remove old allowlist and worker script fields
 from the local bootstrap JSON before reviewing it. Configure `OTM_HOSTED_INPUT_READER_TOKEN`

@@ -11,12 +11,8 @@ from otm.contracts import Contract
 # Explicit public source only; never include a workspace directory, private config or test captures.
 BUNDLE_FILES = (
     "backend/src/otm/kubernetes_release.py",
-    "backend/src/otm/caddy_ingress.py",
-    "backend/src/otm/ingress_settings.py",
     "backend/config/staging.application.toml",
     "backend/config/production.application.toml",
-    "tools/caddy/Dockerfile",
-    "tools/caddy/security-exceptions.json",
 )
 
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -36,9 +32,9 @@ class ReleaseImage(Contract):
 
 # Closed nonsecret metadata connects one successful protected build to its immutable artifacts.
 class ReleaseCandidate(Contract):
-    # Initial descriptor contract; incompatible future formats require explicit parsing changes.
-    format_version: Literal[1] = 1
-    # Lowercase GitHub owner/repository, also determining both permitted GHCR image names.
+    # Format 2 accepts only a single application image.
+    format_version: Literal[2] = 2
+    # Lowercase GitHub owner/repository, also determining the permitted GHCR image name.
     repository: Repository
     # Exact protected-master commit used by Checkpoint, build context and provenance.
     source_sha: SourceSha
@@ -52,25 +48,17 @@ class ReleaseCandidate(Contract):
     platform: Literal["linux/arm64"] = "linux/arm64"
     # Application installed once and used for API, workers, migration and maintenance commands.
     application: ReleaseImage
-    # Independently built TLS ingress with the same release's reviewed source and policy.
-    caddy: ReleaseImage
     # Exact deterministic public deployment-source archive; private environment renders differ.
     deployment_source_sha256: Sha256
     # Embedded Alembic head; schema-changing releases retain the approved maintenance procedure.
     schema_revision: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_]{1,128}$")]
     # Canonical application-settings JSON schema from this exact installed source revision.
     settings_schema_sha256: Sha256
-    # Explicit accepted Caddy availability findings; absent fixed findings need not be fabricated.
-    accepted_caddy_cves: tuple[Literal["CVE-2026-116587", "CVE-2026-78661"], ...] = ()
 
-    # Prevent image repository substitution and duplicate exception records at artifact boundaries.
+    # Prevent image repository substitution at artifact boundaries.
     @model_validator(mode="after")
     def exact_images(self):
-        if (
-            self.application.repository != "ghcr.io/" + self.repository
-            or self.caddy.repository != "ghcr.io/" + self.repository + "-caddy"
-            or len(set(self.accepted_caddy_cves)) != len(self.accepted_caddy_cves)
-        ):
+        if self.application.repository != "ghcr.io/" + self.repository:
             raise ValueError("RELEASE_ARTIFACT_SCOPE_MISMATCH")
         return self
 

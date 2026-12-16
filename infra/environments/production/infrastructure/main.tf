@@ -24,14 +24,14 @@ module "network" {
   vcn_cidr                  = var.vcn_cidr
   app_ingress_allowed_cidrs = var.app_ingress_allowed_cidrs
   smtp_egress               = var.smtp_egress
-  caddy_ingress_enabled     = var.caddy_ingress_enabled
+  gateway_enabled           = var.gateway_enabled
   database_bastion_enabled  = var.database_bastion_enabled
   depends_on                = [data.oci_objectstorage_namespace.target]
 }
 
 # Keep deployment coordinates out of ordinary output and public CI artifacts.
 output "network" {
-  description = "Private network bindings for the Enhanced OKE cluster; no app load balancer yet."
+  description = "Private network bindings for the Enhanced OKE cluster; managed ingress returned separately."
   value       = module.network.network
   sensitive   = true
 }
@@ -91,21 +91,31 @@ output "workload_vault_access" {
   description = "Exact workload/Vault IAM references; effective live permissions remain unqualified."
 }
 
-# Private input for the offline renderer; never upload actual addresses/NSG IDs as CI artifacts.
+# Private gateway handoff; never upload actual addresses/NSG IDs as CI artifacts.
 output "ingress" {
+  precondition {
+    condition = !var.gateway_enabled || (length(local.workers) == var.oke.node_count && alltrue([
+      for ip in values(local.workers) : try(cidrhost("${ip}/${tonumber(split("/", var.vcn_cidr)[1]) + 6}", 0) == cidrhost(cidrsubnet(var.vcn_cidr, 6, 1), 0), false)
+    ]))
+    error_message = "Require the complete active worker inventory in the expected private subnet."
+  }
   value       = module.network.ingress
   sensitive   = true
   description = "Exact firewall/address handoff, null while ingress infrastructure is disabled."
 }
 
-# The hostname is a separate handoff so the existing network binding stays compatible.
-output "ingress_hostname" {
-  description = "Reviewed DNS hostname for the Caddy deployment handoff. Terraform does not manage external DNS."
-  value       = var.caddy_ingress_enabled ? var.ingress_hostname : null
-  precondition {
-    condition     = !var.caddy_ingress_enabled || var.ingress_hostname != null
-    error_message = "Provide OTM_PUBLIC_HOSTNAME when Caddy ingress is enabled."
-  }
+# Key by address so a replaced worker never causes unaffected backends to be recreated.
+# Only the hash is public as a Terraform instance key. The IP remains sensitive.
+locals {
+  workers = var.gateway_enabled ? { for ip in module.oke.cluster.worker_ips : sha256(ip) => ip } : {}
+}
+
+resource "oci_load_balancer_backend" "worker" {
+  for_each         = nonsensitive(toset(keys(local.workers)))
+  load_balancer_id = module.network.ingress.load_balancer_id
+  backendset_name  = module.network.ingress.backend_set_name
+  ip_address       = local.workers[each.key]
+  port             = 31080
 }
 
 output "database_bastion" {

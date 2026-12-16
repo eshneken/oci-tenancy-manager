@@ -60,27 +60,12 @@ jobs:
           subject-digest: ${{ steps.build.outputs.application_digest }}
           push-to-registry: true
           create-storage-record: false
-      - name: Attest Caddy image provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
-        with:
-          subject-name: ${{ steps.build.outputs.caddy_name }}
-          subject-digest: ${{ steps.build.outputs.caddy_digest }}
-          push-to-registry: true
-          create-storage-record: false
       - name: Attest application SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-name: ${{ steps.build.outputs.application_name }}
           subject-digest: ${{ steps.build.outputs.application_digest }}
           sbom-path: .local-dev/release-output/application.cdx.json
-          push-to-registry: true
-          create-storage-record: false
-      - name: Attest Caddy SBOM
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
-        with:
-          subject-name: ${{ steps.build.outputs.caddy_name }}
-          subject-digest: ${{ steps.build.outputs.caddy_digest }}
-          sbom-path: .local-dev/release-output/caddy.cdx.json
           push-to-registry: true
           create-storage-record: false
       - name: Attest descriptor and public deployment source
@@ -101,4 +86,3 @@ jobs:
             .local-dev/release-output/release.json
             .local-dev/release-output/deployment-source.tar
             .local-dev/release-output/application.cdx.json
-            .local-dev/release-output/caddy.cdx.json

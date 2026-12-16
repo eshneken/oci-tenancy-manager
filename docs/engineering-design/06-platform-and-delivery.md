@@ -37,7 +37,7 @@ privately; the saved laptop runtime is not changed by this hosted deployment dec
 The same validated list supplies the Terraform `app_ingress_allowed_cidrs` input and
 `recovery_console.allowed_cidrs` in rendered application settings. The
 [network source foundation](../how-to/network-foundation.md) now implements this input and its private
-renderer; it is not an input to bucket bootstrap. OKE attachment and the optional [held Caddy ingress](../how-to/caddy-ingress.md) backend/health rules now exist as source. Deployment and live filtering remain unqualified.
+renderer; it is not an input to bucket bootstrap. OKE attachment and the optional [held managed ingress](../how-to/managed-ingress.md) backend/health rules now exist as source. Deployment and live filtering remain unqualified.
 Keep these two consumers consistent during reviewed network/settings releases; changing a GitHub
 variable alone does not mutate either control. A widening must review both consequences; a removal
 must account for administrator lockout. Do not create separate independently editable lists.
@@ -620,14 +620,14 @@ The [Vault/IAM foundation](../how-to/vault-foundation.md) creates separate datab
 
 [Approved NSG-only source](../how-to/nsg-only-networking.md): no pod policy engine and no generated NetworkPolicy. Existing NSG matrix remains; optional explicit SMTP CIDRs/port465 or587 add only relay rules. No claim of per-pod network isolation or link-local metadata filtering. IMDSv1 stays disabled, workload IAM stays separate from node authority, and actual rule unions/routing/metadata/SMTP behavior require staging qualification.
 
-## Caddy HTTP-01 source checkpoint — 15 November 2026
+## Managed ingress
 
-[Accepted ingress design](25-https-ingress-and-certificates.md) and [review procedure](../how-to/caddy-ingress.md): external DNS remains operator-managed; public port 80 serves active ACME challenges only, ordinary HTTP 404, HTTPS 443 remains source-restricted. Separate pinned Caddy image, held single-writer ingress/PVC and exact NLB/NSG handoff are implemented as source. StorageClass bootstrap needs infrastructure authority, not app CI cluster-admin. Native Pebble issuance/renewal/restart/header tests pass. On 15 November the owner accepted two exact official-image DoS findings under the [scoped continuous-update policy](../reference/caddy-security-exceptions.md); targeted policy/native checks pass with two accepted and zero blocked findings, while full milestone/hosted/live gates remain separate. Real OCI/Let's Encrypt and persistent-volume recovery remain unqualified.
+See the [ingress design](25-https-ingress-and-certificates.md) and [operator checks](../how-to/managed-ingress.md).
 
 ## Immutable ARM64 build source — 16 November 2026
 
 [Candidate fields and trust boundary](../reference/artifact-releases.md) and [operator review](../how-to/application-releases.md):
-exact successful master-push Checkpoint source, native ARM64 app/Caddy build-once source, actual-image
+exact successful master-push Checkpoint source, native ARM64 application build-once source, actual-image
 scans and SBOMs, standard GitHub attestations and four allowlisted public files. Git archive plus
 Docker filtering excludes local private build inputs. Hosted publication/attestation, 90-day versus
 long-term evidence custody, OCI pulls and staging/production acceptance remain unqualified. No OCI

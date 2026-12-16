@@ -1,6 +1,9 @@
 # Plan-time mocked values allow checking real resource bindings, never just helper locals.
 mock_provider "oci" {
   override_during = plan
+  mock_resource "oci_load_balancer_load_balancer" {
+    defaults = { ip_address_details = [{ ip_address = "10.80.0.194", is_public = false }] }
+  }
   mock_resource "oci_core_vcn" {
     defaults = { "id" : "vcn-synthetic", "default_security_list_id" : "list-default-synthetic" }
   }
@@ -416,45 +419,33 @@ run "smtp_overlapping_destinations_are_bounded" {
   }
 }
 
-# Default preview has no ACME edge/backends/address, preventing accidental public listener setup.
-run "caddy_network_closed_until_selected" {
+run "gateway_disabled_by_default" {
   command = plan
   assert {
-    condition     = length(oci_core_network_security_group_security_rule.acme_http) == 0 && length(oci_core_network_security_group_security_rule.caddy_backend_ingress) == 0 && length(oci_core_public_ip.ingress) == 0 && output.ingress == null
-    error_message = "Unselected ingress must create no ACME/backend/address resources."
+    condition     = length(oci_apigateway_gateway.app) == 0 && length(oci_load_balancer_load_balancer.app) == 0 && output.ingress == null
+    error_message = "No public endpoint until approved."
   }
 }
-run "http01_exact_edge_and_backends" {
-  override_resource {
-    target          = oci_core_subnet.app["edge"]
-    override_during = plan
-    values          = { id = "subnet-edge-synthetic" }
-  }
+run "gateway_private_backend" {
   command = plan
-  variables { caddy_ingress_enabled = true }
+  variables {
+    gateway_enabled = true
+    vcn_cidr        = "10.80.0.0/20"
+  }
   override_resource {
-    target          = oci_core_public_ip.ingress[0]
+    target          = oci_core_network_security_group.flb[0]
     override_during = plan
-    values          = { ip_address = "203.0.113.80" }
+    values          = { id = "flb-synthetic" }
   }
   assert {
-    condition     = oci_core_network_security_group_security_rule.acme_http[0].source == "0.0.0.0/0" && oci_core_network_security_group_security_rule.acme_http[0].network_security_group_id == "nsg-edge-synthetic" && oci_core_network_security_group_security_rule.acme_http[0].tcp_options[0].destination_port_range[0].min == 80 && oci_core_network_security_group_security_rule.acme_http[0].tcp_options[0].destination_port_range[0].max == 80
-    error_message = "Only the HTTP-01 frontend port may be public."
+    condition     = oci_apigateway_gateway.app[0].endpoint_type == "PUBLIC" && one(oci_apigateway_gateway.app[0].network_security_group_ids) == "nsg-edge-synthetic" && oci_core_subnet.frontend["gateway"].cidr_block == "10.80.0.128/26" && oci_core_subnet.frontend["flb"].prohibit_internet_ingress && oci_load_balancer_load_balancer.app[0].is_private && one(oci_load_balancer_load_balancer.app[0].network_security_group_ids) == "flb-synthetic"
+    error_message = "Only the gateway may be public. Preserve separate frontend and private listener groups."
   }
   assert {
-    condition     = toset(keys(oci_core_network_security_group_security_rule.https)) == var.app_ingress_allowed_cidrs && alltrue([for rule in oci_core_network_security_group_security_rule.https : rule.source_type == "CIDR_BLOCK" && rule.tcp_options[0].destination_port_range[0].min == 443 && rule.tcp_options[0].destination_port_range[0].max == 443])
-    error_message = "HTTPS must retain the exact human source union, never inherit public HTTP admission."
-  }
-  assert {
-    condition     = toset(keys(oci_core_network_security_group_security_rule.caddy_backend_ingress)) == toset(["31080", "31443", "32081"]) && alltrue([for port, rule in oci_core_network_security_group_security_rule.caddy_backend_ingress : rule.source == "nsg-edge-synthetic" && rule.source_type == "NETWORK_SECURITY_GROUP" && rule.network_security_group_id == "nsg-nodes-synthetic" && rule.protocol == "6" && !rule.stateless && rule.tcp_options[0].destination_port_range[0].min == tonumber(port) && rule.tcp_options[0].destination_port_range[0].max == tonumber(port) && oci_core_network_security_group_security_rule.caddy_backend_egress[port].destination == "nsg-nodes-synthetic" && oci_core_network_security_group_security_rule.caddy_backend_egress[port].network_security_group_id == "nsg-edge-synthetic"])
-    error_message = "Use exact paired edge/node ports; never open the whole NodePort range."
-  }
-  assert {
-    condition     = output.ingress.environment == var.environment && output.ingress.reserved_ipv4 == "203.0.113.80" && output.ingress.edge_nsg_ocid == "nsg-edge-synthetic" && output.ingress.edge_subnet_ocid == oci_core_subnet.app["edge"].id && output.ingress.https_allowed_cidrs == var.app_ingress_allowed_cidrs
-    error_message = "Renderer handoff must carry the exact reviewed firewall and stable address."
+    condition     = alltrue([for k, rule in oci_core_network_security_group_security_rule.frontend_in : rule.source_type == "NETWORK_SECURITY_GROUP" && rule.source == (k == "gateway" ? "nsg-edge-synthetic" : "flb-synthetic") && rule.network_security_group_id == (k == "gateway" ? "flb-synthetic" : "nsg-nodes-synthetic") && rule.tcp_options[0].destination_port_range[0].min == (k == "gateway" ? 8080 : 31080) && rule.tcp_options[0].destination_port_range[0].max == rule.tcp_options[0].destination_port_range[0].min && oci_core_network_security_group_security_rule.frontend_out[k].destination == rule.network_security_group_id]) && length(oci_apigateway_deployment.app[0].specification[0].routes) == 2
+    error_message = "Allow only the gateway to listener and listener to worker hops."
   }
 }
-
 run "database_bastion_scopes_tunnel" {
   command = plan
   variables { database_bastion_enabled = true }

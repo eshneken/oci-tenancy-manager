@@ -220,11 +220,12 @@ variable "smtp_egress" {
   description = "Explicit outbound SMTP CIDRs and TLS port465/587; null creates no additional relay rule."
 }
 
-# Source enablement only; the Caddy workload still starts held at zero replicas.
-variable "caddy_ingress_enabled" {
+# Opt in to the regional public HTTPS gateway and isolated private load balancer.
+variable "gateway_enabled" {
   type        = bool
   default     = false
-  description = "Enable the approved HTTP-01/public80 and source-restricted443 network source."
+  nullable    = false
+  description = "Enable managed ingress restricted to the configured console networks."
 }
 
 # Parent creation and application credential writes require explicit environment approval.
@@ -236,19 +237,6 @@ variable "application_tenancy_onboarding" {
 }
 
 
-# Environment DNS name used for the reviewed Caddy handoff; null when ingress is held.
-variable "ingress_hostname" {
-  description = "Lowercase public DNS hostname from OTM_PUBLIC_HOSTNAME, without a scheme, port or trailing dot."
-  type        = string
-  default     = null
-
-  validation {
-    condition = var.ingress_hostname == null ? true : (
-      length(var.ingress_hostname) <= 253 && can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", var.ingress_hostname))
-    )
-    error_message = "Provide a lowercase public DNS hostname."
-  }
-}
 
 # Enable an operator-only tunnel to the private PostgreSQL endpoint. Terraform creates no sessions.
 variable "database_bastion_enabled" {

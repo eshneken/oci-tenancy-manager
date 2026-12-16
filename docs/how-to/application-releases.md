@@ -15,15 +15,14 @@ head SHA must equal the publishing workflow SHA, and the helper independently ch
 Checkpoint run and all five protected gates and their three integration lanes. A delayed Checkpoint for older master may
 be skipped; do not remove that source check to force publication.
 
-The native ARM runner builds app and Caddy images once each from a committed Git archive. It checks
-ARM64 and the app's installed migration/settings contract, scans exact saved image bytes, generates
-CycloneDX inventories and publishes immutable GHCR digests. The app and the
-[rebuilt Caddy image](../reference/caddy-security-exceptions.md) have no vulnerability exceptions.
-The job publishes provenance and SBOM attestations and four public files. It has no OCI/Kubernetes
+The native ARM runner builds the application once from the committed Git archive. It checks
+the architecture and migration/settings contract, scans the saved image with no exceptions,
+generates a CycloneDX inventory and publishes an immutable GHCR digest.
+The job publishes provenance and SBOM attestations and three public files. It has no OCI/Kubernetes
 or staging/production deployment authority. Do not run the publisher from a laptop using copied
 Actions tokens.
 
-## Download the four public files
+## Download the three public files
 
 Choose the successful build run from trusted GitHub records; require its protected source and
 successful Checkpoint. Use an empty directory under ignored `.local-dev/`. Replace the uppercase
@@ -36,11 +35,10 @@ gh run download BUILD_RUN_ID --repo OWNER/REPOSITORY \
   --name APPLICATION_RELEASE_ARTIFACT --dir .local-dev/release-review
 ```
 
-The directory must contain exactly `release.json`, `deployment-source.tar`, `application.cdx.json`
-and `caddy.cdx.json`. Keep signatures/receipts or other notes elsewhere; extra files are rejected.
+Keep exactly `release.json`, `deployment-source.tar` and `application.cdx.json` in the directory. Extra files are rejected.
 This manual acquisition path is separate from verification; the optional automatic path below
 performs both steps in a disposable directory. Never execute source inside the
-downloaded tar or substitute a workspace dump. The source archive is seven public files plus the
+downloaded tar or substitute a workspace dump. The source archive is three public files plus the
 generated settings schema, not a ready-to-apply environment render or standalone installer.
 
 ## Verify without deploying
@@ -58,7 +56,7 @@ uv run --project backend python scripts/verify_application_release.py \
 
 The command performs read-only GitHub API, attestation and GHCR access. It freezes bounded regular-file
 bytes, checks their hashes and archive members without extraction, then verifies descriptor/archive
-provenance, both image provenance records and both image-bound SBOMs. Standard `gh attestation verify`
+provenance, application provenance and the image-bound SBOM. Standard `gh attestation verify`
 pins the current repository, publishing workflow, master ref, exact source/signer commit and
 GitHub-hosted runner; signed run/attempt identity must also match. It does not accept caller-supplied
 verification JSON or a pass flag.
@@ -70,7 +68,7 @@ Save it privately if needed. Failure returns nonzero with a generic message: che
 identity, CLI version, GitHub/registry access and evidence availability. Raw provider/CLI diagnostics
 are not printed. Missing/unknown CLI selectors instead show usage and exit 2 without a verification
 report. GitHub CLI must resolve to an existing absolute executable in the trusted host PATH.
-Each CLI call has a 120-second timeout; six attestation checks may take several minutes.
+Each CLI call has a 120-second timeout; four attestation checks may take several minutes.
 
 Publishing run metadata is read for its exact attempt, so a later publishing rerun does not silently
 substitute its metadata. Checkpoint deliberately keeps the publisher's conservative **current successful
@@ -89,13 +87,13 @@ uv run --project backend python scripts/verify_application_release.py \
 Choose exactly one of `--download` or `--directory`. Automatic mode first requires a successful
 same-repository master `Build application release` run. It derives the exact artifact name from that
 run's source SHA, ID and attempt, then asks patched GitHub CLI to download it into a fresh private
-temporary directory. The usual four-file/hash/signature checks follow. Verified source and attempt
+temporary directory. The usual three-file/hash/signature checks follow. Verified source and attempt
 must still match the selection made before download; no later rerun is substituted. The directory
 is removed after success or failure, and no downloaded source is executed. Native extraction is
 provided by GitHub CLI; the 16 MiB read/parse bounds are not a hard extraction-disk quota.
 
 Automatic mode refuses a currently failed or pending publishing attempt. To verify an earlier
-successful publishing attempt, obtain its exact four-file artifact and use `--directory`; all signed
+successful publishing attempt, obtain its exact three-file artifact and use `--directory`; all signed
 attempt and current Checkpoint checks still apply.
 
 ## Run the read-only GitHub Actions workflow
@@ -152,7 +150,7 @@ A failed publication may leave an earlier image in GHCR. Partial publication gra
 staging acceptance. Missing signatures, unavailable artifacts or failed checks require stopping,
 without rebuilding under an old release ID.
 
-The four-file Actions upload retains artifacts for **90 days**. This is not permanent custody.
+The three-file Actions upload retains artifacts for **90 days**. This is not permanent custody.
 Before durable promotion/rollback, qualify retention/access/recovery for descriptor, source, SBOMs,
 verified provenance and acceptance. A retained digest alone is insufficient.
 

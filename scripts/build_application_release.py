@@ -14,7 +14,6 @@ from pathlib import Path
 
 import certifi
 from alembic.script import ScriptDirectory
-from caddy_image_policy import check_latest, evaluate
 from run_container_smoke import SCANNER
 
 from otm.artifact_release import (
@@ -98,7 +97,7 @@ def command(arguments):
     return result.stdout.decode().strip()
 
 
-# Scan exact local bytes; Caddy has narrow exceptions, while the app has none.
+# Scan exact local bytes; reject every reported high or critical finding.
 def scan_image(tag, output, role):
     archive = output / (role + ".tar")
     command(["docker", "save", "--output", str(archive), tag])
@@ -156,15 +155,9 @@ def scan_image(tag, output, role):
             or any(not isinstance(item, dict) for item in findings)
         ):
             raise ValueError("RELEASE_SCAN_FINDINGS_INVALID")
-    if role == "caddy":
-        policy = evaluate(report)
-        if policy["blocked"]:
-            raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
-        accepted = tuple(sorted({entry["id"] for entry in policy["accepted"]}))
-    else:
-        if any(result.get("Vulnerabilities") for result in results):
-            raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
-        accepted = ()
+    if any(result.get("Vulnerabilities") for result in results):
+        raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
+    accepted = ()
     sbom = output / (role + ".cdx.json")
     command([*base, "--format", "cyclonedx", "--output", "/scan/" + sbom.name])
     inventory = json.loads(sbom.read_text())
@@ -218,7 +211,6 @@ def installed_contract(tag):
 
 # Build once locally, scan those bytes, then push and bind their immutable registry digests.
 def build(output, checkpoint):
-    check_latest()
     repository = os.environ["GITHUB_REPOSITORY"]
     source = os.environ["GITHUB_SHA"]
     run_id, attempt = (
@@ -229,17 +221,14 @@ def build(output, checkpoint):
     source_root = export_source(output, source)
     bundle, settings_hash = deployment_source(source_root)
     (output / "deployment-source.tar").write_bytes(bundle)
-    identities, accepted = {}, ()
+    identities = {}
     expected_contract = {
         "schema_revision": ScriptDirectory.from_config(
             migration_configuration()
         ).get_current_head(),
         "settings_schema_sha256": settings_hash,
     }
-    for role, context, dockerfile, suffix in (
-        ("application", ".", "Dockerfile", ""),
-        ("caddy", "tools/caddy", "tools/caddy/Dockerfile", "-caddy"),
-    ):
+    for role, context, dockerfile, suffix in (("application", ".", "Dockerfile", ""),):
         name = "ghcr.io/" + repository + suffix
         tag = f"{name}:build-{run_id}-{attempt}"
         command(
@@ -267,9 +256,7 @@ def build(output, checkpoint):
             raise ValueError("RELEASE_ARM64_REQUIRED")
         if role == "application" and installed_contract(tag) != expected_contract:
             raise ValueError("RELEASE_INSTALLED_CONTRACT_MISMATCH")
-        sbom_hash, findings = scan_image(tag, output, role)
-        if role == "caddy":
-            accepted = findings
+        sbom_hash, _ = scan_image(tag, output, role)
         # Scan before publishing; a later failure leaves no complete candidate.
         command(["docker", "push", tag])
         references = json.loads(
@@ -294,15 +281,13 @@ def build(output, checkpoint):
         build_run_id=run_id,
         build_attempt=attempt,
         application=identities["application"],
-        caddy=identities["caddy"],
         deployment_source_sha256=digest(bundle),
         schema_revision=expected_contract["schema_revision"],
         settings_schema_sha256=settings_hash,
-        accepted_caddy_cves=accepted,
     )
     (output / "release.json").write_bytes(candidate.canonical_bytes())
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
-        for role in ("application", "caddy"):
+        for role in ("application",):
             stream.write(f"{role}_name={identities[role].repository}\n")
             stream.write(f"{role}_digest={identities[role].digest}\n")
         stream.write("release_id=" + candidate.release_id + "\n")

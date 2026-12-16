@@ -35,8 +35,6 @@ updates:
       - /
       - /tools/trivy
       - /tools/kubeconform
-      - /tools/caddy
-      - /tools/pebble
     schedule:
       interval: weekly
       day: monday

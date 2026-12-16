@@ -41,7 +41,7 @@ HOSTED_FIELDS = BASE_FIELDS | {
     "database",
     "qualified_node_image",
     "smtp_egress",
-    "caddy_ingress_enabled",
+    "gateway_enabled",
     "database_bastion_enabled",
 }
 GROUP_OCID = re.compile(r"ocid1[.]group[.]oc1[.][a-z0-9-]*[.][a-z0-9]{1,220}")
@@ -133,6 +133,11 @@ def context(environment, component, values, *, verify_exchange=False):
     ):
         raise ValueError("PROTECTED_INFRASTRUCTURE_CONTEXT_REQUIRED")
     inputs = decode_json(values.get("OTM_INFRASTRUCTURE_INPUTS_JSON"))
+    # Translate the existing staging switch before strict field validation.
+    if environment == "staging" and isinstance(inputs, dict) and "caddy_ingress_enabled" in inputs:
+        if "gateway_enabled" in inputs or type(inputs["caddy_ingress_enabled"]) is not bool:
+            raise ValueError("INFRASTRUCTURE_INPUT_FIELDS_REJECTED")
+        inputs["gateway_enabled"] = inputs.pop("caddy_ingress_enabled")
     fields = (
         BASE_FIELDS | {"application_create_federated_users", "application_tenancy_onboarding"}
         if environment == "development"
@@ -151,6 +156,8 @@ def context(environment, component, values, *, verify_exchange=False):
         "application_tenancy_onboarding" in inputs
         and type(inputs["application_tenancy_onboarding"]) is not bool
     ):
+        raise ValueError("INFRASTRUCTURE_INPUT_FIELDS_REJECTED")
+    if "gateway_enabled" in inputs and type(inputs["gateway_enabled"]) is not bool:
         raise ValueError("INFRASTRUCTURE_INPUT_FIELDS_REJECTED")
     target = inputs.get("target")
     if (
@@ -350,7 +357,12 @@ def hosted_variables(values, environment):
     optional = ("OTM_WORKER_CLOUD_INIT",)
     if environment == "staging":
         optional += ("OTM_STAGING_QUALIFIED_NODE_IMAGE",)
-    for name in ("OTM_ALLOWED_CIDRS", "OTM_PUBLIC_HOSTNAME", *optional):
+    required = (
+        ("OTM_ALLOWED_CIDRS",)
+        if environment == "staging"
+        else ("OTM_ALLOWED_CIDRS", "OTM_PUBLIC_HOSTNAME")
+    )
+    for name in (*required, *optional):
         try:
             result = request_json(prefix + name, headers)
         except urllib.error.HTTPError as error:
@@ -387,12 +399,11 @@ def render_inputs(directory, inputs, values):
             if any(not isinstance(value, str) or not value for value in pin.values()):
                 raise ValueError("OPERATOR_IMAGE_PIN_INVALID")
             candidate["operator_qualified_node_image"] = pin
-        hostname = hosted["OTM_PUBLIC_HOSTNAME"]
+        hostname = hosted.get("OTM_PUBLIC_HOSTNAME")
         if environment == "production" and (
             inputs["atlas_sso"]["callback_url"] != f"https://{hostname}/api/auth/sso/callback"
         ):
             raise ValueError("HOSTED_CALLBACK_HOST_MISMATCH")
-        candidate["ingress_hostname"] = hostname
     if environment != "staging":
         candidate["identity_domain_url"] = values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
     private_write(directory / "inputs.tfvars.json", canonical(candidate))

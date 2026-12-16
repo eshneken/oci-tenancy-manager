@@ -8,7 +8,6 @@ import re
 import tomllib
 from pathlib import Path
 
-from otm.caddy_ingress import caddy_resources
 from otm.release_validation import validate_release_settings
 from otm.settings import ApplicationSettings
 
@@ -162,7 +161,7 @@ def pinned_image(image):
 
 
 # Validate the environment independently of TOML and render only immutable, explicitly held source.
-def hosted_bundle(raw_settings, image, environment, *, caddy_image=None, ingress_network=None):
+def hosted_bundle(raw_settings, image, environment):
     if not isinstance(raw_settings, str) or len(raw_settings.encode()) > 524288:
         raise ValueError("KUBERNETES_SETTINGS_INVALID")
     if environment not in {"staging", "production"}:
@@ -265,24 +264,16 @@ def hosted_bundle(raw_settings, image, environment, *, caddy_image=None, ingress
             },
         }
     )
-    if settings.hosted is not None and settings.hosted.ingress is not None:
-        objects.extend(
-            caddy_resources(settings, pinned_image(caddy_image), namespace, ingress_network)
-        )
-    elif caddy_image is not None or ingress_network is not None:
-        raise ValueError("INGRESS_SETTINGS_REQUIRED")
     return {"apiVersion": "v1", "kind": "List", "items": objects}
 
 
 # Create only a new private output file; do not follow symlinks or echo environment configuration.
-def write_bundle(config, output, image, environment, *, caddy_image=None, ingress_network=None):
+def write_bundle(config, output, image, environment):
     with config.open("rb") as stream:
         raw = stream.read(524289)
     if len(raw) > 524288:
         raise ValueError("KUBERNETES_SETTINGS_INVALID")
-    bundle = hosted_bundle(
-        raw.decode(), image, environment, caddy_image=caddy_image, ingress_network=ingress_network
-    )
+    bundle = hosted_bundle(raw.decode(), image, environment)
     content = (json.dumps(bundle, sort_keys=True, indent=2) + "\n").encode()
     descriptor = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "wb") as stream:
@@ -299,24 +290,13 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--expected-environment", choices=["staging", "production"], required=True)
-    parser.add_argument("--caddy-image")
-    parser.add_argument("--ingress-network", type=Path)
     options = parser.parse_args(argv)
     try:
-        network = None
-        if options.ingress_network is not None:
-            with options.ingress_network.open("rb") as stream:
-                content = stream.read(16385)
-            if len(content) > 16384:
-                raise ValueError("INGRESS_NETWORK_TOO_LARGE")
-            network = json.loads(content)
         digest = write_bundle(
             options.config,
             options.output,
             options.image,
             options.expected_environment,
-            caddy_image=options.caddy_image,
-            ingress_network=network,
         )
     except Exception:
         print("KUBERNETES_BUNDLE_REJECTED")

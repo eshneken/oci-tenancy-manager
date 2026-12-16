@@ -77,7 +77,7 @@ def native_plan():
         "database": {"ocpus": 2, "backup_start_utc": "02:00"},
         "oke_kubernetes_version": "v1.37.1",
         "postgresql_version": "16",
-        "caddy_ingress_enabled": True,
+        "gateway_enabled": True,
         "qualified_node_image": selection(),
     }
     return {

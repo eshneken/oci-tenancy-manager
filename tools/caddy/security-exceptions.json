@@ -1,5 +1,0 @@
-{
-  "caddy_version": "2.11.9",
-  "reason": "The rebuilt binary adopts upstream dependency fixes. The two historical exceptions applied to the official binary only.",
-  "exceptions": []
-}

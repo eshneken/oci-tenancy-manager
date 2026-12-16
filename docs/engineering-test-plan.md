@@ -1426,50 +1426,33 @@ OCI integration remain Pending in the [manual manifest](how-to/real-oci-test-man
 
 ## Workload IAM and pod projection regressions
 
-`infra/modules/workload-vault-access/tests` compares exact read statements/roles and invalid target rejection; each platform root tests the cluster/Vault handoff. `test_kubernetes_release.py` covers OCI-only API/worker projections, token/CA permissions and no migration identity. Base schema candidates include both provider modes in both environments (32 resources). The later optional Caddy source expands the current required gate to 60 resources across six candidates, plus the invalid-field canary. [Live token/IAM/network cases](how-to/real-oci-test-manifest.md#hosted-workload-vault-identity) remain Pending.
+`infra/modules/workload-vault-access/tests` compares exact read statements/roles and invalid target rejection; each platform root tests the cluster/Vault handoff. `test_kubernetes_release.py` covers OCI-only API/worker projections, token/CA permissions and no migration identity. Base schema candidates include both provider modes in both environments (32 resources). The invalid-field canary must fail. [Live token/IAM/network cases](how-to/real-oci-test-manifest.md#hosted-workload-vault-identity) remain Pending.
 
 
 ## NSG-only source regressions
 
-Bundle/schema tests require eight objects per variant and no NetworkPolicy in all four environment/provider-mode variants. The four base fixtures have 32 resources; the later optional Caddy fixtures expand current native validation to 60 valid resources plus the invalid-field canary. Terraform networking mocks cover explicit optional relay access and invalid CIDR/port bounds while preserving existing PostgreSQL/control-plane/CNI rules. No pod policy engine is installed or simulated; [live NSG/metadata/SMTP tests](how-to/real-oci-test-manifest.md#nsg-only-v1-network-boundary) remain pending.
+Four held bundles contain eight resources each. All 32 must pass strict schema validation, and the invalid-field canary must fail.
 
-## Caddy HTTP-01 source and exact image-risk acceptance — 15 November 2026
+## Managed ingress checks
 
-[Design](engineering-design/25-https-ingress-and-certificates.md) and [review guide](how-to/caddy-ingress.md)
-define the optional six ingress objects, including the infrastructure-owned cluster-scoped
-StorageClass. Base bundles remain eight objects; optional ingress candidates have 14. The current
-schema gate requires 60 valid resources (base simulated/base OCI/OCI+Caddy, two environments) and its
-invalid-field rejection. Earlier dated18/36/32-resource results retain their historical scope.
-
-Required source tests cover strict hostname/contact and six-field network handoff validation,
-independently matched environment/source CIDRs, separately pinned image, zero replicas/Recreate,
-retained 50 Gi RWO claim, no ingress token/app/DB authority, admin disabled, HTTP 404/no redirect,
-NLB Local/SNAT and exact public port 80/restricted 443/backend rules. Infrastructure flag defaults false.
-Native disposable Caddy/Pebble tests have passed real local HTTP-01 issuance, TLS/proxy/header checks,
-no ordinary HTTP upstream access, restart persistence and actual short-lived-certificate renewal.
-No public ACME/OCI contact occurs in these fixtures.
-
-On 15 November the owner approved only CVE-2026-116587/go-jose/v3 v3.0.5 and
-CVE-2026-78661/x/net v0.60.0 in the official Caddy 2.11.9 `usr/bin/caddy` binary, with retained findings,
-latest-official checks and continuous update proposals. These are accepted availability risks, not
-proven absence of exploit paths. [Policy tests](reference/caddy-security-exceptions.md) must reject
-other IDs, package/version/path/severity or Caddy release changes and malformed/incomplete reports. Same-release Dockerfile digest updates receive normal PR review and fresh native/scan checks; they need not invalidate matching accepted finding tuples. The
-policy-specific native rerun passed with two accepted and zero blocked findings, and the stricter evaluator rechecked that same scan successfully. The complete backend unit gate passed 2,861 cases at 95.4027% across 197 modules. No full milestone or hosted pass follows from this targeted checkpoint. All
-live DNS/NLB/CSI/certificate/state-recovery cases remain [Pending](how-to/real-oci-test-manifest.md#external-dns-and-caddy-certificates).
+Run the shared network mocks, hosted composition tests and reservation replacement guard.
+Check both the disabled case and restricted gateway, private load balancer, backend port and
+routing contract. [Live perimeter qualification](how-to/managed-ingress.md) remains pending.
+Do not use a successful plan as evidence of connectivity or effective access restrictions.
 
 ## Immutable ARM64 application release source — 16 November 2026
 
 [Contract](reference/artifact-releases.md) and [review flow](how-to/application-releases.md) define a
-strict source/Checkpoint/build-run/attempt candidate with two immutable ARM64 image/SBOM references,
-public-source/schema hashes and actual accepted Caddy findings. Source tests reject fork/PR/manual,
+strict source/Checkpoint/build-run/attempt candidate with one immutable ARM64 image reference,
+public-source/schema hashes and the application SBOM. Source tests reject fork/PR/manual,
 wrong SHA/workflow/path/run, missing/skipped/duplicate jobs, wrong repositories/platform/tags and
-fingerprint substitution. They exercise deterministic eight-member public tar generation, owned
+fingerprint substitution. They exercise deterministic four-member public tar generation, owned
 Git-archive exclusion of untracked inputs, installed-image contract mismatch and bounded commands.
 Synthetic scanner/SBOM negatives preserve OS+language coverage, strict findings and no app exception;
-Caddy retains only the approved narrow policy. Orchestration tests prove one build/push per image
+Orchestration tests prove one build/push per image
 and no completed descriptor after failure, without calling real GitHub/GHCR or Docker publication.
 Workflow tests check ARM runner, guarded standard context, declared permissions, pinned actions,
-`create-storage-record: false` on all five attestation steps and exactly four uploaded files, not
+`create-storage-record: false` on all three attestation steps and exactly three uploaded files, not
 image-archive/log/cache/private-workspace dumps. No artifact-metadata write authority is needed.
 
 Targeted source results pass: 2,921 complete backend units at 95.4192% coverage across 198 modules,
@@ -1550,8 +1533,7 @@ explicit ResourcePrincipal for backend/provider, ambient GitHub/OCI/TF credentia
 command deadlines, known action counts, exact two-file archive, private/versioned bucket checks,
 conditional upload, temporary cleanup and redacted CLI results. Workflow tests ensure private
 coordinates use Environment Secrets before step headers can expose them, while versions/enablement
-remain variables. Caddy tests retain fail-closed latest-release and vulnerability policy behavior
-with authenticated metadata reads; no new risk exception or skipped gate is introduced.
+remain variables. The application scan blocks high and critical findings.
 
 Tests use synthetic service responses and disposable files; local key generation is real.
 Native provider mocks independently exercise the existing Terraform roots/replacement guards.

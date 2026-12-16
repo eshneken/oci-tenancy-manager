@@ -39,10 +39,8 @@ def test_synthetic_schema_candidates(tmp_path):
     assert MODULE.candidates(tmp_path) == [
         "staging.json",
         "staging-oci.json",
-        "staging-ingress.json",
         "production.json",
         "production-oci.json",
-        "production-ingress.json",
     ]
     for environment in ("staging", "production"):
         data = json.loads((tmp_path / (environment + ".json")).read_text())

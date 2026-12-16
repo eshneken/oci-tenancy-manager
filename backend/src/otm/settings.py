@@ -11,7 +11,6 @@ from pydantic import Field, TypeAdapter, field_validator, model_validator
 from otm.contracts import Contract, HttpsOrigin, Text, UtcInstant
 from otm.email_policy import Environment, MailPolicy, mailbox
 from otm.financial.contracts import CostPolicy
-from otm.ingress_settings import CaddyIngressSettings, ingress_hostname
 from otm.oci_creation_settings import OciCreationSettings
 from otm.oci_settings import OciSettings
 from otm.recovery_console import RecoveryConsoleSettings, canonical_cidrs
@@ -135,9 +134,6 @@ class HostedSettings(Contract):
 
     # Optional first-mapping source policy; absence leaves existing database policies usable.
     organization_source: HostedOrganizationSource | None = None
-
-    # Optional HTTP-01 edge; no ingress resources are emitted when absent.
-    ingress: CaddyIngressSettings | None = None
 
     # Use the existing strict CIDR-union validator rather than permitting trust-all proxy headers.
     @field_validator("trusted_proxy_cidrs", mode="before")
@@ -286,12 +282,6 @@ class ApplicationSettings(Contract):
             self.environment == "production"
         ):
             raise ValueError("HOSTED_ORGANIZATION_ALERT_EMAIL_ENVIRONMENT_MISMATCH")
-        if self.hosted is not None and self.hosted.ingress is not None:
-            ingress_hostname(self.hosted.public_origin)
-            if self.recovery_console is None or any(
-                ":" in cidr for cidr in self.recovery_console.allowed_cidrs
-            ):
-                raise ValueError("INGRESS_IPV4_ALLOWLIST_REQUIRED")
         if (
             self.notifications.enabled
             and self.local_server is None

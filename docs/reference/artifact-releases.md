@@ -18,28 +18,26 @@ payloads; source commits use exactly 40 lowercase hex characters.
 
 | `ReleaseImage` field | Source / meaning |
 | --- | --- |
-| `repository` | GHCR image name; the candidate enforces exactly `ghcr.io/{repository}` for application and `ghcr.io/{repository}-caddy` for ingress. The standalone string contract is bounded and GHCR-only. |
+| `repository` | Exact application image repository under GHCR. |
 | `digest` | Registry manifest digest `sha256:` plus 64 lowercase hex characters, obtained for the published image; never a branch/version tag. |
 | `sbom_sha256` | Hash of the exact separately uploaded CycloneDX document attested against this image digest. |
 
 | `ReleaseCandidate` field | Source / meaning |
 | --- | --- |
-| `format_version` | Fixed integer 1, default 1; descriptor-format compatibility, not an app or DB revision. |
-| `repository` | Lowercase GitHub owner/repository; owner 1–39 and repository 1–100 allowed name characters. Determines both exact GHCR image names. |
+| `format_version` | Fixed integer 2, default 2; descriptor-format compatibility, not an app or DB revision. |
+| `repository` | Lowercase GitHub owner/repository; owner 1–39 and repository 1–100 allowed name characters. Determines the exact GHCR image name. |
 | `source_sha` | Exact protected-master commit used by Checkpoint, checked-out workflow source and committed Docker build contexts. |
 | `checkpoint_run_id` | Positive integer reference to the independently fetched successful Checkpoint run; not a caller-provided pass flag. |
 | `build_run_id` | Positive integer publishing workflow run ID, independent of the Checkpoint run. |
 | `build_attempt` | Positive integer publishing-run attempt; reruns receive a different candidate identity. |
 | `platform` | Fixed `linux/arm64`; native ARM build, no implicit amd64 or multiarch substitution. |
 | `application` | `ReleaseImage` for the common installed app image used by API/worker/migration/maintenance. |
-| `caddy` | `ReleaseImage` for the independently built ingress image from the same source revision. |
 | `deployment_source_sha256` | Hash of the exact deterministic `deployment-source.tar`; it is public source, not a private rendered environment bundle. |
 | `schema_revision` | Embedded Alembic head, 1–128 alphanumeric/underscore characters. The installed-image probe must agree with the source contract before publication. |
 | `settings_schema_sha256` | Hash of sorted JSON for this revision's `ApplicationSettings` JSON Schema; installed image and source must agree. |
-| `accepted_caddy_cves` | Unique tuple containing only the two owner-approved Caddy CVE IDs, or empty when the findings are absent. Captures actual accepted scan findings, not a staging approval. |
 
-There are 16 declared fields across the two models (13 candidate, three image); nested image values
-occur twice. The candidate also exposes three **derived, nonserialized** values:
+There are 14 declared fields across the two models (11 candidate, three image); nested image values
+occur once. The candidate also exposes three **derived, nonserialized** values:
 
 | Derived value | Meaning |
 | --- | --- |
@@ -93,8 +91,7 @@ inspection must report `linux/arm64`.
 
 The exact local image bytes are saved to a temporary archive and scanned before that image's push.
 OS and language scan classes must both be present, malformed findings fail, and CycloneDX SBOMs
-must identify their format with a nonempty component inventory. The application and the
-[rebuilt Caddy image](caddy-security-exceptions.md) have no vulnerability exceptions.
+must identify their format with a nonempty component inventory. No vulnerability exceptions are permitted.
 SBOMs are generated from those same saved image bytes. Local scan archives/logs/cache/source context
 are not publication artifacts.
 
@@ -105,27 +102,19 @@ silently rebuild a selected release to make partial publication look complete.
 
 ## Public artifacts, attestations and custody
 
-The workflow uploads exactly four files, with no wildcard directory upload and 90-day retention:
+The workflow uploads exactly three files, with no wildcard directory upload and 90-day retention:
 
 | Artifact | Evidence role |
 | --- | --- |
 | `release.json` | Exact canonical candidate descriptor. |
 | `deployment-source.tar` | Deterministic public source archive, separately provenance-attested. |
 | `application.cdx.json` | CycloneDX inventory whose hash is bound in the application image record. |
-| `caddy.cdx.json` | CycloneDX inventory whose hash is bound in the Caddy image record. |
 
-The archive contains seven explicit public files plus generated `application-settings.schema.json`:
+The archive contains three explicit public files plus generated `application-settings.schema.json`:
 
 - `backend/src/otm/kubernetes_release.py`
-- `backend/src/otm/caddy_ingress.py`
-- `backend/src/otm/ingress_settings.py`
 - `backend/config/staging.application.toml`
 - `backend/config/production.application.toml`
-- `tools/caddy/Dockerfile`
-- `tools/caddy/security-exceptions.json`
-
-The Caddy Go inputs are taken from the same committed revision as the Dockerfile and are
-available in the repository. The archive's exact member list also supports earlier releases.
 
 Sorted member order, zeroed owner/time metadata and mode 0444 make the tar deterministic for the
 same source/schema bytes. This subset is neither a standalone renderer installation nor a deployment
@@ -133,7 +122,7 @@ manifest containing reviewed private OCIDs, contacts, settings or bound environm
 It does not replace future staging/deployment provenance for those private renders.
 
 Pinned `actions/attest` v4 supplies standard image provenance, image-bound SBOM attestations and
-provenance for descriptor/archive. All five attestation steps set `create-storage-record: false`:
+provenance for descriptor/archive. All three attestation steps set `create-storage-record: false`:
 the optional linked-artifact storage metadata feature is unused, and no `artifact-metadata: write`
 permission is granted. Standard GitHub attestation publication and image-attestation pushes to GHCR
 remain selected; this is not an OCI cloud federation/deployment permission. Attestation does not
@@ -173,17 +162,17 @@ No publication, push/merge, cloud resource or saved 8443 change is part of this 
 
 ## Read-only authenticated integrity verification
 
-`scripts/verify_application_release.py` invokes `otm.release_verification.main`. Select exactly one input mode: `--directory` (four existing public files) or `--download`
+`scripts/verify_application_release.py` invokes `otm.release_verification.main`. Select exactly one input mode: `--directory` (three existing public files) or `--download`
 (the selected run’s current successful publishing attempt). Both require `--repository` (trusted
 expected GitHub owner/repository) and `--run-id` (trusted expected publishing run ID). It neither downloads
 arbitrary archives nor accepts attestation JSON, custom trust roots, unsigned fallbacks or pass flags.
 The shared `BUNDLE_FILES` allowlist lives in `otm.artifact_release`; the publisher and verifier use the
-same unchanged seven-source-file contract plus generated settings schema. Descriptor format stays 1.
+same three-source-file contract plus generated settings schema. Format 2 rejects historical format 1 descriptors. To audit an older release, use its matching verifier at the original trusted source revision. Never promote it with the new verifier.
 
 The implementation:
 
 1. Requires GitHub CLI 2.102.0 or newer, including the attestation ref-matching security correction.
-2. Requires exactly the four public filenames, reads regular files without following final-component
+2. Requires exactly the three public filenames, reads regular files without following final-component
    symlinks and freezes their bytes. Each file and parsed CLI response is limited to 16 MiB; subprocess
    capture first uses private temporary disk files, with a 120-second timeout for each `gh` call.
 3. Rejects duplicate JSON keys and noncanonical descriptors. Independently fetches the exact successful
@@ -192,8 +181,8 @@ The implementation:
 4. Checks source/SBOM/schema hashes. Reads the plain tar in memory without extracting or executing it;
    members must be the exact allowlist once each, regular, bounded and without PAX headers. Inventories
    must identify CycloneDX and contain components.
-5. Invokes standard online `gh attestation verify` six times: provenance for descriptor and source tar,
-   provenance for each immutable image, and CycloneDX SBOM for each image. The producer has five
+5. Invokes standard online `gh attestation verify` four times: provenance for descriptor and source tar,
+   provenance for each immutable image, and CycloneDX SBOM for each image. The producer has three
    attestation **steps** because its file-provenance step signs both local files; these counts differ.
 6. Pins github.com, the current expected repository, exact publishing workflow, master ref, source and
    signer SHA, and GitHub-hosted runners. Requires the verified certificate's signed `runInvocationURI`

@@ -3,7 +3,7 @@
 **Implemented source; live qualification Pending.** The platform roots now compose network and
 Enhanced OKE and [managed PostgreSQL](managed-postgresql.md) resources. No OCI cluster, VM,
 database or application was created during these source slices. Database provisioning needs approved
-private Vault references and explicit UTC windows. [Scoped workload IAM/token projection](oke-workload-identity.md) and optional [held Caddy/NLB source](caddy-ingress.md) are implemented. Full service launch, activation, deployment/promotion workflows and live qualification remain separate work. Keep the running local Atlas instance unchanged.
+private Vault references and explicit UTC windows. [Scoped workload IAM/token projection](oke-workload-identity.md) and optional [held managed gateway source](managed-ingress.md) are implemented. Full service launch, activation, deployment/promotion workflows and live qualification remain separate work. Keep the running local Atlas instance unchanged.
 
 For version variables, automatic image resolution and exact staging selection, use the
 [platform version guide](platform-versions.md).
@@ -153,4 +153,4 @@ production deployment authority is limited to reviewed environment-bound jobs.
 
 Use the [traffic matrix](oke-network-traffic.md), [network/state procedures](network-foundation.md)
 and [pending OKE/sensor qualification](real-oci-test-manifest.md#enhanced-oke-and-worker-bootstrap).
-[Workload IAM/token projection](oke-workload-identity.md), held [application manifests](kubernetes-workloads.md) and optional [Caddy backend/health rules](caddy-ingress.md) exist as source. Hosted schedules, deployment admission cleanup, full launch composition and actual provider/service behavior remain separate implementation/qualification work.
+[Workload IAM/token projection](oke-workload-identity.md), held [application manifests](kubernetes-workloads.md) and optional [private FLB backend/health rules](managed-ingress.md) exist as source. Hosted schedules, deployment admission cleanup, full launch composition and actual provider/service behavior remain separate implementation/qualification work.

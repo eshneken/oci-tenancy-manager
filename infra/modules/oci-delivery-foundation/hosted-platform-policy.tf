@@ -32,6 +32,13 @@ locals {
   database_policy_scope = var.storage_policy == null ? null : "${local.hosted_scope}, target.compartment.id = '${var.storage_policy.compartment_ocid}', target.policy.name = 'otm-${var.environment}-database-provisioning-read'"
 
   # Hosted provisioning spans service APIs. Keep authority bound to the workflow and its compartment.
+  # Staging qualifies the managed edge first. Production requires separate authorization.
+  gateway_statements = var.environment == "staging" ? [
+    "Allow ${local.workflow_grantee} to manage load-balancers ${local.hosted_scope}}",
+    "Allow ${local.workflow_grantee} to manage api-gateways ${local.hosted_scope}}",
+    "Allow ${local.workflow_grantee} to manage api-deployments ${local.hosted_scope}}",
+    "Allow ${local.workflow_grantee} to read api-workrequests ${local.hosted_scope}}",
+  ] : []
   hosted_provisioning_statements = [
     for family in ["virtual-network-family", "cluster-family", "instance-family", "bastion-family", "postgres-db-systems"] :
     "Allow ${local.workflow_grantee} to manage ${family} ${local.hosted_scope}}"
@@ -46,7 +53,7 @@ resource "oci_identity_policy" "workflow_platform" {
   name           = "otm-${var.environment}-github-platform"
   description    = "Provision environment infrastructure from the protected GitHub workflow"
 
-  statements = concat(local.hosted_provisioning_statements, [
+  statements = concat(local.hosted_provisioning_statements, local.gateway_statements, [
     "Allow ${local.workflow_grantee} to inspect compartments ${local.hosted_scope}}",
 
     # PostgreSQL exposes individual resource types. Configuration discovery and work requests only need reads.

@@ -124,7 +124,7 @@ uv run --project backend python scripts/check_kubernetes_bundle.py
 ```
 
 The second command uses a uniquely owned disposable Docker container, not a new app instance or
-Kubernetes cluster. It validates60 synthetic resources across base simulated/base OCI/optional OCI+Caddy candidates in both environments against strict Kubernetes 1.37.1 schemas and
+Kubernetes cluster. It validates 32 synthetic objects across simulated and OCI bundles in both environments against strict Kubernetes 1.37.1 schemas and
 requires rejection of one deliberately invalid Deployment field. Missing/skipped schemas, tool/network
 failure and unexpected results fail the check. It accesses the public registry/schema service, with
 normal TLS verification; it never receives operator settings or cloud credentials. Containers and
@@ -176,14 +176,6 @@ milestone/PR gates and the listed hosted qualification remain required before re
 
 The [14 November NSG-only decision](nsg-only-networking.md) supersedes earlier NetworkPolicy intent. Current bundles have eight resources; dated validation receipts below/above retain their historical counts.
 
-## Optional Caddy HTTP-01 source — 15 November 2026
+## Ingress
 
-The [ingress review guide](caddy-ingress.md) adds `--caddy-image` and `--ingress-network` only when
-`hosted.ingress` is present. Six extra objects make14 total; one is a cluster-scoped StorageClass
-that infrastructure authority must bootstrap separately from namespaced application delivery.
-Caddy has its own command and zero replicas/target one; the base API/worker/migration holds remain.
-The native schema gate now covers 60 objects across six candidates. Dated earlier receipts retain
-their original object counts. Local Pebble protocol tests pass; the [two exact image-risk exceptions](../reference/caddy-security-exceptions.md)
-are owner-approved with continuous updates. Targeted policy/native validation passes with two
-accepted and zero blocked findings; remaining milestone/release/live qualification is separate.
-No live OCI/public-CA call or saved app update is implied.
+[Managed ingress](managed-ingress.md) is provisioned by Terraform. The held bundle does not create a public Service.

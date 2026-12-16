@@ -63,22 +63,6 @@ def scan_fixture(tmp_path, monkeypatch, *, role="application", fault=None):
         results = {}
     elif fault == "none":
         results = [None]
-    if role == "caddy":
-        results[1].update(
-            {
-                "Type": "gobinary",
-                "Target": "usr/bin/caddy",
-            }
-        )
-        if fault == "caddy_blocked":
-            results[1]["Vulnerabilities"] = [
-                {
-                    "VulnerabilityID": "CVE-2026-116591",
-                    "PkgName": "github.com/klauspost/compress",
-                    "InstalledVersion": "v1.20.1",
-                    "Severity": "HIGH",
-                }
-            ]
     (tmp_path / (role + "-scan.json")).write_text(json.dumps({"Results": results}))
     sbom = {"bomFormat": "CycloneDX", "components": [{"name": "synthetic"}]}
     if fault == "sbom":
@@ -105,17 +89,6 @@ def test_application_scanning_is_fail_closed(tmp_path, monkeypatch, fault):
         )
         assert len(fingerprint) == 64 and accepted == ()
         assert not any("--ignore-unfixed" in call.args[0] for call in runner.call_args_list)
-
-
-# Caddy publication still blocks high-severity findings in the rebuilt binary.
-@pytest.mark.parametrize("fault", [None, "caddy_blocked"])
-def test_caddy_scan_gate(tmp_path, monkeypatch, fault):
-    scan_fixture(tmp_path, monkeypatch, role="caddy", fault=fault)
-    if fault:
-        with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
-            MODULE.scan_image("example/caddy:synthetic", tmp_path, "caddy")
-    else:
-        assert MODULE.scan_image("example/caddy:synthetic", tmp_path, "caddy")[1] == ()
 
 
 # The helper never supplies shell=True, ignores exit status or leaks captured command output.
@@ -170,10 +143,9 @@ def test_workflow_trust_permissions_and_allowlisted_artifacts():
         "release.json",
         "deployment-source.tar",
         "application.cdx.json",
-        "caddy.cdx.json",
     }
     assert all("*" not in path for path in paths)
-    assert sum(step.get("uses", "").startswith("actions/attest@") for step in job["steps"]) == 5
+    assert sum(step.get("uses", "").startswith("actions/attest@") for step in job["steps"]) == 3
     assert all(
         step["with"]["create-storage-record"] is False
         for step in job["steps"]
@@ -252,11 +224,10 @@ def test_authorization_fetches_independent_evidence(tmp_path, monkeypatch, fault
         assert api.call_args.args[0].endswith("/jobs?filter=latest&per_page=100")
 
 
-# Two successful scans lead to two builds/pushes; failures cannot write a complete descriptor.
+# One successful scan permits a single push; failures cannot write a complete descriptor.
 @pytest.mark.parametrize("fault", [None, "architecture", "scan", "registry", "contract"])
 def test_build_once_and_failure_boundaries(tmp_path, monkeypatch, fault):
     release_environment(tmp_path, monkeypatch)
-    monkeypatch.setattr(MODULE, "check_latest", lambda: "v2.11.9")
     monkeypatch.setattr(MODULE, "export_source", lambda output, source: ROOT)
     calls = []
     metadata = {
@@ -296,8 +267,8 @@ def test_build_once_and_failure_boundaries(tmp_path, monkeypatch, fault):
             assert not any(arguments[1] == "push" for arguments in calls)
     else:
         assert MODULE.build(output, 1) == "aaaaaaaaaaaa-2-1"
-        assert sum(arguments[1] == "build" for arguments in calls) == 2
-        assert sum(arguments[1] == "push" for arguments in calls) == 2
+        assert sum(arguments[1] == "build" for arguments in calls) == 1
+        assert sum(arguments[1] == "push" for arguments in calls) == 1
         item = MODULE.ReleaseCandidate.model_validate_json((output / "release.json").read_bytes())
         assert item.source_sha == "a" * 40 and item.platform == "linux/arm64"
         assert item.deployment_source_sha256 == MODULE.digest(
