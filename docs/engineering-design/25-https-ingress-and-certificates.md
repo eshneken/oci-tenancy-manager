@@ -1,7 +1,11 @@
 # Managed HTTPS ingress
 
-Terraform owns the public OCI API Gateway and root deployment, reserved IPv4, private flexible load
-balancer (FLB), backend set, listeners, worker registrations, subnets and network security groups.
+Terraform owns the public OCI API Gateway and root deployment, public and private IPv4
+reservations, subnets and security groups. The private address is the gateway destination.
+The sensitive ingress output includes a Kubernetes Service manifest. OKE creates and maintains
+the private flexible load balancer (FLB), listener, health checks and worker registrations
+only after an authorized deployment submits that Service. The Service selects only browser API
+pods. Cluster traffic policy lets eligible workers forward requests to ready endpoints.
 The staging origin is the Oracle-provided gateway hostname with the service-managed certificate.
 External DNS and a corporate certificate are deferred. Development has no hosted edge. Production
 uses the same opt-in topology and retains its separate approved SSO callback check. New provisioning permissions are staged only. Production needs separate authorization before enabling the gateway.
@@ -10,7 +14,7 @@ uses the same opt-in topology and retains its separate approved SSO callback che
 | --- | --- |
 | Browser to gateway | HTTPS 443 from the same approved IPv4 ranges used for console access |
 | Gateway to private FLB | HTTP 8080 from the edge group to the FLB group |
-| FLB to private workers | HTTP 31080 from the FLB group to the node group for application and readiness traffic |
+| FLB to private workers | TCP 31080 for requests and TCP 10256 for kube-proxy health, only from the FLB group |
 
 The public subnet has an internet gateway route. The private FLB subnet has no internet route.
 Both use the closed security list. There is no public HTTP listener or challenge exception.
@@ -25,9 +29,14 @@ port, normalize the public origin at a trusted boundary and reject spoofed forwa
 Never grant trust to all cluster or internet clients. Browser sessions, redirects, SSO and
 cookie behavior require independent [qualification](../how-to/managed-ingress.md).
 
-The OCI provider refreshes managed resources and node pool inventory during planning. Applying
-a reviewed plan creates the private listener, gateway and deployment and waits for OCI work
-requests. Read back lifecycle, routes, actual NSG attachments and backend health independently.
-Do not repeat an uncertain create. Reconcile the existing Terraform state and OCI work request
-first. Backend membership is refreshed on Terraform runs, not continuously. Replan after node
-replacement, scaling or upgrades. Review the worker list before applying.
+The OCI provider reads reservations and network bindings during planning. An approved
+apply provisions the network, reservations and gateway. The gateway has no usable upstream until
+the Service and ready application pods exist. OKE reconciles backend membership as eligible nodes
+join or leave. No Terraform run is needed after a worker change. Terraform ignores attachment
+changes on the reserved addresses. Verify real bindings independently during qualification.
+
+After Service submission, inspect its UID, events and status before any retry. Check the private
+FLB, assigned IP, security group and eligible backend inventory. Leave reconciliation to the OKE
+controller on delayed provisioning. Never create a second load balancer manually. Keep the Service
+during pod rollouts. Removing it starts load balancer deletion. Verify detachment before any
+approved reservation retirement.

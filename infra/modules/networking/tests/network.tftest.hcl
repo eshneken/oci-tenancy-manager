@@ -1,8 +1,8 @@
 # Plan-time mocked values allow checking real resource bindings, never just helper locals.
 mock_provider "oci" {
   override_during = plan
-  mock_resource "oci_load_balancer_load_balancer" {
-    defaults = { ip_address_details = [{ ip_address = "10.80.0.194", is_public = false }] }
+  mock_resource "oci_core_private_ip" {
+    defaults = { ip_address = "10.80.0.194" }
   }
   mock_resource "oci_core_vcn" {
     defaults = { "id" : "vcn-synthetic", "default_security_list_id" : "list-default-synthetic" }
@@ -422,7 +422,7 @@ run "smtp_overlapping_destinations_are_bounded" {
 run "gateway_disabled_by_default" {
   command = plan
   assert {
-    condition     = length(oci_apigateway_gateway.app) == 0 && length(oci_load_balancer_load_balancer.app) == 0 && output.ingress == null
+    condition     = length(oci_apigateway_gateway.app) == 0 && length(oci_core_private_ip.flb) == 0 && output.ingress == null
     error_message = "No public endpoint until approved."
   }
 }
@@ -431,6 +431,11 @@ run "gateway_private_backend" {
   variables {
     gateway_enabled = true
     vcn_cidr        = "10.80.0.0/20"
+  }
+  override_resource {
+    target          = oci_core_subnet.frontend["flb"]
+    override_during = plan
+    values          = { id = "private-flb-subnet" }
   }
   override_resource {
     target          = oci_core_network_security_group.flb[0]
@@ -447,21 +452,23 @@ run "gateway_private_backend" {
       oci_core_subnet.frontend["flb"].prohibit_public_ip_on_vnic &&
       oci_core_subnet.frontend["flb"].route_table_id == "route-database-synthetic" &&
       alltrue([for subnet in oci_core_subnet.frontend : one(subnet.security_list_ids) == "list-closed-synthetic"]) &&
-      oci_load_balancer_load_balancer.app[0].is_private &&
-      one(oci_load_balancer_load_balancer.app[0].network_security_group_ids) == "flb-synthetic"
+      oci_core_private_ip.flb[0].subnet_id == "private-flb-subnet" &&
+      output.ingress.service.metadata.annotations["service.beta.kubernetes.io/oci-load-balancer-subnet1"] == "private-flb-subnet" &&
+      oci_core_private_ip.flb[0].lifetime == "RESERVED" &&
+      output.ingress.service.metadata.annotations["oci.oraclecloud.com/oci-network-security-groups"] == "flb-synthetic"
     )
     error_message = "Only the gateway may be public. Preserve separate frontend and private listener groups."
   }
   assert {
     condition = (
-      length(oci_core_network_security_group_security_rule.frontend_in) == 2 &&
-      length(oci_core_network_security_group_security_rule.frontend_out) == 2 &&
+      length(oci_core_network_security_group_security_rule.frontend_in) == 3 &&
+      length(oci_core_network_security_group_security_rule.frontend_out) == 3 &&
       alltrue([for k, rule in oci_core_network_security_group_security_rule.frontend_in :
         rule.direction == "INGRESS" && rule.protocol == "6" && !rule.stateless &&
         rule.source_type == "NETWORK_SECURITY_GROUP" &&
         rule.source == (k == "gateway" ? "nsg-edge-synthetic" : "flb-synthetic") &&
         rule.network_security_group_id == (k == "gateway" ? "flb-synthetic" : "nsg-nodes-synthetic") &&
-        rule.tcp_options[0].destination_port_range[0].min == (k == "gateway" ? 8080 : 31080) &&
+        rule.tcp_options[0].destination_port_range[0].min == { gateway = 8080, workers = 31080, health = 10256 }[k] &&
         rule.tcp_options[0].destination_port_range[0].max == rule.tcp_options[0].destination_port_range[0].min &&
         oci_core_network_security_group_security_rule.frontend_out[k].network_security_group_id == rule.source &&
         oci_core_network_security_group_security_rule.frontend_out[k].destination == rule.network_security_group_id &&
@@ -475,8 +482,15 @@ run "gateway_private_backend" {
   }
   assert {
     condition = (
-      oci_load_balancer_listener.app[0].port == 8080 &&
-      oci_load_balancer_backend_set.app[0].health_checker[0].port == 31080 &&
+      output.ingress.service.spec.type == "LoadBalancer" &&
+      output.ingress.service.spec.externalTrafficPolicy == "Cluster" &&
+      output.ingress.service.spec.selector["app.kubernetes.io/component"] == "api" &&
+      output.ingress.service.metadata.annotations["service.beta.kubernetes.io/oci-load-balancer-internal"] == "true" &&
+      output.ingress.service.metadata.annotations["oci.oraclecloud.com/reserved-private-ips"] == "10.80.0.194" &&
+      output.ingress.service.metadata.annotations["oci.oraclecloud.com/security-rule-management-mode"] == "None" &&
+      one(output.ingress.service.spec.ports).port == 8080 &&
+      one(output.ingress.service.spec.ports).nodePort == 31080 &&
+      !contains(keys(output.ingress.service.metadata.annotations), "oci-load-balancer.oraclecloud.com/health-check") &&
       oci_apigateway_deployment.app[0].path_prefix == "/" &&
       { for route in oci_apigateway_deployment.app[0].specification[0].routes : route.path => route.backend[0].url } == {
         "/"        = "http://10.80.0.194:8080/"

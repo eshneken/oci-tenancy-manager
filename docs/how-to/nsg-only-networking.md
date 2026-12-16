@@ -65,7 +65,7 @@ port465/587 in an NSG does not itself enforce TLS. Store SMTP credentials separa
 DNS/IP/routing/TLS and effective rule unions before enabling hosted notifications. Relay address or
 port changes require reviewed Terraform changes, separate from an ordinary app-only deployment.
 
-The [managed ingress](managed-ingress.md) permits the private FLB to reach only the designated worker port. Image pulls are node-level
+The [managed ingress](managed-ingress.md) permits the private FLB to reach the application and node health ports. Image pulls are node-level
 traffic, not application pod traffic. Hosted commands remain held, replicas zero and migrations
 suspended until the remaining launch/deployment qualifications pass.
 
