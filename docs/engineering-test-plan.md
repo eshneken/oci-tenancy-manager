@@ -106,20 +106,25 @@ not rerun. A targeted installed UI checkpoint is not a fresh full-suite or compl
 No additional local instance or artificial main drift is authorized. Live-only cases remain Pending.
 
 The aggregate integration deadline remains **900 seconds (15 minutes)**; individual test/browser/I/O
-limits and completeness/no-skip evidence rules do not change. After setup, the runner starts three
-concurrent pytest lanes under one shared deadline. SQL and browser modules use separate owned
+limits and completeness/no-skip evidence rules do not change. After setup, the local runner starts three concurrent pytest lanes under one shared deadline.
+Actions runs the same database, browser and installer selections on independent runners. The protected
+PostgreSQL and Playwright check requires all three successful results and verifies the interval from
+the earliest test start to the latest test completion fits the same deadline. SQL and browser modules use separate owned
 loopback PostgreSQL containers so migrations and fixtures cannot collide. The default SQL lane
 collects all other marked modules; a partition regression requires every module exactly once.
-Frontend dependencies/build run once before lanes start. The installer-only lane runs
-`tests/test_sandbox_runtime_postgres.py` in order and uses its fixture's own disposable PostgreSQL.
-The SQL and browser lanes run the remaining PostgreSQL-marked modules against their independent
-disposable test databases. Each lane must exit successfully before the deadline and produce its own valid, nonempty
-JUnit report with zero failures, errors or skips. Only the long `simulation.spec.ts` journey opts into 50ms idle queue polling in its separate test
-worker process. It still runs the real local worker, database claims, task handlers, clocks and
-notifications. Mailpit and independent worker qualification retain the application's 1s default;
-unit composition assertions pin that default. The accelerated journey does not qualify default
-idle latency. Browser-case and process timeouts are unchanged. The CI job keeps its existing 25-minute outer
-limit. Frontend unit/browser tooling and `scripts/run_backend_postgres_tests.py` run sequentially
+Frontend dependencies and assets are built once per runner. OCI presentation specs that mock every
+API response use worker-owned loopback SPA servers. Sign-in and native worker tests still
+use the installed HTTPS application. CI executes responsive DOM assertions at each viewport and
+keeps visual review screenshots local. The installer lane runs
+`tests/test_sandbox_runtime_postgres.py`. Each `simulation.spec.ts` scenario receives a fresh
+installation and disposable PostgreSQL database. Scenarios that need existing tenancies
+seed them through the installed lifecycle worker. The SQL and browser lanes use their own
+disposable test databases. Each lane must exit successfully before the deadline and produce a
+nonempty JUnit report with zero failures, errors or skips. Only the simulator scenarios use 50ms
+idle polling for the real worker. The standalone Mailpit and worker qualification cases use the
+application's 1s default, which unit composition assertions pin. The simulator cases use the standard browser
+subprocess timeout. The CI job keeps its 25-minute outer limit. Frontend unit/browser tooling and
+`scripts/run_backend_postgres_tests.py` run sequentially
 because the runner’s `npm ci` replaces shared `frontend/node_modules`; concurrent writes caused
 ENOTEMPTY install failures and worker exits. Backend-only units/docs can remain independent.
 

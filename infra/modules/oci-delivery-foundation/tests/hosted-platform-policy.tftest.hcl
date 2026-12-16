@@ -45,6 +45,10 @@ run "reader_policies_are_read_only_by_default" {
 
 run "approved_writes_are_bound_to_exact_staging_policies" {
   command = plan
+  override_data {
+    target = data.oci_identity_domain.selected
+    values = { compartment_id = "ocid1.tenancy.oc1..synthetic", state = "ACTIVE", display_name = "otm-staging-exchange", url = "https://idcs-synthetic.identity.oraclecloud.com" }
+  }
 
   variables {
     environment                 = "staging"
@@ -69,6 +73,16 @@ run "approved_writes_are_bound_to_exact_staging_policies" {
       ]
     )
     error_message = "An approved writer may get, create, or update only the named database-provisioning policy in the exact hosted compartment."
+  }
+
+  assert {
+    condition = [
+      for statement in oci_identity_policy.workflow_platform[0].statements :
+      statement if strcontains(statement, " inspect compartments ")
+      ] == [
+      "Allow any-user to inspect compartments in compartment otm-staging where all {request.principal.type = 'identityfederateddomainapp', request.principal.domain.id = 'ocid1.domain.oc1..synthetic', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-staging.yml@refs/heads/master', request.principal.ext_environment = 'staging'}"
+    ]
+    error_message = "The protected staging workflow may inspect compartments within its hosting compartment."
   }
 }
 

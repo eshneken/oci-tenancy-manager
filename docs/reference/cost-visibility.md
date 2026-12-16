@@ -22,8 +22,10 @@ There is no OCI connection, daily scheduler, simulator-control screen or histori
 5. Open the retrieval info control by keyboard, hover or touch. It shows only **OTM retrieved**.
    Detail's optional **Source details** retains OCI computation time and the derived source interval.
 
-Red marks actual above the **observed** budget; amber independently marks month-end forecast above
-that budget; qualified values below budget use green. Equal or unqualified values remain neutral.
+Red marks actual above the **observed** budget and gives the available, qualified forecast a red
+background once that breach has occurred, in both the dashboard and tenancy detail. Before an
+actual breach, a forecast above budget is amber. Other qualified below-budget values use green.
+Other exact-at-budget values and all unqualified or missing values stay neutral.
 Screen-reader descriptions carry the same meanings. Missing values stay unavailable, never zero.
 Normal currency display uses two places, expanding to four when rounding would hide an overrun.
 A desired budget override can appear separately in detail, but never substitutes for the read budget.

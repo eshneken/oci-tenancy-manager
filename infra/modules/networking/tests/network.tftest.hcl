@@ -454,3 +454,63 @@ run "http01_exact_edge_and_backends" {
     error_message = "Renderer handoff must carry the exact reviewed firewall and stable address."
   }
 }
+
+run "database_bastion_scopes_tunnel" {
+  command = plan
+  variables { database_bastion_enabled = true }
+  override_resource {
+    override_during = plan
+    target          = oci_bastion_bastion.database[0]
+    values          = { private_endpoint_ip_address = "10.80.3.8" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_core_subnet.database_bastion[0]
+    values          = { id = "subnet-bastion-test" }
+  }
+  assert {
+    condition = (
+      toset(oci_bastion_bastion.database[0].client_cidr_block_allow_list) == var.app_ingress_allowed_cidrs &&
+      oci_bastion_bastion.database[0].target_subnet_id == oci_core_subnet.database_bastion[0].id &&
+      oci_bastion_bastion.database[0].max_session_ttl_in_seconds == 1800 &&
+      oci_core_network_security_group_security_rule.database_bastion[0].source == "10.80.3.8/32" &&
+      oci_core_network_security_group_security_rule.database_bastion[0].network_security_group_id == oci_core_network_security_group.app["database"].id &&
+      oci_core_network_security_group_security_rule.database_bastion[0].tcp_options[0].destination_port_range[0].min == 5432 &&
+      oci_core_network_security_group_security_rule.database_bastion[0].tcp_options[0].destination_port_range[0].max == 5432
+    )
+    error_message = "The Bastion must admit only approved clients and reach only the database port from its exact private endpoint."
+  }
+  assert {
+    condition = (
+      oci_core_subnet.database_bastion[0].cidr_block == "10.80.3.0/24" &&
+      oci_core_subnet.database_bastion[0].prohibit_public_ip_on_vnic &&
+      oci_core_subnet.database_bastion[0].prohibit_internet_ingress &&
+      length(oci_core_security_list.database_bastion[0].ingress_security_rules) == 0 &&
+      one(oci_core_security_list.database_bastion[0].egress_security_rules).destination == local.subnets.database.cidr &&
+      one(one(oci_core_security_list.database_bastion[0].egress_security_rules).tcp_options).min == 5432 &&
+      one(one(oci_core_security_list.database_bastion[0].egress_security_rules).tcp_options).max == 5432
+    )
+    error_message = "The dedicated private Bastion subnet permits only the required database egress."
+  }
+}
+
+run "bastion_rejects_oversized_client_list" {
+  command = plan
+  variables {
+    database_bastion_enabled  = true
+    app_ingress_allowed_cidrs = [for index in range(21) : "198.51.100.${index + 1}/32"]
+  }
+  expect_failures = [oci_bastion_bastion.database]
+}
+
+run "bastion_fits_smallest_supported_vcn" {
+  command = plan
+  variables {
+    database_bastion_enabled = true
+    vcn_cidr                 = "10.80.0.0/20"
+  }
+  assert {
+    condition     = oci_core_subnet.database_bastion[0].cidr_block == "10.80.0.48/28" && local.subnets.database.cidr == "10.80.0.32/28"
+    error_message = "Bastion and database subnets must remain distinct in the smallest supported VCN."
+  }
+}

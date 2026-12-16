@@ -14,11 +14,11 @@ variable "hosting_compartment_ocid" {
     error_message = "Provide the existing hosting compartment OCID."
   }
 }
-# Canonical group owned in this environment's Default domain. Exact equality fences policy text.
+# Null delegates staging reader policy ownership to operator bootstrap. Other roots require the canonical group.
 variable "database_provisioner_group_name" {
   type = string
   validation {
-    condition     = var.database_provisioner_group_name == "otm-${var.environment}-database-provisioners"
+    condition     = var.database_provisioner_group_name == null ? var.environment == "staging" : var.database_provisioner_group_name == "otm-${var.environment}-database-provisioners"
     error_message = "Supply this environment's managed database provisioner group name."
   }
 }

@@ -91,7 +91,7 @@ No new settings UI, hot-reload service, coordinator, table or per-tenancy overri
 | Field | Purpose, format, bounds and operational effect |
 | --- | --- |
 | `recovery_console.allowed_cidrs` | Required nonempty array of canonical IPv4/IPv6 network CIDRs; 1–64 entries and at most 4096 serialized input bytes. Entries are ORed. Restricts only each bound recovery user's console sign-in. No organization-specific default. Missing/invalid policy blocks live recovery provisioning/disclosure, while unrelated functions may remain available. |
-| `OTM_ALLOWED_SOURCE_CIDRS` | Shared comma-separated release input for app ingress and this array. Trim surrounding whitespace, reject empty elements and host bits, strictly validate every network, deduplicate and sort deterministically. Required in both live deployment paths; not an arbitrary runtime environment override of the strict loader. Individual IPv4/IPv6 addresses use `/32` and `/128`; multiple addresses and networks may be mixed. |
+| `OTM_ALLOWED_CIDRS` | Shared comma-separated release input for app ingress and this array. Trim surrounding whitespace, reject empty elements and host bits, strictly validate every network, deduplicate and sort deterministically. Required in both live deployment paths; not an arbitrary runtime environment override of the strict loader. Individual IPv4/IPv6 addresses use `/32` and `/128`; multiple addresses and networks may be mixed. |
 
 Reject malformed entries, individual `/0` networks and effective unions covering all IPv4 or all
 IPv6 (including narrower ranges that together allow everything). Never silently widen host addresses
@@ -109,18 +109,11 @@ allowed_cidrs = ["198.51.100.0/24", "203.0.113.0/24"]
 
 ```
 
-Store the configuration input `OTM_ALLOWED_SOURCE_CIDRS` in each protected GitHub Environment
-as a Secret. It is not an authentication credential; secret-backed custody prevents the public
-step header from printing operational ranges before code can mask them. Map it into the release
-job environment; do not hardcode operational ranges in YAML:
-
-```yaml
-# Release-job fragment; the existing job selects the trusted protected deployment environment.
-env:
-  # Shared app-ingress/recovery-console source CIDRs; validated before deployment credentials.
-  OTM_ALLOWED_SOURCE_CIDRS: ${{ secrets.OTM_ALLOWED_SOURCE_CIDRS }}
-
-```
+Store `OTM_ALLOWED_CIDRS` as a variable in each protected GitHub Environment. The hosted
+workflow fetches it directly in the plan process with a repository-scoped read credential.
+Keep the value out of workflow step environment declarations so GitHub does not print it
+before the step runs. For offline rendering, supply the same name in the private operator
+process environment.
 
 Pass values as data to a strict renderer, never interpolate them into shell code. Render the single
 TOML array with adjacent purpose comments and a blank line after the setting. Both application and

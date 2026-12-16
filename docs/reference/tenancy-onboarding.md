@@ -801,7 +801,8 @@ invented at admission. Handoff selection must match its immutable human submissi
 signer is constructed. Setup additionally requires an immutable current-responsible-administrator
 approval. [OCI responsibility takeover](responsibility.md) retains the original consent and
 provider receipts. Continuing requires the replacement administrator's current grant and an
-eligible operator action.
+eligible operator action. OCI creation shows Waiting for OCI until the tenancy is registered and handoff
+is ready for administrator action.
 Migration0037 retains per-object setup receipts; migration0038 admits the two read-only observation
 steps. Read failures retain the original accepted create and never resubmit it. Observation has a
 bounded polling burst, audited manual read retries and native queue deduplication within a savepoint.

@@ -6,7 +6,7 @@ variable "identity_app_management_environments" {
   nullable    = false
 
   validation {
-    condition     = length(setsubtract(var.identity_app_management_environments, toset(local.identity_policy_environments))) == 0
+    condition     = length(setsubtract(var.identity_app_management_environments, toset(local.identity_policy_environments))) == 0 && (var.environment != "staging" || length(var.identity_app_management_environments) == 0)
     error_message = "Only the bootstrap owner can enable domain management for an environment in that domain."
   }
 }
@@ -19,7 +19,7 @@ variable "runtime_application_policy_management_environments" {
   nullable    = false
 
   validation {
-    condition     = length(setsubtract(var.runtime_application_policy_management_environments, toset(local.identity_policy_environments))) == 0
+    condition     = length(setsubtract(var.runtime_application_policy_management_environments, toset(local.identity_policy_environments))) == 0 && (var.environment != "staging" || length(var.runtime_application_policy_management_environments) == 0)
     error_message = "Only the bootstrap owner can delegate management of an environment's runtime application policy."
   }
 }
@@ -100,10 +100,9 @@ locals {
   workflow_grantee = local.workflow_grantees[var.environment]
   workflow_subject = local.workflow_subjects[var.environment]
 
-  # Development and staging share a domain. Production has its own domain and root policy.
+  # Preserve the deployed Default-domain policy. The staging exchange owns a separate root policy.
   identity_policy_environments = (
-    var.environment == "development" ? ["development", "staging"] :
-    var.environment == "production" ? ["production"] : []
+    var.environment == "development" ? ["development", "staging"] : [var.environment]
   )
   runtime_application_policy_scopes = {
     for environment in local.identity_policy_environments :
@@ -119,7 +118,7 @@ locals {
     )
   }
 
-  group_list_condition = "target.resource.domain.name = '${local.identity_domain_name}', request.operation = 'ListGroups'"
+  group_list_condition = "target.resource.domain.name = 'Default', request.operation = 'ListGroups'"
   # The adoption GetGroup request did not authorize with domain and group names alone.
   group_inspect_targets = {
     for environment in local.identity_policy_environments :
@@ -136,15 +135,19 @@ locals {
 resource "oci_identity_policy" "github_identity" {
   count          = length(local.identity_policy_environments) == 0 ? 0 : 1
   compartment_id = var.tenancy_ocid
-  name           = "otm-github-identity"
+  name           = var.environment == "staging" ? "otm-staging-github-identity" : "otm-github-identity"
   description    = "Manage environment groups and provide optional domain administration for integrated applications"
   statements = concat(
     flatten([
       for environment in local.identity_policy_environments : [
-        "Allow ${local.workflow_grantees[environment]} to manage groups in tenancy where all {${local.workflow_subjects[environment]}, target.resource.domain.name = '${local.identity_domain_name}', ${local.group_targets[environment]}, any {request.operation = 'CreateGroup', request.operation = 'GetGroup', request.operation = 'UpdateGroup'}}",
+        "Allow ${local.workflow_grantees[environment]} to manage groups in tenancy where all {${local.workflow_subjects[environment]}, target.resource.domain.name = 'Default', ${local.group_targets[environment]}, any {request.operation = 'CreateGroup', request.operation = 'GetGroup', request.operation = 'UpdateGroup'}}",
         "Allow ${local.workflow_grantees[environment]} to inspect groups in tenancy where all {${local.workflow_subjects[environment]}, ${local.group_inspect_targets[environment]}}",
-      ]
+      ] if var.environment != "staging"
     ]),
+    # Staging bootstrap owns group writes. Keep metadata lookup scoped to its named group.
+    [for environment in local.identity_policy_environments :
+      "Allow ${local.workflow_grantees[environment]} to inspect groups in tenancy where all {${local.workflow_subjects[environment]}, target.resource.domain.name = 'Default', target.group.name = 'otm-staging-database-provisioners', request.operation = 'GetGroup'}" if var.environment == "staging"
+    ],
     [
       # Oracle documents domain management for App administration. This also authorizes other
       # operations in the selected domain. CreateDomain has no target domain ID.

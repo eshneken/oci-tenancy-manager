@@ -1,16 +1,21 @@
 # Read service-supported shapes and configurations; never guess a configuration ID or fallback major.
 data "oci_psql_shapes" "available" {
   compartment_id = var.compartment_ocid
+  id             = local.shape_id
 }
 data "oci_psql_default_configurations" "available" {
   state = "ACTIVE"
 }
 locals {
-  shape  = "PostgreSQL.VM.Standard.E5.Flex"
-  shapes = [for shape in flatten([for collection in data.oci_psql_shapes.available.shape_collection : collection.items]) : shape if shape.shape == local.shape && shape.is_flexible]
-  configurations = [for config in flatten([for collection in data.oci_psql_default_configurations.available.default_configuration_collection : collection.items]) : config if(
+  # The catalog and DB system use the PostgreSQL ID; configuration compatibility uses the Compute name.
+  shape_name = "VM.Standard.E5.Flex"
+  shape_id   = "PostgreSQL.${local.shape_name}"
+  shapes = [for shape in flatten([for collection in data.oci_psql_shapes.available.shape_collection : collection.items]) : shape
+  if shape.id == local.shape_id && shape.shape == local.shape_name && shape.is_flexible]
+  configurations = [for config in flatten([for collection in data.oci_psql_default_configurations.available.default_configuration_collection : collection.items]) : config if try(
     config.state == "ACTIVE" && config.is_flexible && split(".", config.db_version)[0] == var.postgresql_version &&
-    (contains(config.compatible_shapes, local.shape) || config.shape == local.shape)
+    contains(coalesce(config.compatible_shapes, []), local.shape_name),
+    false
   )]
   selected_shape         = try(one(local.shapes), null)
   selected_configuration = try(one(local.configurations), null)
@@ -29,7 +34,7 @@ resource "oci_psql_db_system" "app" {
   compartment_id              = var.compartment_ocid
   display_name                = "otm-${var.environment}"
   db_version                  = var.postgresql_version
-  shape                       = local.shape
+  shape                       = local.shape_id
   instance_count              = var.database.instance_count
   instance_ocpu_count         = var.database.ocpus
   instance_memory_size_in_gbs = var.database.memory_gib
@@ -55,10 +60,10 @@ resource "oci_psql_db_system" "app" {
     iops                  = "75000"
   }
   management_policy {
-    maintenance_window_start = "${var.database.maintenance_start_utc}:00Z"
+    maintenance_window_start = var.database.maintenance_start_utc
     backup_policy {
       kind           = "DAILY"
-      backup_start   = "${var.database.backup_start_utc}:00Z"
+      backup_start   = var.database.backup_start_utc
       retention_days = 35
     }
     pitr_policy {

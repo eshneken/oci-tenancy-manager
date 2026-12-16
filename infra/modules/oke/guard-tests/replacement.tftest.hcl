@@ -9,8 +9,11 @@ mock_provider "oci" {
   mock_data "oci_containerengine_node_pool_option" {
     defaults = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic ARM image", source_type = "IMAGE" }] }
   }
-  mock_data "oci_core_images" {
-    defaults = { images = [{ id = "ocid1.image.oc1.iad.syntheticarmimage", display_name = "Synthetic ARM image", operating_system = "Oracle Linux", operating_system_version = "8", state = "AVAILABLE", time_created = "2026-11-13T00:00:00Z" }] }
+  mock_data "oci_core_image" {
+    defaults = { id = "ocid1.image.oc1.iad.syntheticarmimage", operating_system = "Oracle Linux", operating_system_version = "8", state = "AVAILABLE", time_created = "2026-11-13T10:00:00Z" }
+  }
+  mock_data "oci_core_image_shapes" {
+    defaults = { image_shape_compatibilities = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", shape = "VM.Standard.A1.Flex" }] }
   }
   mock_data "oci_identity_availability_domains" {
     defaults = {
@@ -26,7 +29,6 @@ mock_provider "oci" {
 variables {
   worker_cloud_init = "#!/bin/bash\n# Synthetic only; no live installation.\ntrue\n"
   environment       = "staging"
-  tenancy_ocid      = "ocid1.tenancy.oc1..synthetic"
   compartment_ocid  = "ocid1.compartment.oc1..synthetichosting"
   network = {
     environment = "staging", vcn_id = "vcn-synthetic", vcn_cidr = "10.80.0.0/16"

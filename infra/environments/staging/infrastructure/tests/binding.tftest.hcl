@@ -2,6 +2,7 @@
 mock_provider "oci" {
   override_during = plan
   mock_resource "oci_containerengine_cluster" { defaults = { id = "ocid1.cluster.oc1.iad.syntheticstaging" } }
+  mock_resource "oci_bastion_bastion" { defaults = { id = "ocid1.bastion.oc1.iad.synthetic", private_endpoint_ip_address = "10.80.3.8" } }
   mock_data "oci_objectstorage_namespace" {
     defaults = { namespace = "syntheticstaging" }
   }
@@ -12,14 +13,17 @@ mock_provider "oci" {
     defaults = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic OKE ARM", source_type = "IMAGE" }] }
   }
   mock_data "oci_identity_availability_domains" {
-    defaults = { availability_domains = [{ name = "synthetic:US-ASHBURN-AD-1", id = "ad-synthetic", compartment_id = "ocid1.tenancy.oc1..synthetic" }] }
+    defaults = { availability_domains = [{ name = "synthetic:US-ASHBURN-AD-1", id = "ad-synthetic-1", compartment_id = "ocid1.tenancy.oc1..synthetic" }, { name = "synthetic:US-ASHBURN-AD-2", id = "ad-synthetic-2", compartment_id = "ocid1.tenancy.oc1..synthetic" }, { name = "synthetic:US-ASHBURN-AD-3", id = "ad-synthetic-3", compartment_id = "ocid1.tenancy.oc1..synthetic" }] }
   }
-  mock_data "oci_core_images" {
-    defaults = { images = [{ id = "ocid1.image.oc1.iad.syntheticarmimage", display_name = "Synthetic ARM image", operating_system = "Oracle Linux", operating_system_version = "8", state = "AVAILABLE", time_created = "2026-11-13T00:00:00Z" }] }
+  mock_data "oci_core_image" {
+    defaults = { id = "ocid1.image.oc1.iad.syntheticarmimage", operating_system = "Oracle Linux", operating_system_version = "9", state = "AVAILABLE", time_created = "2026-11-13T10:00:00Z" }
+  }
+  mock_data "oci_core_image_shapes" {
+    defaults = { image_shape_compatibilities = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", shape = "VM.Standard.A1.Flex" }] }
   }
   mock_data "oci_psql_shapes" {
     defaults = { shape_collection = [{ items = [{
-      shape                = "PostgreSQL.VM.Standard.E5.Flex", is_flexible = true,
+      id                   = "PostgreSQL.VM.Standard.E5.Flex", shape = "VM.Standard.E5.Flex", is_flexible = true,
       shape_ocpu_options   = [{ min = 1, max = 64 }],
       shape_memory_options = [{ min_in_gbs = 16, max_in_gbs = 1024, min_per_ocpu_in_gbs = 1, max_per_ocpu_in_gbs = 64 }]
     }] }] }
@@ -27,7 +31,7 @@ mock_provider "oci" {
   mock_data "oci_psql_default_configurations" {
     defaults = { default_configuration_collection = [{ items = [{
       id    = "configuration-synthetic", db_version = "18", state = "ACTIVE", is_flexible = true,
-      shape = "PostgreSQL", compatible_shapes = ["PostgreSQL.VM.Standard.E5.Flex"]
+      shape = "PostgreSQL", compatible_shapes = ["VM.Standard.E5.Flex"]
     }] }] }
   }
   mock_data "oci_psql_db_system_connection_detail" {
@@ -38,12 +42,6 @@ mock_provider "oci" {
       services = [{ id = "service-synthetic", cidr_block = "all-synthetic-services-in-oracle-services-network", name = "All SYN Services In Oracle Services Network", description = "Synthetic service" }]
     }
   }
-}
-override_module { target = module.atlas_sso }
-override_resource {
-  override_during = plan
-  target          = oci_identity_group.database_provisioners
-  values          = { id = "ocid1.group.oc1..syntheticprovisioners" }
 }
 override_resource {
   override_during = plan
@@ -56,11 +54,9 @@ override_resource {
   values          = { id = "ocid1.vault.oc1.iad.syntheticapplication", management_endpoint = "https://management.example.test" }
 }
 variables {
-  identity_domain_url      = "https://idcs-synthetic.identity.oraclecloud.com"
-  atlas_sso                = { corporate_idp_id = "dddddddddddddddddddddddddddddddd", callback_url = "https://atlas.example.test/api/auth/sso/callback" }
   hosting_compartment_ocid = "ocid1.compartment.oc1..syntheticstaging"
   database_administrator   = { username = "otm_provisioner" }
-  database                 = { backup_start_utc = "02:00", maintenance_start_utc = "SUN 04:00" }
+  database                 = { backup_start_utc = "07:00", maintenance_start_utc = "SUN 09:00" }
   oke_kubernetes_version   = "v1.37.1"
   postgresql_version       = "18"
   worker_cloud_init        = "#!/bin/bash\n# Synthetic only; no live installation.\ntrue\n"
@@ -70,7 +66,8 @@ variables {
     object_storage_namespace = "syntheticstaging"
   }
   oke = {
-    availability_domains = ["synthetic:US-ASHBURN-AD-1"]
+    node_count           = 3
+    availability_domains = ["synthetic:US-ASHBURN-AD-1", "synthetic:US-ASHBURN-AD-2", "synthetic:US-ASHBURN-AD-3"]
   }
   vcn_cidr                  = "10.80.0.0/16"
   app_ingress_allowed_cidrs = ["198.51.100.0/24", "203.0.113.7/32"]
@@ -78,8 +75,16 @@ variables {
 run "fixed_environment_network" {
   command = plan
   assert {
+    condition     = data.oci_objectstorage_namespace.target.compartment_id == null
+    error_message = "Read the caller's namespace without requiring cross-tenancy lookup permission."
+  }
+  assert {
     condition     = output.cluster.environment == "staging" && output.network.environment == "staging" && output.network.subnets.api.cidr == "10.80.1.0/24" && length(output.network.nsg_ids) == 6
     error_message = "The fixed environment root must compose its own private topology and service groups."
+  }
+  assert {
+    condition     = output.cluster.image_selection.os_major == "9" && output.cluster.kubernetes_version == "v1.37.1"
+    error_message = "Staging defaults to the approved Oracle Linux 9 family on the pinned OKE patch."
   }
 }
 run "reject_other_environment" {
@@ -135,7 +140,7 @@ run "postgres_major_reaches_private_database" {
   variables { postgresql_version = "17" }
   override_data {
     target = module.postgresql.data.oci_psql_default_configurations.available
-    values = { default_configuration_collection = [{ items = [{ id = "configuration-next", db_version = "17", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["PostgreSQL.VM.Standard.E5.Flex"] }] }] }
+    values = { default_configuration_collection = [{ items = [{ id = "configuration-next", db_version = "17", state = "ACTIVE", is_flexible = true, shape = "PostgreSQL", compatible_shapes = ["VM.Standard.E5.Flex"] }] }] }
   }
   assert {
     condition     = output.database.requested_version == "17" && output.database.environment == "staging"
@@ -157,21 +162,28 @@ run "reject_invalid_hosting_compartment" {
   expect_failures = [var.hosting_compartment_ocid]
 }
 
-# Scope the role policy to the very cluster and application Vault composed by this root.
-run "workload_identity_composition" {
+# Operator-owned database provisioning IAM stays out of the staging workflow.
+run "operator_owns_provisioning_iam" {
   command = plan
   assert {
-    condition     = output.workload_vault_access.cluster_ocid == output.cluster.id && output.workload_vault_access.application_vault_ocid == module.secrets.custody.domains["application-secrets"].vault_ocid && output.workload_vault_access.namespace == "otm-staging"
-    error_message = "Runtime Vault IAM must use the exact environment cluster and custody handoff."
+    condition     = module.secrets.custody.database_reader_policy_ocid == null
+    error_message = "Staging infrastructure must leave provisioning IAM to operator bootstrap."
   }
 }
 
 run "caddy_handoff_composition" {
   command = plan
-  variables { caddy_ingress_enabled = true }
+  variables {
+    caddy_ingress_enabled = true
+    ingress_hostname      = "staging.example.test"
+  }
   assert {
-    condition     = output.ingress.environment == var.target.environment && output.ingress.compartment_ocid == var.hosting_compartment_ocid && output.ingress.https_allowed_cidrs == var.app_ingress_allowed_cidrs
+    condition     = output.ingress.environment == var.target.environment && output.ingress.compartment_ocid == var.hosting_compartment_ocid && output.ingress.https_allowed_cidrs == var.app_ingress_allowed_cidrs && output.ingress_hostname == "staging.example.test"
     error_message = "The root must carry this environment's exact source policy and compartment."
+  }
+  assert {
+    condition     = output.database_bastion.session_ttl_seconds == 1800
+    error_message = "Verify this hosted environment’s selected database tunnel default."
   }
 }
 

@@ -8,11 +8,13 @@ import runpy
 import stat
 import tarfile
 import time
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from urllib.error import HTTPError
 
+import oci
 import pytest
 import yaml
 from cryptography.hazmat.primitives import serialization
@@ -34,6 +36,8 @@ def environment_values(environment="staging"):
         "object_storage_namespace": "synthetic",
     }
     inputs = {"target": target, "atlas_sso": {"corporate_idp_id": "d" * 32}}
+    if environment == "staging":
+        inputs["sso_identity_domain_url"] = "https://idcs-signin.identity.oraclecloud.com"
     if environment != "development":
         inputs["atlas_sso"]["callback_url"] = (
             f"https://{environment}.example.test/api/auth/sso/callback"
@@ -65,7 +69,7 @@ def environment_values(environment="staging"):
         "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "synthetic" + "-job-credential",
         "ACTIONS_RUNTIME_TOKEN": "synthetic" + "-artifact-credential",
         "OTM_HOSTING_COMPARTMENT_OCID": COMPARTMENT,
-        "OTM_ALLOWED_SOURCE_CIDRS": "192.0.2.1/32",
+        "OTM_ALLOWED_CIDRS": "192.0.2.1/32",
         "OTM_OKE_KUBERNETES_VERSION": "v1.37.1",
         "OTM_POSTGRESQL_VERSION": "16",
         "OTM_WORKER_CLOUD_INIT": "#!/bin/bash\ntrue\n",
@@ -74,6 +78,139 @@ def environment_values(environment="staging"):
         "TF_CLI_ARGS": "unapproved",
         "OCI_PRIVATE_KEY": "unapproved",
     }
+
+
+# Substitute the protected GitHub Environment only for orchestration tests, never another API.
+@pytest.fixture(autouse=True)
+def mock_hosted_variables(monkeypatch):
+    reader = module.hosted_variables
+    monkeypatch.setattr(
+        module,
+        "hosted_variables",
+        lambda values, environment: {
+            "OTM_ALLOWED_CIDRS": values["OTM_ALLOWED_CIDRS"],
+            "OTM_PUBLIC_HOSTNAME": f"{environment}.example.test",
+            "OTM_WORKER_CLOUD_INIT": values["OTM_WORKER_CLOUD_INIT"],
+            **{
+                name: values[name]
+                for name in ("OTM_STAGING_QUALIFIED_NODE_IMAGE",)
+                if name in values and environment == "staging"
+            },
+        },
+    )
+    return reader
+
+
+# Verify bounded private reads and optional staging settings without a real GitHub token.
+@pytest.mark.parametrize(
+    "missing",
+    [None, "OTM_ALLOWED_CIDRS", "OTM_WORKER_CLOUD_INIT", "OTM_STAGING_QUALIFIED_NODE_IMAGE"],
+)
+def test_read_hosted_variables(monkeypatch, capsys, mock_hosted_variables, missing):
+    secret_values = {
+        "OTM_ALLOWED_CIDRS": "192.0.2.4/32",
+        "OTM_PUBLIC_HOSTNAME": "staging.example.test",
+        "OTM_WORKER_CLOUD_INIT": "#!/bin/bash\ntrue\n",
+        "OTM_STAGING_QUALIFIED_NODE_IMAGE": '{"synthetic":true}',
+    }
+    values = environment_values() | {"OTM_HOSTED_INPUT_READER_TOKEN": "synthetic-reader"}
+
+    # Match only the exact only-read API endpoint and model GitHub's absent-variable response.
+    def read(url, headers):
+        assert url.startswith(
+            "https://api.github.com/repos/example/tenancy-manager/environments/staging/variables/"
+        )
+        assert headers["Authorization"] == "Bearer synthetic-reader"
+        name = url.rsplit("/", 1)[1]
+        if name == missing:
+            raise urllib.error.HTTPError(url, 404, "private", {}, None)
+        return {"name": name, "value": secret_values[name]}
+
+    monkeypatch.setattr(module, "request_json", read)
+    if missing == "OTM_ALLOWED_CIDRS":
+        with pytest.raises(urllib.error.HTTPError):
+            mock_hosted_variables(values, "staging")
+    else:
+        assert mock_hosted_variables(values, "staging") == {
+            key: value for key, value in secret_values.items() if key != missing
+        }
+    assert capsys.readouterr() == ("", "")
+
+
+# Hosted reads require a dedicated credential and reject malformed private responses without output.
+def test_hosted_reader_rejects_invalid_credentials_and_payload(
+    monkeypatch, mock_hosted_variables, capsys
+):
+    values = environment_values()
+    with pytest.raises(ValueError, match="HOSTED_INPUT_READER_REQUIRED"):
+        mock_hosted_variables(values, "staging")
+    values["OTM_HOSTED_INPUT_READER_TOKEN"] = "synthetic-reader"
+    request = Mock(return_value={"name": "OTM_ALLOWED_CIDRS", "value": None})
+    monkeypatch.setattr(module, "request_json", request)
+    with pytest.raises(ValueError, match="HOSTED_INPUT_INVALID"):
+        mock_hosted_variables(values, "staging")
+    assert request.call_count == 1 and capsys.readouterr() == ("", "")
+
+
+# A mismatched approved hostname stops before candidate files or provider tokens are created.
+def test_render_rejects_mismatched_hosted_callback(tmp_path):
+    values = environment_values("production")
+    inputs = module.context("production", "infrastructure", values)
+    inputs["atlas_sso"]["callback_url"] = "https://other.example.test/api/auth/sso/callback"
+    with pytest.raises(ValueError, match="HOSTED_CALLBACK_HOST_MISMATCH"):
+        module.render_inputs(tmp_path, inputs, values)
+    assert not list(tmp_path.iterdir())
+
+
+# Stage infrastructure accepts both existing sealed inputs and fresh inputs without SSO settings.
+def test_staging_infrastructure_ignores_legacy_sso_inputs(tmp_path):
+    values = environment_values()
+    original = module.context("staging", "infrastructure", values)
+    protected = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
+    assert {"atlas_sso", "sso_identity_domain_url"} <= protected.keys()
+    protected.pop("atlas_sso")
+    protected.pop("sso_identity_domain_url")
+    values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(protected)
+    revised = module.context("staging", "infrastructure", values)
+    assert original == revised == protected
+    module.render_inputs(tmp_path, revised, values)
+    rendered = json.loads((tmp_path / "inputs.tfvars.json").read_bytes())
+    assert {"atlas_sso", "sso_identity_domain_url", "identity_domain_url"}.isdisjoint(rendered)
+
+
+# A changed staging exchange origin invalidates review even with identical Terraform inputs.
+def test_staging_plan_digest_binds_exchange_origin(tmp_path):
+    values = environment_values()
+    inputs = module.context("staging", "infrastructure", values)
+    original, changed = tmp_path / "original", tmp_path / "changed"
+    original.mkdir()
+    changed.mkdir()
+    first_files, first_digest = module.render_inputs(original, inputs, values)
+    values["OTM_INFRA_IDENTITY_DOMAIN_URL"] = "https://idcs-other.identity.oraclecloud.com"
+    second_files, second_digest = module.render_inputs(changed, inputs, values)
+    assert [path.read_bytes() for path in first_files] == [
+        path.read_bytes() for path in second_files
+    ]
+    assert first_digest != second_digest
+
+
+# An omitted customization preserves OCI's default native bootstrap without a worker tfvars file.
+def test_render_hosted_without_cloud_init(tmp_path, monkeypatch):
+    values = environment_values()
+    inputs = module.context("staging", "infrastructure", values)
+    monkeypatch.setattr(
+        module,
+        "hosted_variables",
+        lambda *_: {
+            "OTM_ALLOWED_CIDRS": "192.0.2.4/32",
+            "OTM_PUBLIC_HOSTNAME": "staging.example.test",
+        },
+    )
+    files, _ = module.render_inputs(tmp_path, inputs, values)
+    assert "worker.tfvars.json" not in {path.name for path in files}
+    rendered = json.loads((tmp_path / "inputs.tfvars.json").read_text())
+    assert rendered["ingress_hostname"] == "staging.example.test"
+    assert "identity_domain_url" not in rendered
 
 
 # Opaque signatures are never treated as locally verified; the exchange response is a TLS fixture.
@@ -191,6 +328,10 @@ def test_render_inputs(tmp_path, environment):
     files, digest = module.render_inputs(tmp_path, inputs, values)
     assert len(files) == (2 if environment == "development" else 5)
     assert len(digest) == 64
+    if environment != "development":
+        assert json.loads((tmp_path / "worker.tfvars.json").read_text()) == {
+            "worker_cloud_init": values["OTM_WORKER_CLOUD_INIT"]
+        }
     assert (
         json.loads((tmp_path / "inputs.tfvars.json").read_text())["oci_auth"] == "ResourcePrincipal"
     )
@@ -201,6 +342,45 @@ def test_render_inputs(tmp_path, environment):
     }
     with pytest.raises(FileExistsError):
         module.render_inputs(tmp_path, inputs, values)
+
+
+# The protected pin is staging-only and changing it changes the plan/apply binding.
+@pytest.mark.parametrize("environment", ["development", "staging", "production"])
+def test_render_operator_image_pin(tmp_path, environment):
+    values = environment_values(environment)
+    inputs = module.context(environment, "infrastructure", values)
+    key = "OTM_STAGING_QUALIFIED_NODE_IMAGE"
+    pin = {
+        "image_ocid": "ocid1.image.oc1.iad.syntheticarmimage",
+        "image_name": "Oracle-Linux-9.8-aarch64-2026.10.16-0-OKE-1.37.1-1234",
+        "kubernetes_version": "v1.37.1",
+    }
+    values[key] = json.dumps(pin)
+    _, digest = module.render_inputs(tmp_path, inputs, values)
+    staged = json.loads((tmp_path / "inputs.tfvars.json").read_bytes())
+    if environment != "staging":
+        assert "operator_qualified_node_image" not in staged
+        return
+    assert staged["operator_qualified_node_image"] == pin
+    pin["image_ocid"] = "ocid1.image.oc1.iad.otherarmimage"
+    values[key] = json.dumps(pin)
+    changed = tmp_path / "changed"
+    changed.mkdir()
+    assert module.render_inputs(changed, inputs, values)[1] != digest
+
+
+# Malformed or ambiguous operator input stops before any private candidate files are written.
+@pytest.mark.parametrize(
+    "pin",
+    ["[]", "{}", '{"image_ocid": 99, "image_name": "name", "kubernetes_version": "v1.37.1"}'],
+)
+def test_render_rejects_invalid_operator_image_pin(tmp_path, pin):
+    values = environment_values("staging")
+    inputs = module.context("staging", "infrastructure", values)
+    values["OTM_STAGING_QUALIFIED_NODE_IMAGE"] = pin
+    with pytest.raises(ValueError, match="OPERATOR_IMAGE_PIN_INVALID"):
+        module.render_inputs(tmp_path, inputs, values)
+    assert list(tmp_path.iterdir()) == []
 
 
 # Existing files and symlink leaves are never replaced when staging private material.
@@ -444,7 +624,7 @@ def test_federation_response_guards(tmp_path, monkeypatch, fault):
 
 
 # Subprocess failures remain private and use one deadline without executing shell input.
-def test_terraform_command_and_budget(tmp_path, monkeypatch):
+def test_terraform_command_and_budget(tmp_path, monkeypatch, capsys):
     execute = Mock(
         return_value=SimpleNamespace(
             stdout=b"private-output", stderr=b"private-error", returncode=0
@@ -453,23 +633,19 @@ def test_terraform_command_and_budget(tmp_path, monkeypatch):
     monkeypatch.setattr(module.subprocess, "run", execute)
     deadline = time.monotonic() + 10
     assert (
-        module.terraform(
-            "/usr/bin/terraform", ["version", "-json"], tmp_path, {}, tmp_path, deadline
-        )
+        module.terraform("/usr/bin/terraform", ["version", "-json"], tmp_path, {}, deadline)
         == b"private-output"
     )
     assert execute.call_args.args[0] == ["/usr/bin/terraform", "version", "-json"]
     assert execute.call_args.kwargs["shell"] is False
     assert 0 < execute.call_args.kwargs["timeout"] <= 10
-    assert (tmp_path / "terraform.log").read_bytes() == b"private-error"
     execute.return_value.returncode = 1
     with pytest.raises(ValueError, match="TERRAFORM_PLAN_COMMAND_FAILED"):
-        module.terraform("/usr/bin/terraform", ["plan"], tmp_path, {}, tmp_path, deadline)
+        module.terraform("/usr/bin/terraform", ["plan"], tmp_path, {}, deadline)
     with pytest.raises(TimeoutError):
-        module.terraform(
-            "/usr/bin/terraform", ["plan"], tmp_path, {}, tmp_path, time.monotonic() - 1
-        )
-    assert (tmp_path / "terraform.log").read_bytes().count(b"private-error") == 2
+        module.terraform("/usr/bin/terraform", ["plan"], tmp_path, {}, time.monotonic() - 1)
+    assert not list(tmp_path.iterdir())
+    assert capsys.readouterr() == ("", "")
 
 
 # Only complete known action shapes are summarized; raw resource identities never leave the plan.
@@ -579,6 +755,82 @@ def test_private_plan_upload(tmp_path, monkeypatch, fault):
     assert constructor.call_args.kwargs["log_requests"] is False
 
 
+# The producer must reject SSO creation and orphaned SSO state before it can publish a plan.
+@pytest.mark.parametrize(
+    "resource",
+    [
+        {
+            "type": "oci_identity_domains_app",
+            "address": "oci_identity_domains_app.browser",
+            "actions": ["create"],
+        },
+        {
+            "type": "oci_identity_domains_grant",
+            "address": "module.application.oci_identity_domains_grant.browser",
+            "actions": ["no-op"],
+        },
+        {
+            "type": "oci_identity_group",
+            "address": "module.atlas_sso[0].oci_identity_group.users",
+            "actions": ["delete"],
+        },
+        {
+            "type": "oci_identity_group",
+            "address": "oci_identity_group.users",
+            "previous_address": "module.atlas_sso.oci_identity_group.users",
+            "actions": ["no-op"],
+        },
+    ],
+)
+def test_staging_plan_stops_before_publishing_application_identity(tmp_path, monkeypatch, resource):
+    values = environment_values("staging")
+    monkeypatch.setattr(module, "checked_source", Mock(return_value="/usr/bin/terraform"))
+    monkeypatch.setattr(module, "federate", Mock(return_value={}))
+    monkeypatch.setattr(module, "plan_storage", Mock())
+    monkeypatch.setattr(module, "initialize_terraform", Mock(return_value={}))
+    actions = resource["actions"]
+    plan = {
+        "resource_changes": [
+            {
+                "mode": "managed",
+                "address": resource["address"],
+                "type": resource["type"],
+                "change": {"actions": actions},
+                **(
+                    {"previous_address": resource["previous_address"]}
+                    if "previous_address" in resource
+                    else {}
+                ),
+            }
+        ]
+    }
+    upload = Mock()
+    monkeypatch.setattr(module, "terraform", Mock(side_effect=[b"", module.canonical(plan)]))
+    monkeypatch.setattr(module, "upload_plan", upload)
+    with pytest.raises(module.PlanStageError, match="plan_receipt") as error:
+        module.prepare_plan("staging", "infrastructure", values)
+    assert str(error.value.__cause__) == "STAGING_APPLICATION_IDENTITY_OUTSIDE_INFRASTRUCTURE"
+    upload.assert_not_called()
+
+
+# Refuse creating or deleting operator-owned IAM, including stale records from earlier plans.
+@pytest.mark.parametrize("kind", ["oci_identity_group", "oci_identity_policy"])
+@pytest.mark.parametrize("actions", [["create"], ["delete"]])
+def test_staging_scope_excludes_provisioning_iam(kind, actions):
+    plan = {
+        "resource_changes": [
+            {
+                "mode": "managed",
+                "type": kind,
+                "address": f"{kind}.provisioning",
+                "change": {"actions": actions},
+            }
+        ]
+    }
+    with pytest.raises(ValueError, match="OUTSIDE_INFRASTRUCTURE"):
+        module.validate_staging_infrastructure_scope(plan, "staging")
+
+
 # Drive actual rendering, federation/file custody, tar creation and cleanup with only remote effects
 # mocked.
 @pytest.mark.parametrize(
@@ -610,7 +862,8 @@ def test_prepare_full_plan(monkeypatch, environment, component, fault):
     monkeypatch.setattr(module, "plan_storage", bucket_preflight)
 
     # Assert the real orchestration's command arguments and create only a synthetic binary plan.
-    def fake_terraform(executable, arguments, root, child_env, directory, deadline):
+    def fake_terraform(executable, arguments, root, child_env, deadline):
+        directory = Path(child_env["TF_DATA_DIR"]).parent
         assert (
             executable == "/usr/bin/terraform"
             and root == module.ROOT / "infra/environments" / environment / component
@@ -629,6 +882,7 @@ def test_prepare_full_plan(monkeypatch, environment, component, fault):
                 {"terraform_version": "1.0.0" if fault == "version" else "1.15.5"}
             ).encode()
         if arguments[0] == "plan":
+            assert ("-json" in arguments) == (environment in {"development", "staging"})
             if fault == "plan":
                 raise ValueError("TERRAFORM_PLAN_COMMAND_FAILED")
             (directory / "plan.tfplan").write_bytes(b"synthetic-plan")
@@ -744,6 +998,145 @@ def test_cli_federation_failure_stage(monkeypatch, capsys, responses, stage, htt
     )
 
 
+# The protected staging probe exchanges credentials while the plan gate is off and uses no writes.
+def test_verify_staging_exchange_checks_only_private_state(monkeypatch):
+    values = environment_values()
+    values["OTM_INFRASTRUCTURE_ENABLED"] = "false"
+    source = Mock()
+    federation = Mock(return_value={"synthetic": "credentials"})
+    client = Mock()
+    client.get_bucket.side_effect = oci.exceptions.ServiceError(
+        404, "NotAuthorizedOrNotFound", {}, ""
+    )
+    storage = Mock(return_value=(client, "synthetic", "otm-staging-tfstate"))
+    monkeypatch.setattr(module, "checked_source", source)
+    monkeypatch.setattr(module, "federate", federation)
+    monkeypatch.setattr(module, "plan_storage", storage)
+
+    assert (
+        module.verify_staging_exchange("staging", "infrastructure", values)["status"] == "verified"
+    )
+    source.assert_called_once_with(values)
+    federation.assert_called_once()
+    storage.assert_called_once()
+    assert client.mock_calls == [call.get_bucket("synthetic", "otm-development-tfstate")]
+    assert not federation.call_args.args[0].exists()
+
+    catalog = Mock(return_value={"get_tenancy": {"status": 404}})
+    monkeypatch.setattr(module, "staging_catalog_checks", catalog)
+    report = module.verify_staging_exchange("staging", "infrastructure", values, catalog=True)
+    assert report["status"] == "diagnosed"
+    assert report["catalog"] == {"get_tenancy": {"status": 404}}
+    catalog.assert_called_once_with(
+        {"synthetic": "credentials"},
+        json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])["target"],
+        COMPARTMENT,
+        values["OTM_OKE_KUBERNETES_VERSION"],
+    )
+
+    client.get_bucket.side_effect = None
+    with pytest.raises(module.PlanStageError, match="state_isolation"):
+        module.verify_staging_exchange("staging", "infrastructure", values)
+
+    client.get_bucket.side_effect = oci.exceptions.ServiceError(429, "TooManyRequests", {}, "")
+    with pytest.raises(module.PlanStageError, match="state_isolation") as error:
+        module.verify_staging_exchange("staging", "infrastructure", values)
+    assert error.value.http_status == 429
+
+
+# The catalog probe emits fixed outcomes and uses the approved compartment only for scoped reads.
+def test_staging_catalog_checks_hide_private_oci_details(monkeypatch, tmp_path):
+    identity, oke, database = Mock(), Mock(), Mock()
+    identity.get_tenancy.return_value.status = 200
+    identity.get_compartment.side_effect = oci.exceptions.RequestException(
+        "private transport error"
+    )
+    oke.get_node_pool_options.side_effect = oci.exceptions.ServiceError(
+        400,
+        "RelatedResourceNotAuthorizedOrNotFound",
+        {},
+        "Unable to retrieve required tenancy details in private.example",
+    )
+    database.list_shapes.side_effect = [
+        oci.exceptions.ServiceError(404, "unpublished-code", {}, "private reason"),
+        SimpleNamespace(status=200),
+    ]
+    token_path = tmp_path / "rpst"
+    token_path.write_text("synthetic")
+    read_key = Mock()
+    signer = Mock()
+    monkeypatch.setattr(module.oci.signer, "load_private_key_from_file", read_key)
+    monkeypatch.setattr(module.oci.auth.signers, "SecurityTokenSigner", signer)
+    monkeypatch.setattr(module.oci.identity, "IdentityClient", Mock(return_value=identity))
+    monkeypatch.setattr(
+        module.oci.container_engine, "ContainerEngineClient", Mock(return_value=oke)
+    )
+    monkeypatch.setattr(module.oci.psql, "PostgresqlClient", Mock(return_value=database))
+    assert module.staging_catalog_checks(
+        {
+            "OCI_RESOURCE_PRINCIPAL_RPST": str(token_path),
+            "OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM": "key",
+        },
+        {"region": "us-ashburn-1", "tenancy_ocid": TENANCY},
+        COMPARTMENT,
+        "v1.37.1",
+    ) == {
+        "get_tenancy": {"status": 200},
+        "get_compartment": {"status": "transport_error"},
+        "get_node_pool_options": {
+            "status": 400,
+            "code": "RelatedResourceNotAuthorizedOrNotFound",
+            "reason": "oke_tenancy_details",
+        },
+        "list_postgres_shapes_scoped": {"status": 404, "code": "other"},
+        "list_postgres_shapes_regional": {"status": 200},
+    }
+    read_key.assert_called_once_with("key")
+    signer.assert_called_once_with("synthetic", read_key.return_value)
+    identity.get_tenancy.assert_called_once_with(tenancy_id=TENANCY)
+    identity.get_compartment.assert_called_once_with(compartment_id=COMPARTMENT)
+    oke.get_node_pool_options.assert_called_once_with(
+        node_pool_option_id="all",
+        compartment_id=COMPARTMENT,
+        node_pool_k8s_version="v1.37.1",
+        node_pool_os_arch="AARCH64",
+        should_list_all_patch_versions=True,
+    )
+    assert database.mock_calls == [
+        call.list_shapes(compartment_id=COMPARTMENT, id="PostgreSQL.VM.Standard.E5.Flex"),
+        call.list_shapes(id="PostgreSQL.VM.Standard.E5.Flex"),
+    ]
+
+
+# Exercise the real SDK dispatch layer so a 401 cannot refresh and resend a catalog read.
+def test_staging_catalog_401_has_one_send_per_read(monkeypatch, tmp_path):
+    token = tmp_path / "rpst"
+    token.write_text("synthetic-token")
+    key = tmp_path / "private.pem"
+    key.write_bytes(module.signing_pair()[0])
+    send = Mock(side_effect=oci.exceptions.ServiceError(401, "NotAuthenticated", {}, "private"))
+    monkeypatch.setattr(oci.base_client.BaseClient, "request", send)
+    result = module.staging_catalog_checks(
+        {"OCI_RESOURCE_PRINCIPAL_RPST": str(token), "OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM": str(key)},
+        {"region": "us-ashburn-1", "tenancy_ocid": TENANCY},
+        COMPARTMENT,
+        "v1.37.1",
+    )
+    assert send.call_count == len(result) == 5
+    assert all(row == {"status": 401, "code": "NotAuthenticated"} for row in result.values())
+
+
+# Non-staging and unprotected workflow runs cannot use the verification-only bypass.
+@pytest.mark.parametrize(
+    ("environment", "ref"), [("development", "refs/heads/master"), ("staging", "refs/heads/topic")]
+)
+def test_verify_exchange_requires_exact_staging_workflow(environment, ref):
+    values = environment_values(environment)
+    values["GITHUB_REF"] = ref
+    with pytest.raises(module.PlanStageError, match="workflow_preflight"):
+        module.verify_staging_exchange(environment, "infrastructure", values)
+
+
 # CLI errors expose one fixed diagnostic rather than provider messages or credential values.
 def test_cli_and_entrypoint(monkeypatch, capsys):
     prepare = Mock(side_effect=RuntimeError("private credential and provider details"))
@@ -794,13 +1187,25 @@ def test_workflow_contract(environment):
     assert 'case "$OTM_OPERATION" in' in final["run"]
     assert f"otm.infrastructure_plan --environment {environment}" in final["run"]
     assert f"otm.infrastructure_apply --environment {environment}" in final["run"]
-    assert final["run"].count("--component infrastructure") == 2
+    assert final["run"].count("--component infrastructure") == (
+        4 if environment == "staging" else 2
+    )
     assert (
         final["env"]["OTM_INFRASTRUCTURE_INPUTS_JSON"]
         == "${{ secrets.OTM_INFRASTRUCTURE_INPUTS_JSON }}"
     )
+    # Actions prints step variables before execution. Fetch sensitive inputs only inside Python.
+    for key in ("OTM_ALLOWED_CIDRS", "OTM_WORKER_CLOUD_INIT"):
+        assert key not in path.read_text()
+    assert final["env"]["OTM_HOSTED_INPUT_READER_TOKEN"] == (
+        "${{ secrets.OTM_HOSTED_INPUT_READER_TOKEN }}"
+    )
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
-    assert inputs["operation"]["options"] == ["plan", "apply"]
+    assert inputs["operation"]["options"] == (
+        ["plan", "verify-exchange", "verify-catalog", "apply"]
+        if environment == "staging"
+        else ["plan", "apply"]
+    )
     assert inputs["operation"]["default"] == "plan"
     assert inputs["plan_run_id"]["type"] == "string"
     assert inputs["reviewed_plan_sha256"]["type"] == "string"
@@ -820,7 +1225,6 @@ def test_workflow_contract(environment):
         "OTM_INFRA_IDENTITY_DOMAIN_URL",
         "OTM_INFRA_CLIENT_ID",
         "OTM_HOSTING_COMPARTMENT_OCID",
-        "OTM_ALLOWED_SOURCE_CIDRS",
     ):
         assert final["env"][field] == "${{ secrets." + field + " }}"
     assert all("${{" not in step.get("run", "") for step in job["steps"])
@@ -931,10 +1335,21 @@ def test_group_import_summary(fault):
         }
 
 
-# Staging and production create the DB credential and accept exactly the installation callback.
-@pytest.mark.parametrize("fault", ["credential", "url", "adoption", "app_group", "vault"])
-def test_fresh_hosted_inputs_guard(fault):
-    values = environment_values()
+# Both hosted roots generate the DB credential; production still validates its application inputs.
+@pytest.mark.parametrize(
+    ("environment", "fault"),
+    [
+        ("staging", "credential"),
+        ("staging", "vault"),
+        ("production", "credential"),
+        ("production", "url"),
+        ("production", "adoption"),
+        ("production", "app_group"),
+        ("production", "vault"),
+    ],
+)
+def test_fresh_hosted_inputs_guard(environment, fault):
+    values = environment_values(environment)
     inputs = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
     if fault == "credential":
         inputs["database_administrator"]["password"] = "synthetic"
@@ -948,7 +1363,7 @@ def test_fresh_hosted_inputs_guard(fault):
         inputs["application_vault_ocid"] = "ocid1.vault.oc1.iad.synthetic"
     values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(inputs)
     with pytest.raises(ValueError):
-        module.context("staging", "infrastructure", values)
+        module.context(environment, "infrastructure", values)
 
 
 # The existing group is a migration input only, and it must be a single native group OCID.
@@ -1011,12 +1426,29 @@ def test_group_read_checks(monkeypatch):
     assert checks["native_list_groups"] == "error" and checks["domain_list_groups"] == "mismatch"
 
 
-# A failed development plan exposes only recognized metadata across concurrent provider errors.
-def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
+# Both planning and applying emit only recognized metadata from concurrent provider errors.
+@pytest.mark.parametrize("command", ["plan", "apply"])
+def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys, command):
     address = "module.atlas_sso.oci_identity_domains_grant.atlas_assignment"
     diagnostics = [
         (address, "403-Forbidden, private value", "Operation Name: GetGrant "),
+        (
+            "module.network.oci_core_nat_gateway.private",
+            "400-InvalidParameter, private provider detail",
+            "Operation Name: CreateNatGateway",
+        ),
         ("unpublished-address", "Http Status Code: 404. private", "Operation Name: Unpublished"),
+        (
+            "module.oke.data.oci_containerengine_node_pool_option.supported",
+            "403-Forbidden, private value",
+            "Operation Name: GetNodePoolOptions",
+        ),
+        (
+            'module.oke.data.oci_core_image.node["private-image-id"]',
+            "404-NotFound, private value",
+            "Operation Name: GetImage",
+        ),
+        ("unpublished-address", "Invalid value for input variable", "Private Terraform expression"),
     ]
     events = [
         json.dumps(
@@ -1027,6 +1459,12 @@ def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
                     "summary": summary,
                     "detail": detail,
                     "address": addr,
+                    "range": {
+                        "filename": "../../../modules/postgresql/main.tf"
+                        if summary == "Invalid value for input variable"
+                        else "/private/path.tf",
+                        "start": {"line": 15},
+                    },
                 },
             }
         ).encode()
@@ -1039,16 +1477,37 @@ def test_sanitized_plan_failure(tmp_path, monkeypatch, capsys):
         Mock(return_value=SimpleNamespace(stdout=output, stderr=b"private-stderr", returncode=1)),
     )
     with pytest.raises(ValueError, match="TERRAFORM_PLAN_COMMAND_FAILED"):
-        module.terraform(
-            "terraform", ["plan", "-json"], tmp_path, {}, tmp_path, time.monotonic() + 5
-        )
+        module.terraform("terraform", [command, "-json"], tmp_path, {}, time.monotonic() + 5)
     assert json.loads(capsys.readouterr().out) == {
-        "terraform_plan_errors": [
+        f"terraform_{command}_errors": [
             {"resource": address, "operation": "GetGrant", "http_status": 403},
+            {
+                "resource": "module.network.oci_core_nat_gateway.private",
+                "operation": "CreateNatGateway",
+                "http_status": 400,
+            },
+            {
+                "resource": "module.oke.data.oci_containerengine_node_pool_option.supported",
+                "operation": "GetNodePoolOptions",
+                "http_status": 403,
+            },
+            {
+                "resource": "module.oke.data.oci_core_image.node",
+                "operation": "GetImage",
+                "http_status": 404,
+            },
+            {
+                "resource": "unknown",
+                "operation": "unknown",
+                "http_status": None,
+                "kind": "invalid_input",
+                "source": "modules/postgresql/main.tf",
+                "line": 15,
+            },
             {"resource": "unknown", "operation": "unknown", "http_status": 404},
         ]
     }
-    assert (tmp_path / "terraform.log").read_bytes() == b"private-stderr"
+    assert not list(tmp_path.iterdir())
 
 
 # Only a protected development boolean can enable the existing federated-user permission.

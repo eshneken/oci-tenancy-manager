@@ -217,7 +217,9 @@ def test_directory_must_be_explicit_and_private(tmp_path):
     root = tmp_path.resolve() / "private"
     with pytest.raises(FileNotFoundError):
         SimulatedRecoveryPasswords(root)
-    root.mkdir(mode=0o755)
+    root.mkdir()
+    # mkdir filters requested permissions through the invoking process's umask.
+    root.chmod(0o755)
     with pytest.raises(ValueError):
         SimulatedRecoveryPasswords(root)
 

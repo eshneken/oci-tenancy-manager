@@ -44,6 +44,40 @@ pytestmark = pytest.mark.postgres
 PROJECT = Path(__file__).resolve().parents[2]
 
 
+# Run each mocked OCI presentation spec independently against the built frontend.
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "oci-onboarding",
+        "automation-replacement-refresh",
+        "oci-recovery-repair",
+        "oci-shared-member",
+        "oci-tenancy-deletion",
+    ],
+)
+def test_oci_browser_fixtures(spec, tmp_path):
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith(("PG", "OTM_"))
+    }
+    result = subprocess.run(
+        [
+            "npm",
+            "run",
+            "test:ui",
+            "--",
+            f"e2e/{spec}.spec.ts",
+            "--output",
+            str(tmp_path / "results"),
+        ],
+        cwd=PROJECT / "frontend",
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 # Launch the actual factory with a restricted SQL role and synthetic seed held only in private temp.
 def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
     root = tmp_path / "browser"
@@ -274,11 +308,6 @@ def test_real_https_browser_login_directory_and_logout(pg_engine, tmp_path):
                 "e2e/corporate-sign-in.spec.ts",
                 "e2e/administrator-onboarding.spec.ts",
                 "e2e/oci-discovery.spec.ts",
-                "e2e/oci-onboarding.spec.ts",
-                "e2e/automation-replacement-refresh.spec.ts",
-                "e2e/oci-recovery-repair.spec.ts",
-                "e2e/oci-shared-member.spec.ts",
-                "e2e/oci-tenancy-deletion.spec.ts",
             ],
             cwd=PROJECT / "frontend",
             env=environment,

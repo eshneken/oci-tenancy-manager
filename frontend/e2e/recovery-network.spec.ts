@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {test,expect} from "@playwright/test";
 import {createHmac} from "node:crypto";
 import {resolve} from "node:path";
@@ -53,9 +54,9 @@ test("repair owned recovery networks through the real API and native worker",asy
    await modal.getByRole("heading",{name:"Repair approved recovery networks",exact:true}).scrollIntoViewIfNeeded();
    const box=await modal.boundingBox();expect(box).not.toBeNull();
    expect(box!.x).toBeGreaterThanOrEqual(0);expect(box!.x+box!.width).toBeLessThanOrEqual(width);
-   await page.screenshot({path:resolve(".local-dev/browser",`recovery-network-preview-${width}.png`),fullPage:false});
+   await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`recovery-network-preview-${width}.png`),fullPage:false});
    await submit.scrollIntoViewIfNeeded();await expect(submit).toBeVisible();
-   await page.screenshot({path:resolve(".local-dev/browser",`recovery-network-actions-${width}.png`),fullPage:false});
+   await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`recovery-network-actions-${width}.png`),fullPage:false});
  }
  await page.setViewportSize({width:1280,height:900});
  await consent.check();await submit.click();

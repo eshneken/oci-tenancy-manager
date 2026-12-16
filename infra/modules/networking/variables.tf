@@ -32,9 +32,9 @@ variable "vcn_cidr" {
   }
 }
 
-# Render only from OTM_ALLOWED_SOURCE_CIDRS; first hosted topology deliberately has no IPv6.
+# Render only from OTM_ALLOWED_CIDRS; first hosted topology deliberately has no IPv6.
 variable "app_ingress_allowed_cidrs" {
-  description = "Required 1-64 canonical IPv4 source networks, <=4096 serialized bytes, ORed for TCP443 only."
+  description = "Required 1-64 canonical IPv4 source networks, <=4096 serialized bytes, used for HTTPS, Kubernetes API and optional Bastion client access."
   type        = set(string)
   validation {
     condition     = length(var.app_ingress_allowed_cidrs) >= 1 && length(var.app_ingress_allowed_cidrs) <= 64 && length(jsonencode(var.app_ingress_allowed_cidrs)) <= 4096
@@ -102,4 +102,12 @@ variable "caddy_ingress_enabled" {
   type        = bool
   default     = false
   description = "Enable the approved HTTP-01/public80 and source-restricted443 Caddy network handoff."
+}
+
+# Optional private database operator entry point. Sessions are created separately by operators.
+variable "database_bastion_enabled" {
+  description = "Create a PostgreSQL Bastion for short-lived sessions from approved source CIDRs."
+  type        = bool
+  default     = false
+  nullable    = false
 }

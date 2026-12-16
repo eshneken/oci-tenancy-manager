@@ -9,6 +9,6 @@ output "custody" {
       vault_ocid       = oci_kms_vault.domain[domain].id
       key_ocid         = oci_kms_key.domain[domain].id
     } }
-    database_reader_policy_ocid = oci_identity_policy.database_reader.id
+    database_reader_policy_ocid = one(oci_identity_policy.database_reader[*].id)
   }
 }

@@ -14,10 +14,7 @@ terraform {
 
 locals {
   repository_name = split("/", var.repository)[1]
-  secret_names = setunion(
-    toset(["OTM_INFRASTRUCTURE_INPUTS_JSON", "OTM_INFRA_IDENTITY_DOMAIN_URL", "OTM_INFRA_CLIENT_ID", "OTM_INFRA_CLIENT_SECRET", "OTM_HOSTING_COMPARTMENT_OCID"]),
-    var.environment == "development" ? toset([]) : toset(["OTM_ALLOWED_SOURCE_CIDRS", "OTM_WORKER_CLOUD_INIT"])
-  )
+  secret_names    = toset(["OTM_INFRASTRUCTURE_INPUTS_JSON", "OTM_INFRA_IDENTITY_DOMAIN_URL", "OTM_INFRA_CLIENT_ID", "OTM_INFRA_CLIENT_SECRET", "OTM_HOSTING_COMPARTMENT_OCID"])
 }
 
 # A repository renamed/transferred since bootstrap must never receive environment credentials by name.

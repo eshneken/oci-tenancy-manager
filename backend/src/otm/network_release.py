@@ -30,7 +30,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True, metavar="PRIVATE_TFVARS_JSON")
     options = parser.parse_args(argv)
     try:
-        policy = render_network_inputs(options.output, os.environ.get("OTM_ALLOWED_SOURCE_CIDRS"))
+        policy = render_network_inputs(options.output, os.environ.get("OTM_ALLOWED_CIDRS"))
     except Exception:
         print("NETWORK_INPUTS_REJECTED")
         return 1

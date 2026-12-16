@@ -42,6 +42,7 @@ HOSTED_FIELDS = BASE_FIELDS | {
     "qualified_node_image",
     "smtp_egress",
     "caddy_ingress_enabled",
+    "database_bastion_enabled",
 }
 GROUP_OCID = re.compile(r"ocid1[.]group[.]oc1[.][a-z0-9-]*[.][a-z0-9]{1,220}")
 
@@ -107,15 +108,19 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
-# Require the fixed workflow/environment and explicit enablement before generating or fetching
-# secrets.
-def context(environment, component, values):
-    if environment not in ENVIRONMENTS or component != COMPONENT:
+# Require the fixed workflow and environment. Only the read-only staging exchange check can
+# run before an operator enables infrastructure planning.
+def context(environment, component, values, *, verify_exchange=False):
+    if (
+        environment not in ENVIRONMENTS
+        or component != COMPONENT
+        or (verify_exchange and environment != "staging")
+    ):
         raise ValueError("FIXED_INFRASTRUCTURE_TARGET_REQUIRED")
     repository = values.get("GITHUB_REPOSITORY", "")
     source = values.get("GITHUB_SHA", "")
     if (
-        values.get("OTM_INFRASTRUCTURE_ENABLED") != "true"
+        (not verify_exchange and values.get("OTM_INFRASTRUCTURE_ENABLED") != "true")
         or values.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
         or values.get("GITHUB_REF") != "refs/heads/master"
         or re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None
@@ -132,6 +137,8 @@ def context(environment, component, values):
         if environment == "development"
         else HOSTED_FIELDS | {"application_tenancy_onboarding"}
     )
+    if environment == "staging":
+        fields |= {"sso_identity_domain_url"}
     if not isinstance(inputs, dict) or not inputs or inputs.keys() - fields:
         raise ValueError("INFRASTRUCTURE_INPUT_FIELDS_REJECTED")
     if (
@@ -157,6 +164,16 @@ def context(environment, component, values):
         or re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,254}", target["object_storage_namespace"]) is None
     ):
         raise ValueError("INFRASTRUCTURE_TARGET_REJECTED")
+    if environment != "development":
+        admin = inputs.get("database_administrator")
+        if not isinstance(admin, dict) or admin.keys() != {"username"}:
+            raise ValueError("HOSTED_DATABASE_ADMINISTRATOR_REQUIRED")
+    if environment == "staging":
+        # Existing sealed inputs may still carry app settings. Exclude them from the staging
+        # Terraform inputs so infrastructure planning needs only the workflow exchange identity.
+        inputs.pop("sso_identity_domain_url", None)
+        inputs.pop("atlas_sso", None)
+        return inputs
     refs = inputs.get("atlas_sso")
     if (
         not isinstance(refs, dict)
@@ -183,9 +200,6 @@ def context(environment, component, values):
             )
         ):
             raise ValueError("ATLAS_SSO_REFERENCES_REQUIRED")
-        admin = inputs.get("database_administrator")
-        if not isinstance(admin, dict) or admin.keys() != {"username"}:
-            raise ValueError("HOSTED_DATABASE_ADMINISTRATOR_REQUIRED")
     return inputs
 
 
@@ -319,29 +333,87 @@ def federate(directory, target, environment, values, *, lifetime_minutes=60):
     }
 
 
+# Fetch operator-visible values from a fixed GitHub API endpoint without expanding them in a step.
+# Missing cloud-init or a staging image pin is allowed; other failed reads stop the plan.
+def hosted_variables(values, environment):
+    token = values.get("OTM_HOSTED_INPUT_READER_TOKEN", "")
+    if not token or len(token) > 8192 or any(char.isspace() for char in token):
+        raise ValueError("HOSTED_INPUT_READER_REQUIRED")
+    prefix = f"https://api.github.com/repos/{values['GITHUB_REPOSITORY']}/environments/{environment}/variables/"
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    inputs = {}
+    optional = ("OTM_WORKER_CLOUD_INIT",)
+    if environment == "staging":
+        optional += ("OTM_STAGING_QUALIFIED_NODE_IMAGE",)
+    for name in ("OTM_ALLOWED_CIDRS", "OTM_PUBLIC_HOSTNAME", *optional):
+        try:
+            result = request_json(prefix + name, headers)
+        except urllib.error.HTTPError as error:
+            if name in optional and error.code == 404:
+                continue
+            raise
+        if (
+            not isinstance(result, dict)
+            or result.get("name") != name
+            or not isinstance(value := result.get("value"), str)
+            or not value
+        ):
+            raise ValueError("HOSTED_INPUT_INVALID")
+        inputs[name] = value
+    return inputs
+
+
 # Reuse existing private renderers; caller JSON cannot override auth, versions, compartment or
 # cloud-init.
 def render_inputs(directory, inputs, values):
+    environment = inputs["target"]["environment"]
     candidate = {**inputs, "oci_auth": "ResourcePrincipal"}
-    candidate["identity_domain_url"] = values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
+    if environment != "development":
+        hosted = hosted_variables(values, environment)
+        operator_pin = hosted.get("OTM_STAGING_QUALIFIED_NODE_IMAGE")
+        if environment == "staging" and operator_pin is not None:
+            pin = decode_json(operator_pin.encode(), limit=1024)
+            if not isinstance(pin, dict) or set(pin) != {
+                "image_ocid",
+                "image_name",
+                "kubernetes_version",
+            }:
+                raise ValueError("OPERATOR_IMAGE_PIN_INVALID")
+            if any(not isinstance(value, str) or not value for value in pin.values()):
+                raise ValueError("OPERATOR_IMAGE_PIN_INVALID")
+            candidate["operator_qualified_node_image"] = pin
+        hostname = hosted["OTM_PUBLIC_HOSTNAME"]
+        if environment == "production" and (
+            inputs["atlas_sso"]["callback_url"] != f"https://{hostname}/api/auth/sso/callback"
+        ):
+            raise ValueError("HOSTED_CALLBACK_HOST_MISMATCH")
+        candidate["ingress_hostname"] = hostname
+    if environment != "staging":
+        candidate["identity_domain_url"] = values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
     private_write(directory / "inputs.tfvars.json", canonical(candidate))
     render_hosting_input(
         directory / "hosting.tfvars.json", values.get("OTM_HOSTING_COMPARTMENT_OCID")
     )
-    if inputs["target"]["environment"] != "development":
-        render_network_inputs(
-            directory / "network.tfvars.json", values.get("OTM_ALLOWED_SOURCE_CIDRS")
-        )
+    if environment != "development":
+        render_network_inputs(directory / "network.tfvars.json", hosted["OTM_ALLOWED_CIDRS"])
         render_platform_versions(
             directory / "versions.tfvars.json",
             values.get("OTM_OKE_KUBERNETES_VERSION"),
             values.get("OTM_POSTGRESQL_VERSION"),
         )
-        render_worker_inputs(directory / "worker.tfvars.json", values.get("OTM_WORKER_CLOUD_INIT"))
+        if "OTM_WORKER_CLOUD_INIT" in hosted:
+            render_worker_inputs(directory / "worker.tfvars.json", hosted["OTM_WORKER_CLOUD_INIT"])
     files = sorted(directory.glob("*.tfvars.json"))
-    digest = hashlib.sha256(
-        canonical({path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files})
-    ).hexdigest()
+    context_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+    if environment == "staging":
+        context_hashes["staging-exchange-origin"] = hashlib.sha256(
+            values["OTM_INFRA_IDENTITY_DOMAIN_URL"].encode()
+        ).hexdigest()
+    digest = hashlib.sha256(canonical(context_hashes)).hexdigest()
     return files, digest
 
 
@@ -368,8 +440,25 @@ def terraform_environment(directory, credentials, values):
 
 
 # Only repository-defined addresses and public SDK operation names may enter CI logs.
-_DEV_ADDRESSES = {
+_PLAN_DIAGNOSTIC_ADDRESSES = {
     "oci_identity_policy.runtime_application",
+    "oci_identity_group.database_provisioners",
+    "module.network.oci_core_nat_gateway.private",
+    "module.network.oci_core_service_gateway.regional",
+    "module.secrets.oci_identity_policy.database_reader",
+    "module.workload_vault_access.oci_identity_policy.application",
+    "data.oci_objectstorage_namespace.target",
+    "module.network.data.oci_core_services.regional",
+    "module.network.oci_bastion_bastion.database[0]",
+    "module.oke.data.oci_containerengine_cluster_option.supported",
+    "module.oke.data.oci_containerengine_node_pool_option.supported",
+    "module.oke.data.oci_containerengine_node_pool_option.supported[0]",
+    "module.oke.data.oci_identity_availability_domains.hosting",
+    "module.oke.oci_containerengine_cluster.app",
+    "module.oke.oci_containerengine_node_pool.workers",
+    "module.postgresql.data.oci_psql_shapes.available",
+    "module.postgresql.data.oci_psql_default_configurations.available",
+    "module.postgresql.oci_psql_db_system.app",
     "data.oci_identity_domains_groups.local_application",
     "oci_kms_key.application_software",
     "oci_kms_vault.application",
@@ -387,8 +476,30 @@ _DEV_ADDRESSES = {
         for name in ("idp", "signon")
     ),
 }
-_DEV_READS = {
+# Image data sources are keyed by OCI IDs. Report their static address and discard the key.
+_PLAN_DIAGNOSTIC_IMAGE_ADDRESSES = {
+    "module.oke.data.oci_core_image.node",
+    "module.oke.data.oci_core_image_shapes.node",
+}
+_PLAN_DIAGNOSTIC_OPERATIONS = {
+    "CreateNatGateway",
+    "CreateServiceGateway",
+    "CreateGroup",
+    "CreatePolicy",
+    "CreateCluster",
+    "CreateNodePool",
+    "CreateDbSystem",
+    "CreateBastion",
     "GetGroup",
+    "GetNamespace",
+    "GetClusterOptions",
+    "GetNodePoolOptions",
+    "GetImage",
+    "ListImageShapeCompatibilityEntries",
+    "ListAvailabilityDomains",
+    "ListServices",
+    "ListShapes",
+    "ListDefaultConfigurations",
     "ListGroups",
     "GetApp",
     "GetGrant",
@@ -399,6 +510,39 @@ _DEV_READS = {
     "GetKey",
     "ListKeyVersions",
     "GetKeyVersion",
+}
+
+_PLAN_DIAGNOSTIC_KINDS = {
+    "Invalid value for input variable": "invalid_input",
+    "Invalid value for variable": "invalid_input",
+    "No value for required variable": "missing_input",
+    "Reference to undeclared input variable": "undeclared_input",
+    "Resource precondition failed": "precondition",
+    "Resource postcondition failed": "postcondition",
+    "Invalid function argument": "invalid_function_argument",
+    "Invalid combination of arguments": "invalid_arguments",
+    "Unsupported argument": "unsupported_argument",
+    "Invalid for_each argument": "invalid_for_each",
+    "Invalid count argument": "invalid_count",
+    "Error acquiring the state lock": "state_lock",
+    "Invalid index": "invalid_index",
+}
+
+# Only reviewed relative Terraform paths can appear in public diagnostics.
+_PLAN_DIAGNOSTIC_FILES = {
+    "atlas-sso.tf": "atlas-sso.tf",
+    "main.tf": "main.tf",
+    "security.tf": "security.tf",
+    "variables.tf": "variables.tf",
+    **{
+        f"../../../modules/{name}/{filename}": f"modules/{name}/{filename}"
+        for name, filenames in {
+            "networking": ("main.tf", "database-bastion.tf", "oke-rules.tf"),
+            "oke": ("main.tf", "image.tf"),
+            "postgresql": ("main.tf",),
+        }.items()
+        for filename in filenames
+    },
 }
 
 
@@ -422,21 +566,50 @@ def plan_diagnostics(output):
         operation = re.search(r"(?m)^Operation Name:[ \t]*(\w+)[ \t]*$", message)
         status = re.search(r"(?m)^([45][0-9]{2})-|Http Status Code: ([45][0-9]{2})[.]", message)
         addr = diag.get("address")
+        safe_address = "unknown"
+        if isinstance(addr, str):
+            image_address = addr.partition("[")[0]
+            if image_address in _PLAN_DIAGNOSTIC_IMAGE_ADDRESSES:
+                safe_address = image_address
+            elif addr in _PLAN_DIAGNOSTIC_ADDRESSES:
+                safe_address = addr
+        summary = diag.get("summary")
+        kind = _PLAN_DIAGNOSTIC_KINDS.get(summary, "") if isinstance(summary, str) else ""
+        location = diag.get("range")
+        location = location if isinstance(location, dict) else {}
+        filename = location.get("filename")
+        source = _PLAN_DIAGNOSTIC_FILES.get(filename, "") if isinstance(filename, str) else ""
+        start = location.get("start")
+        line_number = start.get("line") if isinstance(start, dict) else None
+        line_number = (
+            line_number if source and type(line_number) is int and 0 < line_number <= 9999 else 0
+        )
         rows.add(
             (
-                addr if isinstance(addr, str) and addr in _DEV_ADDRESSES else "unknown",
-                operation[1] if operation and operation[1] in _DEV_READS else "unknown",
+                safe_address,
+                operation[1]
+                if operation and operation[1] in _PLAN_DIAGNOSTIC_OPERATIONS
+                else "unknown",
                 int(status[1] or status[2]) if status else 0,
+                kind,
+                source,
+                line_number,
             )
         )
     return [
-        {"resource": addr, "operation": op, "http_status": code or None}
-        for addr, op, code in sorted(rows)
+        {
+            "resource": addr,
+            "operation": op,
+            "http_status": code or None,
+            **({"kind": kind} if kind else {}),
+            **({"source": source, "line": line_number or None} if source else {}),
+        }
+        for addr, op, code, kind, source, line_number in sorted(rows)
     ]
 
 
-# Never stream plans/provider errors to public CI logs; each command shares one bounded plan budget.
-def terraform(command, arguments, root, environment, directory, deadline):
+# Capture raw provider output only in memory. Report only allowlisted diagnostics on failure.
+def terraform(command, arguments, root, environment, deadline):
     remaining = int(deadline - time.monotonic())
     if remaining <= 0:
         raise TimeoutError("INFRASTRUCTURE_PLAN_BUDGET_EXHAUSTED")
@@ -448,13 +621,10 @@ def terraform(command, arguments, root, environment, directory, deadline):
         timeout=remaining,
         shell=False,
     )
-    with (directory / "terraform.log").open("ab") as stream:
-        # Machine-readable plans/outputs can contain sensitive values and never belong in logs.
-        machine_output = len(arguments) > 1 and arguments[1] == "-json"
-        stream.write((b"" if machine_output else result.stdout) + result.stderr)
     if result.returncode:
-        if arguments[:2] == ["plan", "-json"]:
-            print(json.dumps({"terraform_plan_errors": plan_diagnostics(result.stdout)}))
+        if arguments[:2] in (["plan", "-json"], ["apply", "-json"]):
+            key = f"terraform_{arguments[0]}_errors"
+            print(json.dumps({key: plan_diagnostics(result.stdout)}))
         raise ValueError("TERRAFORM_PLAN_COMMAND_FAILED")
     return result.stdout
 
@@ -506,6 +676,23 @@ def change_counts(plan, *, allow_retired_development_key=False, adopt_group_ocid
         elif actions not in (["no-op"], ["read"]):
             raise ValueError("UNKNOWN_TERRAFORM_PLAN_ACTION")
     return result
+
+
+# Keep deferred application identity work out of both saved staging plans and their consumers.
+def validate_staging_infrastructure_scope(plan, environment):
+    if environment == "staging" and any(
+        item.get("mode") == "managed"
+        and (
+            item.get("type", "").startswith("oci_identity_domains_")
+            or item.get("type") in {"oci_identity_group", "oci_identity_policy"}
+            or any(
+                item.get(field, "").startswith(("module.atlas_sso.", "module.atlas_sso["))
+                for field in ("address", "previous_address")
+            )
+        )
+        for item in plan.get("resource_changes", [])
+    ):
+        raise ValueError("STAGING_APPLICATION_IDENTITY_OUTSIDE_INFRASTRUCTURE")
 
 
 # The shared private bucket boundary is used for plan upload and later exact-plan consumption.
@@ -587,9 +774,7 @@ def initialize_terraform(
         "auth": "ResourcePrincipal",
     }
     private_write(directory / "backend.json", canonical(backend))
-    version = decode_json(
-        terraform(command, ["version", "-json"], root, child_env, directory, deadline)
-    )
+    version = decode_json(terraform(command, ["version", "-json"], root, child_env, deadline))
     if version.get("terraform_version") != "1.15.5":
         raise ValueError("EXACT_TERRAFORM_VERSION_REQUIRED")
     terraform(
@@ -603,10 +788,9 @@ def initialize_terraform(
         ],
         root,
         child_env,
-        directory,
         deadline,
     )
-    terraform(command, ["validate", "-no-color"], root, child_env, directory, deadline)
+    terraform(command, ["validate", "-no-color"], root, child_env, deadline)
     return child_env
 
 
@@ -681,6 +865,113 @@ def group_read_checks(credentials, target, domain, group):
     }
 
 
+# Probe catalog authorization with the same signed principal and exact staging target as Terraform.
+# Use one application call per read without pagination or an application retry. Emit fixed outcomes.
+def staging_catalog_checks(credentials, target, compartment, version):
+    if not isinstance(version, str) or not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", version):
+        raise ValueError("EXACT_KUBERNETES_VERSION_REQUIRED")
+    # Sign with the same verified RPST and key while avoiding the SDK's 401 refresh and resend.
+    token = Path(credentials["OCI_RESOURCE_PRINCIPAL_RPST"]).read_text()
+    key = oci.signer.load_private_key_from_file(credentials["OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM"])
+    signer = oci.auth.signers.SecurityTokenSigner(token, key)
+    options = {
+        "signer": signer,
+        "timeout": (10, 20),
+        "retry_strategy": oci.retry.NoneRetryStrategy(),
+        "log_requests": False,
+    }
+    region = {"region": target["region"]}
+    identity = oci.identity.IdentityClient(region, **options)
+    oke = oci.container_engine.ContainerEngineClient(region, **options)
+    database = oci.psql.PostgresqlClient(region, **options)
+    shape_id = "PostgreSQL.VM.Standard.E5.Flex"
+    calls = {
+        "get_tenancy": (identity.get_tenancy, {"tenancy_id": target["tenancy_ocid"]}),
+        "get_compartment": (identity.get_compartment, {"compartment_id": compartment}),
+        "get_node_pool_options": (
+            oke.get_node_pool_options,
+            {
+                "node_pool_option_id": "all",
+                "compartment_id": compartment,
+                "node_pool_k8s_version": version,
+                "node_pool_os_arch": "AARCH64",
+                "should_list_all_patch_versions": True,
+            },
+        ),
+        "list_postgres_shapes_scoped": (
+            database.list_shapes,
+            {"compartment_id": compartment, "id": shape_id},
+        ),
+        "list_postgres_shapes_regional": (database.list_shapes, {"id": shape_id}),
+    }
+    known_codes = {
+        "InvalidParameter",
+        "NotAuthorized",
+        "NotAuthorizedOrNotFound",
+        "NotAuthenticated",
+        "RelatedResourceNotAuthorizedOrNotFound",
+        "TooManyRequests",
+    }
+    result = {}
+    for name, (request, arguments) in calls.items():
+        try:
+            response = request(**arguments)
+        except oci.exceptions.ServiceError as error:
+            row = {
+                "status": error.status,
+                "code": error.code if error.code in known_codes else "other",
+            }
+            if (
+                isinstance(error.message, str)
+                and "unable to retrieve required tenancy details" in error.message.lower()
+            ):
+                row["reason"] = "oke_tenancy_details"
+            result[name] = row
+        except oci.exceptions.RequestException:
+            result[name] = {"status": "transport_error"}
+        else:
+            result[name] = {"status": response.status}
+    return result
+
+
+# Prove staging can use the actual GitHub-issued assertion and read only its own state boundary.
+# This path creates no Terraform plan, lock, or saved object and does not enable plan or apply.
+def verify_staging_exchange(environment, component, values, *, catalog=False):
+    with plan_stage("workflow_preflight"):
+        inputs = context(environment, component, values, verify_exchange=True)
+        checked_source(values)
+    target = inputs["target"]
+    with tempfile.TemporaryDirectory(prefix="otm-staging-exchange-") as temporary:
+        credentials = federate(Path(temporary), target, environment, values)
+        with plan_stage("state_bucket"):
+            client, namespace, _ = plan_storage(
+                credentials, target, environment, values["OTM_HOSTING_COMPARTMENT_OCID"]
+            )
+        with plan_stage("state_isolation"):
+            try:
+                client.get_bucket(namespace, "otm-development-tfstate")
+            except oci.exceptions.ServiceError as error:
+                if error.status not in (403, 404):
+                    raise
+            else:
+                raise ValueError("CROSS_ENVIRONMENT_STATE_READ_ALLOWED")
+        if catalog:
+            with plan_stage("staging_catalog"):
+                catalog_results = staging_catalog_checks(
+                    credentials,
+                    target,
+                    values["OTM_HOSTING_COMPARTMENT_OCID"],
+                    values.get("OTM_OKE_KUBERNETES_VERSION"),
+                )
+    return {
+        "status": "diagnosed" if catalog else "verified",
+        "check": "staging_catalog" if catalog else "staging_exchange",
+        **({"catalog": catalog_results} if catalog else {}),
+        "staging_state": "verified",
+        "development_state": "not_readable",
+    }
+
+
 # Generate a plan without applying; shared setup does not introduce a mutable command selector.
 def prepare_plan(environment, component, values):
     with plan_stage("workflow_preflight"):
@@ -711,7 +1002,7 @@ def prepare_plan(environment, component, values):
                     command,
                     [
                         "plan",
-                        *(["-json"] if environment == "development" else []),
+                        *(["-json"] if environment in {"development", "staging"} else []),
                         "-input=false",
                         "-no-color",
                         "-lock-timeout=60s",
@@ -720,11 +1011,10 @@ def prepare_plan(environment, component, values):
                     ],
                     root,
                     child_env,
-                    directory,
                     deadline,
                 )
             except ValueError:
-                group = inputs["atlas_sso"].get("adopt_group_ocid")
+                group = inputs.get("atlas_sso", {}).get("adopt_group_ocid")
                 if environment == "development" and group:
                     try:
                         checks = group_read_checks(
@@ -744,11 +1034,16 @@ def prepare_plan(environment, component, values):
                     ["show", "-json", str(directory / "plan.tfplan")],
                     root,
                     child_env,
-                    directory,
                     deadline,
                 ),
                 limit=16777216,
             )
+            changes = change_counts(
+                plan,
+                allow_retired_development_key=environment == "development",
+                adopt_group_ocid=inputs.get("atlas_sso", {}).get("adopt_group_ocid"),
+            )
+            validate_staging_infrastructure_scope(plan, environment)
             receipt = {
                 "status": "planned",
                 "environment": environment,
@@ -758,11 +1053,7 @@ def prepare_plan(environment, component, values):
                 "attempt": values["GITHUB_RUN_ATTEMPT"],
                 "inputs_sha256": digest,
                 "plan_sha256": hashlib.sha256((directory / "plan.tfplan").read_bytes()).hexdigest(),
-                "changes": change_counts(
-                    plan,
-                    allow_retired_development_key=environment == "development",
-                    adopt_group_ocid=inputs["atlas_sso"].get("adopt_group_ocid"),
-                ),
+                "changes": changes,
             }
             key = plan_object_key(
                 environment, component, values["GITHUB_RUN_ID"], values["GITHUB_RUN_ATTEMPT"]
@@ -797,13 +1088,24 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=ENVIRONMENTS, required=True)
     parser.add_argument("--component", choices=(COMPONENT,), required=True)
+    verification = parser.add_mutually_exclusive_group()
+    verification.add_argument("--verify-exchange", action="store_true")
+    verification.add_argument("--verify-catalog", action="store_true")
     options = parser.parse_args(argv)
+    values = dict(os.environ)
     try:
-        result = prepare_plan(options.environment, options.component, dict(os.environ))
+        if options.verify_exchange or options.verify_catalog:
+            result = verify_staging_exchange(
+                options.environment, options.component, values, catalog=options.verify_catalog
+            )
+        else:
+            result = prepare_plan(options.environment, options.component, values)
     except Exception as error:
         report = {
             "status": "fail",
-            "code": "INFRASTRUCTURE_PLAN_FAILED",
+            "code": "STAGING_EXCHANGE_FAILED"
+            if options.verify_exchange or options.verify_catalog
+            else "INFRASTRUCTURE_PLAN_FAILED",
             "stage": error.stage if isinstance(error, PlanStageError) else "unknown",
             "guidance": "Use the failure stage to troubleshoot. No infrastructure was applied.",
         }

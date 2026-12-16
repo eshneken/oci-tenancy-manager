@@ -67,13 +67,20 @@ def test_ci_failure_names_exclude_parameters_and_raw_errors(monkeypatch):
 
 
 # Browser diagnostics strip private path prefixes and errors, reject unknown files and bound output.
-def test_ci_browser_locations_are_public_bounded_and_deduplicated(monkeypatch):
+def test_ci_browser_locations_are_public_bounded_and_deduplicated(monkeypatch, tmp_path):
     import importlib
     from pathlib import Path
     from xml.etree.ElementTree import Element, SubElement
 
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
-    locations = importlib.import_module("run_backend_postgres_tests").browser_failure_locations
+    runner = importlib.import_module("run_backend_postgres_tests")
+    monkeypatch.setattr(runner, "PROJECT_ROOT", tmp_path)
+    e2e = tmp_path / "frontend" / "e2e"
+    e2e.mkdir(parents=True)
+    fixture_source = "const example = true;\n" * 40
+    (e2e / "financial-costs.spec.ts").write_text(fixture_source)
+    (e2e / "private-person.ts").write_text(fixture_source)
+    locations = runner.browser_failure_locations
     case = Element("testcase")
     failure = SubElement(case, "failure")
     failure.text = "private assertion with private data\n" + "\n".join(
@@ -121,8 +128,29 @@ def test_ci_browser_failure_kinds_distinguish_timeouts(monkeypatch):
     ]
     assert classify(
         fromstring(
+            "<testsuite><testcase><failure>Timeout: 5000ms E2E_COST_DIRECTORY_RENDER"
+            " private selector</failure></testcase><testcase><failure>"
+            " E2E_OVERRIDE_EDITOR_HTTP private response</failure></testcase>"
+            "<testcase><failure>E2E_OWNERSHIP_TRANSFER_HTTP private response</failure>"
+            "</testcase></testsuite>"
+        )
+    ) == [
+        "playwright_assertion_timeout",
+        "cost_directory_render",
+        "override_editor_http",
+        "ownership_transfer_http",
+    ]
+    assert classify(
+        fromstring(
             "<testsuite><testcase><failure>Error: E2E_REQUIRED_USERS_PRESENT_AFTER_FAILURE"
             " private detail</failure></testcase></testsuite>"
         )
     ) == ["required_users_present_after_failure"]
+    assert classify(
+        fromstring(
+            "<testsuite><testcase><failure>E2E_PENDING_REQUIRED_USERS_HTTP"
+            " private response</failure></testcase><testcase><failure>"
+            "E2E_PENDING_REQUIRED_USERS_RENDER private selector</failure></testcase></testsuite>"
+        )
+    ) == ["pending_required_users_http", "pending_required_users_render"]
     assert classify([]) == []

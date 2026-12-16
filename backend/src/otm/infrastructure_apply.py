@@ -722,19 +722,19 @@ def apply_plan(
                     ["show", "-json", str(directory / "plan.tfplan")],
                     root,
                     child_env,
-                    directory,
                     deadline,
                 ),
                 limit=MAX_LOG,
             )
             if (
                 planning.change_counts(
-                    plan, adopt_group_ocid=inputs["atlas_sso"].get("adopt_group_ocid")
+                    plan, adopt_group_ocid=inputs.get("atlas_sso", {}).get("adopt_group_ocid")
                 )
                 != report["changes"]
             ):
                 raise ValueError("PLAN_CHANGE_SUMMARY_MISMATCH")
             validate_identity_app_writes(plan, environment, values["OTM_INFRA_IDENTITY_DOMAIN_URL"])
+            planning.validate_staging_infrastructure_scope(plan, environment)
             common = parity(plan, environment)
             if staging is not None and (
                 staging["parity_sha256"] != common
@@ -760,6 +760,7 @@ def apply_plan(
                     command,
                     [
                         "apply",
+                        *(["-json"] if environment == "staging" else []),
                         "-input=false",
                         "-no-color",
                         "-lock-timeout=60s",
@@ -767,7 +768,6 @@ def apply_plan(
                     ],
                     root,
                     child_env,
-                    directory,
                     deadline,
                 )
                 node_image = None
@@ -778,7 +778,6 @@ def apply_plan(
                             ["output", "-json", "cluster"],
                             root,
                             child_env,
-                            directory,
                             deadline,
                         )
                     )

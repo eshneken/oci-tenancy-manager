@@ -9,8 +9,11 @@ mock_provider "oci" {
   mock_data "oci_containerengine_node_pool_option" {
     defaults = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic ARM image", source_type = "IMAGE" }] }
   }
-  mock_data "oci_core_images" {
-    defaults = { images = [{ id = "ocid1.image.oc1.iad.syntheticarmimage", display_name = "Synthetic ARM image", operating_system = "Oracle Linux", operating_system_version = "8", state = "AVAILABLE", time_created = "2026-11-13T00:00:00Z" }] }
+  mock_data "oci_core_image" {
+    defaults = { id = "ocid1.image.oc1.iad.syntheticarmimage", operating_system = "Oracle Linux", operating_system_version = "8", state = "AVAILABLE", time_created = "2026-11-13T10:00:00Z" }
+  }
+  mock_data "oci_core_image_shapes" {
+    defaults = { image_shape_compatibilities = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", shape = "VM.Standard.A1.Flex" }] }
   }
   mock_data "oci_identity_availability_domains" {
     defaults = {
@@ -26,7 +29,6 @@ mock_provider "oci" {
 variables {
   worker_cloud_init = "#!/bin/bash\n# Synthetic only; no live installation.\ntrue\n"
   environment       = "staging"
-  tenancy_ocid      = "ocid1.tenancy.oc1..synthetic"
   compartment_ocid  = "ocid1.compartment.oc1..synthetichosting"
   network = {
     environment = "staging", vcn_id = "vcn-synthetic", vcn_cidr = "10.80.0.0/16"
@@ -46,6 +48,17 @@ run "enhanced_public_api_and_private_arm_attachments" {
   command = plan
   assert {
     condition = (
+      data.oci_containerengine_cluster_option.supported.compartment_id == null &&
+      data.oci_containerengine_node_pool_option.supported[0].compartment_id == var.compartment_ocid
+    )
+    error_message = "Keep cluster options regional and bind node-pool options to the approved hosting compartment."
+  }
+  assert {
+    condition     = data.oci_identity_availability_domains.hosting.compartment_id == var.compartment_ocid
+    error_message = "Resolve availability domains through the authorized hosting compartment."
+  }
+  assert {
+    condition = (
       oci_containerengine_cluster.app.type == "ENHANCED_CLUSTER" &&
       oci_containerengine_cluster.app.endpoint_config[0].is_public_ip_enabled &&
       oci_containerengine_cluster.app.endpoint_config[0].subnet_id == "subnet-api" &&
@@ -59,6 +72,7 @@ run "enhanced_public_api_and_private_arm_attachments" {
   assert {
     condition = (
       oci_containerengine_node_pool.workers.node_shape == "VM.Standard.A1.Flex" &&
+      oci_containerengine_node_pool.workers.node_config_details[0].size == 3 &&
       toset(oci_containerengine_node_pool.workers.node_config_details[0].nsg_ids) == toset(["nsg-nodes"]) &&
       alltrue([for placement in oci_containerengine_node_pool.workers.node_config_details[0].placement_configs : placement.subnet_id == "subnet-nodes" && toset(placement.fault_domains) == toset(["FAULT-DOMAIN-1", "FAULT-DOMAIN-2", "FAULT-DOMAIN-3"])]) &&
       toset([for placement in oci_containerengine_node_pool.workers.node_config_details[0].placement_configs : placement.availability_domain]) == toset(var.oke.availability_domains) &&
@@ -80,8 +94,8 @@ run "launch_security_and_reviewed_pins" {
       oci_containerengine_node_pool.workers.node_config_details[0].is_pv_encryption_in_transit_enabled &&
       oci_containerengine_cluster.app.kubernetes_version == "v1.37.1" && oci_containerengine_node_pool.workers.kubernetes_version == "v1.37.1" &&
       oci_containerengine_node_pool.workers.node_source_details[0].image_id == "ocid1.image.oc1.iad.syntheticarmimage" &&
-      data.oci_containerengine_node_pool_option.supported.node_pool_os_arch == "AARCH64" &&
-      data.oci_containerengine_node_pool_option.supported.node_pool_k8s_version == "v1.37.1"
+      data.oci_containerengine_node_pool_option.supported[0].node_pool_os_arch == "AARCH64" &&
+      data.oci_containerengine_node_pool_option.supported[0].node_pool_k8s_version == "v1.37.1"
     )
     error_message = "Disable IMDSv1 at launch, omit human SSH keys, encrypt attachments and use only the exact ARM/version pins."
   }
@@ -154,15 +168,18 @@ run "reject_unavailable_native_cni" {
 run "reject_unavailable_a1_shape" {
   command = plan
   override_data {
-    target = data.oci_containerengine_node_pool_option.supported
+    target = data.oci_containerengine_node_pool_option.supported[0]
     values = { shapes = ["VM.Standard.E5.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic ARM", source_type = "IMAGE" }] }
   }
-  expect_failures = [data.oci_containerengine_node_pool_option.supported]
+  expect_failures = [data.oci_containerengine_node_pool_option.supported[0]]
 }
 run "reject_image_outside_qualified_options" {
   command = plan
+  variables {
+    qualified_node_image = { image_ocid = "ocid1.image.oc1.iad.syntheticarmimage", kubernetes_version = "v1.37.1", architecture = "AARCH64", os_major = "8" }
+  }
   override_data {
-    target = data.oci_containerengine_node_pool_option.supported
+    target = data.oci_containerengine_node_pool_option.supported[0]
     values = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.anotherimage", source_name = "Another image", source_type = "IMAGE" }] }
   }
   expect_failures = [oci_containerengine_cluster.app]
@@ -182,4 +199,33 @@ run "reject_oversized_worker_script" {
   command = plan
   variables { worker_cloud_init = "#!/bin/bash\n#${join("", [for index in range(0, 1024) : "synthetic-padding"])}" }
   expect_failures = [var.worker_cloud_init]
+}
+
+run "native_bootstrap_keeps_imdsv2_only" {
+  command = plan
+  variables { worker_cloud_init = null }
+  assert {
+    condition = oci_containerengine_node_pool.workers.node_metadata == tomap({
+      areLegacyImdsEndpointsDisabled = "true"
+    })
+    error_message = "Omitting customization must preserve the native bootstrap and disable IMDSv1."
+  }
+}
+
+run "reject_missing_cluster_catalog" {
+  command = plan
+  override_data {
+    target = data.oci_containerengine_cluster_option.supported
+    values = { kubernetes_versions = [], cluster_pod_network_options = [] }
+  }
+  expect_failures = [data.oci_containerengine_cluster_option.supported]
+}
+
+run "reject_missing_node_catalog" {
+  command = plan
+  override_data {
+    target = data.oci_containerengine_node_pool_option.supported[0]
+    values = { shapes = [], sources = [] }
+  }
+  expect_failures = [data.oci_containerengine_node_pool_option.supported[0]]
 }

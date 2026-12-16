@@ -26,12 +26,20 @@ it("formats money exactly, expanding hidden overruns and retaining signed adjust
   expect(costPrecision(cost)).toBe(2);
 });
 
-// Only independently qualified values receive red/amber/green backgrounds, with accessible meanings.
-it("colors actual and forecast independently and keeps unknown facts neutral", () => {
+// Actual overruns take precedence for an available forecast; missing and stale values stay neutral.
+it("colors a forecast red after an actual overrun and amber before it", () => {
   const { rerender } = render(<CostNumber cost={cost} field="actual"/>);
   expect(screen.getByLabelText(/actual:.*over budget/)).toHaveClass("cost-over");
   rerender(<CostNumber cost={cost} field="forecast"/>);
+  expect(screen.getByLabelText(/forecast:.*over budget/)).toHaveClass("cost-over");
+  rerender(<CostNumber cost={{...cost,actual:cost.budget,actual_over_budget:false}} field="forecast"/>);
   expect(screen.getByLabelText(/forecast:.*over budget/)).toHaveClass("cost-forecast-over");
+  rerender(<CostNumber cost={{...cost,forecast:"190.0000",forecast_over_budget:false}} field="forecast"/>);
+  expect(screen.getByLabelText(/forecast:.*actual spend already over budget/)).toHaveClass("cost-over");
+  rerender(<CostNumber cost={{...cost,forecast:null}} field="forecast"/>);
+  expect(screen.getByLabelText(/forecast:/)).not.toHaveClass("cost-over");
+  rerender(<CostNumber cost={{...cost,state:"stale"}} field="forecast"/>);
+  expect(screen.getByLabelText(/forecast:/)).not.toHaveClass("cost-over");
   rerender(<CostNumber cost={{...cost,actual:"100.0000",actual_over_budget:false}} field="actual"/>);
   expect(screen.getByLabelText(/actual:.*within budget/)).toHaveClass("cost-within");
   rerender(<CostNumber cost={{...cost,state:"stale"}} field="actual"/>);

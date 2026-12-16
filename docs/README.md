@@ -71,12 +71,12 @@ Earlier dated preservation receipts remain historical evidence.
 | Hosted administrator updates, backup and restore | [Human-readable operating runbooks](how-to/hosted-administration.md) — design-stage procedures, pending staging qualification |
 | Atlas corporate sign-in and onboarding | [8445 pilot](reference/corporate-sso.md), [local milestone and hosted handoff](engineering-design/26-administrator-sso.md#local-milestone-and-hosted-handoff), [manual acceptance](how-to/real-oci-test-manifest.md#atlas-administrator-sso-and-onboarding) |
 | Terraform state foundation | [Implemented layout and mock-only tests](../infra/README.md), [operator bootstrap procedure](how-to/terraform-state-bootstrap.md), [named development workflow subject](how-to/terraform-state-bootstrap.md#named-development-workflow-subject) — live qualification pending |
-| Network foundation | [Subnets, routing, source allowlist and private-input renderer](how-to/network-foundation.md) — OKE and managed PostgreSQL source attached; optional [held Caddy ingress](how-to/caddy-ingress.md) and live qualification documented separately |
+| Network foundation | [Subnets, routing, protected source allowlist and private-input renderer](how-to/network-foundation.md) — OKE and managed PostgreSQL source attached; optional [held Caddy ingress](how-to/caddy-ingress.md) and live qualification documented separately |
 | Enhanced OKE, worker initialization and sensor | [Cluster/pool fields and private cloud-init procedure](how-to/oke-foundation.md), [NSG traffic matrix](how-to/oke-network-traffic.md) — live ARM64 sensor, deployment and connectivity qualification pending |
 | Hosting compartment | [Protected environment input and single-compartment placement](how-to/hosting-compartment.md) — required reference in all infrastructure roots; live tenancy value pending |
 | Vault custody foundation | [Single-compartment Vaults, software-protected keys and scoped database-reader IAM](how-to/vault-foundation.md) — source implemented; ingestion/effective permissions and live qualification pending |
-| Managed PostgreSQL foundation | [Private database, credentials, backups and upgrade safeguards](how-to/managed-postgresql.md) — PostgreSQL 18 build target; live recovery/HA/TLS qualification pending |
-| OKE/PostgreSQL versions and node image resolution | [Protected variables and staging-qualified image promotion](how-to/platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` in both environments; live qualification pending |
+| Managed PostgreSQL foundation | [Private database, credentials, backups and upgrade safeguards](how-to/managed-postgresql.md) — PostgreSQL 18 build target, optional Bastion and pgAdmin qualification; live recovery/HA/TLS qualification pending |
+| OKE/PostgreSQL versions and node image resolution | [Protected variables, staging operator image pins and image promotion](how-to/platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` in both environments; live qualification pending |
 | App ingress and recovery-console source restrictions | [Shared allowlist contract](engineering-design/06-platform-and-delivery.md#shared-inbound-source-allowlist--13-november-2026) — one private environment input; live enforcement pending |
 | Create/import bootstrap handoff and copy fields | [Public bootstrap handoff](reference/tenancy-onboarding.md#public-bootstrap-handoff--12-november-2026), [complete action and field dictionary](reference/tenancy-onboarding.md#complete-contract-field-dictionary) |
 | External OCI tenancy import | [Operator handoff and owner mapping](how-to/external-tenancy-import-operator.md), [destination membership verification](engineering-design/08-oci-sdk-call-design.md#external-import-destination-proof) |
@@ -93,7 +93,7 @@ Earlier dated preservation receipts remain historical evidence.
 | Review/test/operator procedures | [How-to guides](how-to/README.md) |
 | Accepted engineering decisions | [D1–D17](decisions/engineering-review-decisions.md), [D18–D58](decisions/design-decisions.md) |
 | Diagram source and generated views | [Architecture diagrams](architecture/diagrams/README.md) |
-| GitHub checkpoints and CI definitions | [Checkpoint workflow guide](how-to/github-checkpoints.md), [required test lanes and evidence](engineering-test-plan.md#current-local-cadence-and-integration-budget--9-november-2026), [responsive geometry checks](how-to/github-checkpoints.md#responsive-browser-geometry) |
+| GitHub checkpoints and CI definitions | [Checkpoint workflow guide](how-to/github-checkpoints.md), [isolated CI runners, required lanes and timing evidence](engineering-test-plan.md#current-local-cadence-and-integration-budget--9-november-2026), [responsive geometry checks](how-to/github-checkpoints.md#responsive-browser-geometry) |
 | All pending real-OCI manual qualification | [Live test manifest](how-to/real-oci-test-manifest.md) |
 | Pending real-OCI drift and repair validation | [Manual checklist and automated coverage](how-to/configuration-drift-runbook.md#pending-real-oci-manual-validation) |
 | Required quality/security conventions | [Testing](engineering-test-plan.md), [security](security-review-policy.md), [code documentation](code-documentation-policy.md), [UI review](ui-ux-review-policy.md) |
@@ -302,7 +302,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 - [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
 
 - [Private infrastructure plan contract](reference/infrastructure-plans.md) and
-  [operator procedure](how-to/infrastructure-plans.md) — held, fixed-environment staging/production
+  [operator procedure](how-to/infrastructure-plans.md) — staging infrastructure scope, security-rule reconciliation and fixed-environment
   plan/review/apply workflows, short-lived federation, private plan custody and permanent single-attempt
   markers; production requires successful staging apply plus manual test confirmation. Live
   trust/IAM/state/storage/apply qualification remains Pending.

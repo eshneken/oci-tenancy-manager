@@ -48,9 +48,9 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Hosted administrator runbooks](hosted-administration.md) — design-stage application, infrastructure, combined/settings updates and backup/restore procedures; implementation and staging walkthrough required before live use
 - [Terraform state bootstrap](terraform-state-bootstrap.md) — operator setup, [exchange rollover](terraform-state-bootstrap.md#github-exchange-client-rollout), [GitHub identity policy ownership](terraform-state-bootstrap.md#domain-owned-github-identity-policy), [named development workflow subject](terraform-state-bootstrap.md#named-development-workflow-subject), [runtime application policy delegation](terraform-state-bootstrap.md#runtime-application-policy-delegation), and [hosted reader-policy permissions](terraform-state-bootstrap.md#hosted-reader-policy-writes)
 - [Network foundation](network-foundation.md) — subnet/routing/NSG source, private shared-input rendering and platform initialization; OKE/managed PostgreSQL and optional [held Caddy ingress](caddy-ingress.md) source; live qualification pending
-- [Enhanced OKE and worker bootstrap](oke-foundation.md) — source-restricted public API, private ARM node/pod bindings, sensitive cloud-init input and pending Falcon ARM64 qualification
+- [Enhanced OKE and worker bootstrap](oke-foundation.md) — source-restricted public API, private ARM node/pod bindings, optional cloud-init via protected Environment variables and pending Falcon ARM64 qualification
 - [OKE traffic matrix](oke-network-traffic.md) — explicit control/CNI/DNS/egress rules, optional Caddy backend/health rules and pending job-specific admission
-- [Platform versions and image selection](platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` pins, automatic image resolution and private staging-to-production image handoff
+- [Platform versions and image selection](platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` pins, automatic image resolution, staging operator pins and private staging-to-production image handoff
 - [Pending credential-security qualification](real-oci-test-manifest.md#credential-security-lifecycles) — recovery-console CIDR boundary and 30-day automation-key retirement
 - [Local review: Required users and manual Check now](required-users-runbook.md) — fresh simulated create/import, result provenance and historical unqualified records; [inventory summary follow-up](required-users-runbook.md#inventory-summary-source-checkpoint) is ready in the upgraded main preview
 - [Replace the automation account](required-users-runbook.md#replace-the-automation-account) — guided OCI replacement, signing cutover and user recheck.
@@ -89,7 +89,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Container development](container-development.md) — installed image, private build-context checks and disposable image qualification
 
-- [Managed PostgreSQL foundation](managed-postgresql.md) — private two-node service, provisioning references, recovery policy and upgrade safeguards; live qualification pending
+- [Managed PostgreSQL foundation](managed-postgresql.md) — private two-node service, optional Bastion and pgAdmin, recovery policy and upgrade safeguards; live qualification pending
 
 - [Vault custody foundation](vault-foundation.md) — composed hosted Vaults, software-protected keys, service-generated database credential and reader IAM
 
@@ -112,11 +112,11 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Caddy HTTP-01 ingress review](caddy-ingress.md) — settings/network handoff, mixed-scope 14-object bundle and native evidence; approved narrow image-risk policy, continuous updates and pending live qualification.
 
-- [Application release review](application-releases.md) — manual or automatic four-file verification, qualified master-only Actions dispatch, genuine publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
+- [Application release review](application-releases.md) — manual or automatic four-file verification, qualified master-only Actions dispatch, required integration-lane results and publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
 
-- [Review and apply an infrastructure plan](infrastructure-plans.md), including [one infrastructure plan per environment](infrastructure-plans.md#one-infrastructure-plan-and-apply-per-environment) — separate environment setup,
+- [Review and apply an infrastructure plan](infrastructure-plans.md), including [one infrastructure plan per environment](infrastructure-plans.md#one-infrastructure-plan-and-apply-per-environment) — staging infrastructure scope and separate environment setup,
   private inputs, held plan/apply workflows, manual staging-test confirmation and single-attempt
-  failure/recovery procedure; live OCI qualification remains Pending.
+  failure/recovery procedure and security-rule state reconciliation; live OCI qualification remains Pending.
 
 Creation workflow: [proposed application IAM](laptop-oci-development.md#creation-workflow-iam-qualification-proposal) and [pending live qualification](real-oci-test-manifest.md#oci-creation-users-vault-and-baseline).
 

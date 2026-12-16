@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import { test, expect } from "@playwright/test";
 import { createHmac } from "node:crypto";
 
@@ -37,7 +38,7 @@ test("repair each managed category with assigned overrides through HTTPS and the
     await page.getByRole("button",{name:"Repair configuration",exact:true}).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:testInfo.outputPath(`repair-selection-${width}.png`)});
+    await captureLocalScreenshot(page, {path:testInfo.outputPath(`repair-selection-${width}.png`)});
     await page.getByRole("button",{name:"Cancel",exact:true}).click();
   }
   const labels={policy:"Policy statements",quota:"Quota statements",budget:"Monthly budget",tags:"Tag defaults"} as const;
@@ -55,7 +56,7 @@ test("repair each managed category with assigned overrides through HTTPS and the
     await expect(intended).toBeVisible();
     if(category==="policy"||category==="quota")expect(await intended.textContent()).toBe((expected[category].statements as string[]).join("\n"));
     else {const actual=JSON.parse((await intended.textContent())!);expect(actual).toEqual({...expected[category],...(category==="budget"?{monthly_amount:"650"}:{})});}
-    await page.screenshot({path:testInfo.outputPath(`repair-confirmation-${category}-320.png`)});
+    await captureLocalScreenshot(page, {path:testInfo.outputPath(`repair-confirmation-${category}-320.png`)});
     await dialog.getByRole("button",{name:"Repair selected objects",exact:true}).click();
     const matched=page.getByRole("heading",{name:labels[category],exact:true}).locator("..").getByText("Matching",{exact:true});
     await expect(matched).toBeVisible();

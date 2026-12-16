@@ -4,7 +4,7 @@ import json
 from datetime import UTC
 from uuid import UUID
 
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import String, and_, cast, func, or_, select, tuple_
 from sqlalchemy.engine import Engine
 
 from otm.configuration.drift_contracts import ConfigurationCheckEvidence
@@ -517,7 +517,7 @@ class SqlOperationDirectory:
             )
 
     # Return the same not-found result for an absent ID and an ID in another workspace.
-    def detail(self, workspace: str, identifier: UUID, actor_subject=None):
+    def detail(self, workspace: str, identifier: UUID, actor_subject=None, *, before_event=None):
         with self.snapshot() as connection:
             row = (
                 connection.execute(
@@ -563,36 +563,76 @@ class SqlOperationDirectory:
                         ),
                     }
                 )
+            # Sort recorded completions by evidence time and keep unresolved work after them.
+            step_event = audit_event.alias("step_event")
+            step_tenancy = tenancy.alias("step_tenancy")
             steps = (
                 connection.execute(
-                    select(operation_step)
+                    select(operation_step, step_tenancy.c.name.label("target_label"))
+                    .select_from(operation_step)
+                    .outerjoin(
+                        step_event,
+                        and_(
+                            step_event.c.workspace_id == operation_step.c.workspace_id,
+                            step_event.c.operation_id == operation_step.c.operation_id,
+                            step_event.c.id == operation_step.c.evidence_event_id,
+                        ),
+                    )
+                    .outerjoin(
+                        step_tenancy,
+                        and_(
+                            step_tenancy.c.workspace_id == operation_step.c.workspace_id,
+                            operation_step.c.command_kind.in_(
+                                ("cost_collection", "configuration_check", "configuration_update")
+                            ),
+                            cast(step_tenancy.c.id, String)
+                            == func.split_part(operation_step.c.step_key, ":", 2),
+                        ),
+                    )
                     .where(
                         operation_step.c.workspace_id == workspace,
                         operation_step.c.operation_id == identifier,
                         operation_step.c.intent_revision == row["current_intent_revision"],
                     )
-                    .order_by(operation_step.c.step_key)
+                    .order_by(
+                        func.coalesce(operation_step.c.verified_at, step_event.c.at)
+                        .asc()
+                        .nulls_last(),
+                        operation_step.c.step_key,
+                    )
                 )
                 .mappings()
                 .all()
             )
+            event_scope = (
+                audit_event.c.workspace_id == workspace,
+                audit_event.c.operation_id == identifier,
+            )
+            event_query = select(
+                audit_event.c.id,
+                audit_event.c.kind,
+                audit_event.c.contract_version,
+                audit_event.c.at,
+                audit_event.c.data,
+                audit_event.c.data_hash,
+                audit_event.c.actor_subject,
+                audit_event.c.actor_snapshot,
+            ).where(*event_scope)
+            if before_event is not None:
+                # A cursor from another operation or workspace resolves as not found.
+                marker = connection.execute(
+                    select(audit_event.c.at, audit_event.c.id).where(
+                        *event_scope, audit_event.c.id == before_event
+                    )
+                ).one_or_none()
+                if marker is None:
+                    return None
+                event_query = event_query.where(
+                    tuple_(audit_event.c.at, audit_event.c.id) < tuple_(marker.at, marker.id)
+                )
             events = (
                 connection.execute(
-                    select(
-                        audit_event.c.kind,
-                        audit_event.c.contract_version,
-                        audit_event.c.at,
-                        audit_event.c.data,
-                        audit_event.c.data_hash,
-                        audit_event.c.actor_subject,
-                        audit_event.c.actor_snapshot,
-                    )
-                    .where(
-                        audit_event.c.workspace_id == workspace,
-                        audit_event.c.operation_id == identifier,
-                    )
-                    .order_by(audit_event.c.at.desc(), audit_event.c.id.desc())
-                    .limit(51)
+                    event_query.order_by(audit_event.c.at.desc(), audit_event.c.id.desc()).limit(51)
                 )
                 .mappings()
                 .all()
@@ -640,6 +680,7 @@ class SqlOperationDirectory:
                 steps=step_views,
                 events=[self.event(event) for event in events[:50]],
                 events_limited=len(events) > 50,
+                events_before=events[49]["id"] if len(events) > 50 else None,
             )
 
     # Validate versioned outcomes before choosing a safe code; unknown results remain unknown.
@@ -705,6 +746,7 @@ class SqlOperationDirectory:
         return OperationStepView(
             step_key=row["step_key"],
             state="failed" if isinstance(outcome, OciTerminationRefusal) else row["state"],
+            target_label=row.get("target_label"),
             attempt_number=row["attempt_number"],
             verified_at=utc(row["verified_at"]),
             safe_code=outcome.safe_code if outcome else None,

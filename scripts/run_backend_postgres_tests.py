@@ -1,5 +1,6 @@
 """Run production database tests only in a fresh, owned loopback PostgreSQL container."""
 
+import argparse
 import json
 import os
 import re
@@ -69,6 +70,7 @@ def browser_failure_locations(cases):
         "baseline-authoring.ts",
         "configuration-drift.ts",
         "shared-membership.ts",
+        "ownership-transfer.ts",
         "required-user-observation.ts",
     }
     pattern = re.compile(
@@ -110,8 +112,33 @@ def browser_failure_locations(cases):
 def browser_failure_kinds(cases):
     patterns = {
         "playwright_test_timeout": r"\bTest timeout of [1-9][0-9]{0,7}ms exceeded\.",
-        "playwright_assertion_timeout": r"\bTimed out [1-9][0-9]{0,7}ms waiting for expect\(",
+        "playwright_assertion_timeout": (
+            r"\b(?:Timed out [1-9][0-9]{0,7}ms waiting for expect\(|Timeout:\s+[1-9][0-9]{0,7}ms\b)"
+        ),
+        "cost_directory_http": r"\bE2E_COST_DIRECTORY_HTTP\b",
+        "cost_directory_tenancy": r"\bE2E_COST_DIRECTORY_TENANCY\b",
+        "cost_directory_state": r"\bE2E_COST_DIRECTORY_STATE\b",
+        "cost_directory_render": r"\bE2E_COST_DIRECTORY_RENDER\b",
+        "override_editor_http": r"\bE2E_OVERRIDE_EDITOR_HTTP\b",
+        "override_editor_baseline": r"\bE2E_OVERRIDE_EDITOR_BASELINE\b",
+        "override_editor_editable": r"\bE2E_OVERRIDE_EDITOR_EDITABLE\b",
+        "override_editor_render": r"\bE2E_OVERRIDE_EDITOR_RENDER\b",
+        "ownership_transfer_http": r"\bE2E_OWNERSHIP_TRANSFER_HTTP\b",
+        "ownership_transfer_completion": r"\bE2E_OWNERSHIP_TRANSFER_COMPLETION\b",
+        "override_dialog_entry_focus": r"\bE2E_OVERRIDE_DIALOG_ENTRY_FOCUS\b",
+        "override_dialog_close_route": r"\bE2E_OVERRIDE_DIALOG_CLOSE_ROUTE\b",
+        "override_dialog_return_focus": r"\bE2E_OVERRIDE_DIALOG_RETURN_FOCUS\b",
+        "document_navigation_aborted": r"\bnet::ERR_ABORTED\b",
+        "document_connection_refused": r"\bnet::ERR_CONNECTION_REFUSED\b",
+        "document_connection_reset": r"\bnet::ERR_CONNECTION_RESET\b",
         "chromium_connection_retry_limit": r"\bnet::ERR_TOO_MANY_RETRIES\b",
+        "pending_onboarding_http": r"\bE2E_PENDING_ONBOARDING_HTTP\b",
+        "pending_onboarding_tenancy": r"\bE2E_PENDING_ONBOARDING_TENANCY\b",
+        "pending_required_users_request": r"\bE2E_PENDING_REQUIRED_USERS_REQUEST\b",
+        "pending_required_users_http": r"\bE2E_PENDING_REQUIRED_USERS_HTTP\b",
+        "pending_required_users_state": r"\bE2E_PENDING_REQUIRED_USERS_STATE\b",
+        "pending_required_users_records": r"\bE2E_PENDING_REQUIRED_USERS_RECORDS\b",
+        "pending_required_users_render": r"\bE2E_PENDING_REQUIRED_USERS_RENDER\b",
         "required_users_projection_unavailable": r"\bE2E_REQUIRED_USERS_PROJECTION_UNAVAILABLE\b",
         "required_users_check_pending": r"\bE2E_REQUIRED_USERS_CHECK_PENDING\b",
         "required_users_result_not_current": r"\bE2E_REQUIRED_USERS_RESULT_NOT_CURRENT\b",
@@ -204,8 +231,8 @@ def test_lanes():
     }
 
 
-# Require all real tests in isolated lanes, then remove only this run's owned containers.
-def main() -> int:
+# Run all integration lanes locally or one selected hosted lane, then remove its owned containers.
+def main(lane_name=None) -> int:
     artifacts = PROJECT_ROOT / ".local-dev/quality"
     artifacts.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="backend-postgres-", dir=artifacts))
@@ -249,13 +276,18 @@ def main() -> int:
                     print(json.dumps(summary))
                     return 1
         connections = {}
-        for lane in ("database", "browser"):
+        lanes = test_lanes()
+        if lane_name is not None:
+            lanes = {lane_name: lanes[lane_name]}
+        for lane in lanes:
+            if lane == "installer":
+                continue
             name = container_name + "-" + lane
             launched.append(name)
             connections[lane] = start_database(name, label, owner, env, password)
         # Frontend dependencies are built once above. Browser lanes consume that fixed build.
         # Each database gets independent migrations; installer scenarios own their own runtimes.
-        lanes = test_lanes()
+        started_ms = time.time_ns() // 1_000_000
         deadline = time.monotonic() + 900
 
         # Bound all lanes by the original aggregate deadline and isolate all private output.
@@ -287,6 +319,7 @@ def main() -> int:
                 name: pool.submit(run_lane, name, selection) for name, selection in lanes.items()
             }
             results = {name: future.result() for name, future in futures.items()}
+        ended_ms = time.time_ns() // 1_000_000
         cases = []
         evidence_valid = True
         for name, result in results.items():
@@ -313,6 +346,12 @@ def main() -> int:
             "failing_tests": failing_tests,
             "browser_failure_locations": browser_failure_locations(cases),
             "browser_failure_kinds": browser_failure_kinds(cases),
+            # Keep symptoms paired with the failing source when several browser cases fail together.
+            "browser_failures": [
+                {"locations": locations, "kinds": browser_failure_kinds([case])}
+                for case in cases
+                if (locations := browser_failure_locations([case]))
+            ],
             "tests": len(cases),
             **counts,
             "pytest_exit": {name: result.returncode for name, result in results.items()},
@@ -321,7 +360,7 @@ def main() -> int:
             "database": "disposable Docker PostgreSQL 18.7",
             "persistent_database_used": False,
             "frontend_built_from_current_source": True,
-            "browser_integration_included": True,
+            "browser_integration_included": "browser" in lanes or "installer" in lanes,
             "artifacts": str(directory.relative_to(PROJECT_ROOT)),
         }
     finally:
@@ -358,9 +397,14 @@ def main() -> int:
             if cleanup_failures:
                 raise RuntimeError("OWNED_TEST_DATABASE_CLEANUP_FAILED") from None
     (directory / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    if passed and lane_name and env.get("GITHUB_OUTPUT"):
+        with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
+            outputs.write(f"{lane_name}={started_ms},{ended_ms}\n")
     print(json.dumps(summary))
     return 0 if passed else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lane", choices=tuple(test_lanes()))
+    raise SystemExit(main(parser.parse_args().lane))

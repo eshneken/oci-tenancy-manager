@@ -54,11 +54,11 @@ env:
 
 1. Query OKE options for the exact Kubernetes version and `AARCH64`, matching the selected
    `VM.Standard.A1.Flex` chipset. Unsupported version/CNI/shape or absence of image sources fails.
-2. Query available Compute images for A1, Oracle Linux and `oke.node_os_major` (default `8`, supported
-   choices `8`/`9`). This separate explicit setting prevents a silent OS-family jump during a patch
-   refresh. Changing it also requires sensor/image staging qualification.
-3. Intersect the image IDs returned by those two APIs. Exclude non-IMAGE sources and wrong OS/state;
-   deduplicate identical IDs. No name-based guess, alternate architecture or arbitrary image fallback.
+2. Deduplicate the OKE-returned image IDs, then read those images by OCID in Compute.
+   Keep available Oracle Linux images in `oke.node_os_major` (staging defaults to `9`; supported
+   choices are `8` and `9`). The generic Compute image list can omit OKE images.
+3. Read the compatible shapes of each remaining exact image and require A1. For a qualified replay,
+   check only the pinned image after confirming OKE still advertises its ID.
 4. Compare actual parsed `time_created` timestamps, including timezones. Select the unique newest
    compatible image regardless of API order. Missing/conflicting timestamps, zero eligible images or
    multiple distinct images tied for newest block the plan before control-plane/node creation.
@@ -68,6 +68,28 @@ env:
 
 Catalog support does not prove GA status, correct image hardening, sensor health, available A1
 capacity or runtime behavior. These are [live qualification requirements](real-oci-test-manifest.md#platform-version-and-image-promotion).
+
+## Qualify a staging image when the workflow cannot read the node-pool catalog
+
+Use a staging operator authorized to read the OKE catalog in Ashburn. Query
+`GetNodePoolOptions` with `all`, the staging hosting compartment, the exact reviewed
+Kubernetes patch and the `AARCH64` filter. Verify that the catalog lists `VM.Standard.A1.Flex`
+and includes the exact Oracle Linux OKE source name and image OCID. The initial staging selection uses Oracle Linux 9.8. Verify that Compute
+returns that image as available and lists the same image as compatible with A1 Flex.
+
+In the protected staging GitHub environment, set `OTM_STAGING_QUALIFIED_NODE_IMAGE` as a
+variable containing an object with `image_ocid`, `image_name`, and `kubernetes_version`.
+Use the exact values from the operator qualification. Keep the source response private.
+The workflow binds this record into the reviewed plan inputs. Terraform verifies the exact
+image ID, full name, Oracle Linux major, availability, and A1 compatibility against Compute.
+It also checks the live regional OKE patch and VCN-native CNI. With the pin present, it skips
+the regional node-pool catalog read that the workflow identity cannot perform.
+
+Requalify the replacement build before updating the pin. Its full name fixes the OS minor and image
+build. Change `oke.node_os_major` in the protected infrastructure inputs for an OS major change.
+When changing Kubernetes, update both the image record and `OTM_OKE_KUBERNETES_VERSION` before
+requesting a fresh plan. Remove the variable to return to normal staging catalog discovery. Production requires the accepted staging handoff below and independently
+checks its own live node-pool catalog.
 
 ## Production uses the staging selection
 
@@ -86,6 +108,8 @@ available. Standard protected GitHub release artifacts/attestations will be used
 qualification service or custom signing system is introduced.
 
 Pass that record as `qualified_node_image` to production in a private qualification tfvars file.
+When promoting the accepted staging OL9 image, set production’s `oke.node_os_major = "9"`
+in the reviewed production inputs so it matches the handoff.
 Production refuses a missing record or a version/architecture/OS mismatch. The selected ID must
 still be eligible in production's region/catalog; if it was withdrawn, fail and requalify a new
 candidate. A newer catalog image does not replace the older still-eligible staging-qualified one.

@@ -13,6 +13,17 @@ variable "allow_runtime_policy_writes" {
   }
 }
 
+# Enable direct bundle reads only after the operator binds the database provisioning Vault.
+variable "database_provisioning_vault_ocid" {
+  description = "Exact hosting database Vault OCID, or null to withhold the bundle grant."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.database_provisioning_vault_ocid == null || can(regex("^ocid1[.]vault[.]", var.database_provisioning_vault_ocid))
+    error_message = "The database provisioning binding must identify an OCI Vault."
+  }
+}
+
 locals {
   # Authorize the protected environment workflow independently of its backend and domain grants.
   hosted_scope          = "in compartment otm-${var.environment} where all {${local.workflow_subject}"
@@ -20,33 +31,10 @@ locals {
   # OCI name-based location includes descendants. Pin the exact compartment for IAM operations.
   database_policy_scope = var.storage_policy == null ? null : "${local.hosted_scope}, target.compartment.id = '${var.storage_policy.compartment_ocid}', target.policy.name = 'otm-${var.environment}-database-provisioning-read'"
 
-  # Group the exact networking operations by purpose so each OCI statement remains readable.
-  hosted_network_operation_groups = [
-    [
-      "CreateVcn", "UpdateVcn", "AddVcnCidr", "ModifyVcnCidr", "RemoveVcnCidr",
-      "CreateSecurityList", "UpdateSecurityList",
-      "CreateSubnet", "UpdateSubnet",
-    ],
-    [
-      "CreateInternetGateway", "UpdateInternetGateway",
-      "CreateNatGateway", "UpdateNatGateway",
-      "CreateServiceGateway", "UpdateServiceGateway",
-      "CreateRouteTable", "UpdateRouteTable",
-      "CreatePublicIp", "UpdatePublicIp",
-    ],
-    [
-      "CreateNetworkSecurityGroup", "UpdateNetworkSecurityGroup",
-      "AddNetworkSecurityGroupSecurityRules", "UpdateNetworkSecurityGroupSecurityRules", "RemoveNetworkSecurityGroupSecurityRules",
-    ],
-    [
-      "CreateCluster", "UpdateClusterEndpointConfig",
-      "CreateNodePool", "UpdateNodePool",
-      "CreateDbSystem", "UpdateDbSystem", "PatchDbSystem",
-    ],
-  ]
-  hosted_network_statements = [
-    for operations in local.hosted_network_operation_groups :
-    "Allow ${local.workflow_grantee} to manage virtual-network-family ${local.hosted_scope}, any {${join(", ", [for operation in operations : "request.operation = '${operation}'"])}}}"
+  # Hosted provisioning spans service APIs. Keep authority bound to the workflow and its compartment.
+  hosted_provisioning_statements = [
+    for family in ["virtual-network-family", "cluster-family", "instance-family", "bastion-family", "postgres-db-systems"] :
+    "Allow ${local.workflow_grantee} to manage ${family} ${local.hosted_scope}}"
   ]
 }
 
@@ -58,25 +46,13 @@ resource "oci_identity_policy" "workflow_platform" {
   name           = "otm-${var.environment}-github-platform"
   description    = "Provision environment infrastructure from the protected GitHub workflow"
 
-  statements = concat(local.hosted_network_statements, [
-    "Allow ${local.workflow_grantee} to inspect compartments ${local.hosted_scope}, any {request.operation = 'GetCompartment', request.operation = 'ListAvailabilityDomains', request.operation = 'ListFaultDomains'}}",
-    "Allow ${local.workflow_grantee} to read virtual-network-family ${local.hosted_scope}}",
+  statements = concat(local.hosted_provisioning_statements, [
+    "Allow ${local.workflow_grantee} to inspect compartments ${local.hosted_scope}}",
 
-    # OKE uses instance-family authorization during managed node pool operations. The workflow
-    # cannot call the underlying Compute mutation APIs directly through this grant.
-    "Allow ${local.workflow_grantee} to manage instance-family ${local.hosted_scope}, any {request.operation = 'CreateNodePool', request.operation = 'UpdateNodePool'}}",
-    "Allow ${local.workflow_grantee} to inspect instances ${local.hosted_scope}, request.operation = 'GetNodePoolOptions'}",
-    "Allow ${local.workflow_grantee} to read instance-images ${local.hosted_scope}, request.operation = 'ListImages'}",
-    "Allow ${local.workflow_grantee} to read clusters ${local.hosted_scope}, any {request.operation = 'GetCluster', request.operation = 'GetClusterOptions', request.operation = 'GetWorkRequest', request.operation = 'ListWorkRequestErrors'}}",
-    "Allow ${local.workflow_grantee} to manage clusters ${local.hosted_scope}, any {request.operation = 'CreateCluster', request.operation = 'UpdateCluster', request.operation = 'UpdateClusterEndpointConfig'}}",
-    "Allow ${local.workflow_grantee} to read cluster-node-pools ${local.hosted_scope}, any {request.operation = 'GetNodePool', request.operation = 'GetWorkRequest', request.operation = 'ListWorkRequestErrors'}}",
-    "Allow ${local.workflow_grantee} to manage cluster-node-pools ${local.hosted_scope}, any {request.operation = 'CreateNodePool', request.operation = 'UpdateNodePool'}}",
-    "Allow ${local.workflow_grantee} to read cluster-work-requests ${local.hosted_scope}, any {request.operation = 'GetWorkRequest', request.operation = 'ListWorkRequestErrors'}}",
-
-    "Allow ${local.workflow_grantee} to read postgres-db-systems ${local.hosted_scope}, any {request.operation = 'GetDbSystem', request.operation = 'GetConnectionDetails'}}",
-    "Allow ${local.workflow_grantee} to manage postgres-db-systems ${local.hosted_scope}, any {request.operation = 'CreateDbSystem', request.operation = 'UpdateDbSystem', request.operation = 'PatchDbSystem', request.operation = 'UpdateManagementPolicy'}}",
-    "Allow ${local.workflow_grantee} to read postgres-configurations ${local.hosted_scope}, any {request.operation = 'ListDefaultConfigurations', request.operation = 'GetDefaultConfiguration', request.operation = 'GetConfiguration'}}",
-    "Allow ${local.workflow_grantee} to read postgres-work-requests ${local.hosted_scope}, any {request.operation = 'GetWorkRequest', request.operation = 'ListWorkRequestErrors'}}",
+    # PostgreSQL exposes individual resource types. Configuration discovery and work requests only need reads.
+    "Allow ${local.workflow_grantee} to read postgres-configurations ${local.hosted_scope}}",
+    "Allow ${local.workflow_grantee} to read postgres-work-requests ${local.hosted_scope}}",
+    "Allow ${local.workflow_grantee} to read work-requests ${local.hosted_scope}}",
 
     "Allow ${local.workflow_grantee} to read vaults ${local.hosted_scope}, request.operation = 'GetVault'}",
     "Allow ${local.workflow_grantee} to manage vaults ${local.hosted_scope}, all {request.operation = 'CreateVault', request.permission = 'VAULT_CREATE'}}",
@@ -90,10 +66,9 @@ resource "oci_identity_policy" "workflow_platform" {
     "Allow ${local.workflow_grantee} to use keys ${local.hosted_scope}, request.operation = 'CreateSecret', any {request.permission = 'KEY_ENCRYPT', request.permission = 'KEY_DECRYPT'}}",
     "Allow ${local.workflow_grantee} to manage secrets ${local.hosted_scope}, ${local.database_admin_secret}, request.operation = 'CreateSecret', request.permission = 'SECRET_CREATE'}",
     "Allow ${local.workflow_grantee} to read secrets ${local.hosted_scope}, ${local.database_admin_secret}, request.operation = 'GetSecret'}",
-    # Qualify the service-linked authorization in staging before allowing PostgreSQL creation.
-    "Allow ${local.workflow_grantee} to read secret-bundles ${local.hosted_scope}, ${local.database_admin_secret}, request.operation = 'CreateDbSystem'}",
-
     "Allow ${local.workflow_grantee} to inspect policies ${local.database_policy_scope}, request.operation = 'GetPolicy'}",
+    ], var.database_provisioning_vault_ocid == null ? [] : [
+    "Allow ${local.workflow_grantee} to read secret-bundles ${local.hosted_scope}, target.vault.id = '${var.database_provisioning_vault_ocid}', ${local.database_admin_secret}, request.operation = 'GetSecretBundle'}",
     ], var.allow_runtime_policy_writes ? [
     "Allow ${local.workflow_grantee} to manage policies ${local.database_policy_scope}, request.operation = 'CreatePolicy', request.permission = 'POLICY_CREATE'}",
     "Allow ${local.workflow_grantee} to manage policies ${local.database_policy_scope}, request.operation = 'UpdatePolicy', request.permission = 'POLICY_UPDATE'}",

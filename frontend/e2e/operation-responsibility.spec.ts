@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import { test, expect } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
@@ -26,12 +27,13 @@ function authenticatorCode() {
 test("take responsibility and continue guided work through the native worker", async ({page}) => {
   const errors:string[]=[];
   page.on("pageerror", error=>errors.push(error.message));
-  await page.goto("/login");
+  // Sign in at the protected operation so a second navigation cannot race the login transition.
+  const operationPath="/operations/"+process.env.OTM_E2E_OPERATION_ID;
+  await page.goto(operationPath);
   await page.getByLabel("Password",{exact:true}).fill(process.env.OTM_E2E_PASSWORD!);
   await page.getByLabel("Authenticator code",{exact:true}).fill(authenticatorCode());
   await page.getByRole("button",{name:"Sign in",exact:true}).click();
-  await expect(page.getByRole("heading",{name:"Tenancies",exact:true})).toBeVisible();
-  await page.goto("/operations/"+process.env.OTM_E2E_OPERATION_ID);
+  await expect(page).toHaveURL(path=>path.pathname===operationPath);
   const panel=page.getByRole("region",{name:"Administrator responsibility",exact:true});
   await expect(panel.getByRole("button",{name:"Take responsibility",exact:true})).toBeVisible();
   await page.reload();
@@ -41,7 +43,7 @@ test("take responsibility and continue guided work through the native worker", a
   for(const width of [1280,390,320]) {
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`responsibility-modal-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`responsibility-modal-${width}.png`),fullPage:true});
   }
   await page.setViewportSize({width:1280,height:900});
   await page.keyboard.press("Escape");
@@ -65,7 +67,7 @@ test("take responsibility and continue guided work through the native worker", a
     await page.setViewportSize({width,height:900});
     await panel.scrollIntoViewIfNeeded();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:resolve(".local-dev/browser",`responsibility-claimed-${width}.png`),fullPage:true});
+    await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`responsibility-claimed-${width}.png`),fullPage:true});
   }
   await page.setViewportSize({width:1280,height:900});
   await page.getByRole("button",{name:"Use simulated handoff",exact:true}).click();

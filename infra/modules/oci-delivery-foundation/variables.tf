@@ -54,11 +54,6 @@ variable "trust_active" {
   default     = false
   nullable    = false
 
-  validation {
-    condition     = var.environment != "staging" || !var.trust_active
-    error_message = "Staging GitHub exchange is blocked until OCI can bind its client and assertion independently of development."
-  }
-
 }
 
 variable "owns_domain_settings" {
@@ -100,18 +95,18 @@ variable "storage_policy" {
   }
 }
 
-# Only a verified legacy development binding bypasses the native App resource. Import reads an
+# Verified active development or staging bindings bypass the native App resource. Import reads an
 # unprojected default response in the released provider and can put a client secret into state.
 variable "existing_exchange" {
   type    = object({ id = string, name = string })
   default = null
   validation {
     condition = var.existing_exchange == null ? true : (
-      var.environment == "development" && var.trust_active &&
+      contains(["development", "staging"], var.environment) && var.trust_active &&
       can(regex("^[0-9a-f]{32}$", var.existing_exchange.id)) &&
       length(var.existing_exchange.name) > 0
     )
-    error_message = "The existing exchange app requires a verified active development binding."
+    error_message = "The existing exchange app requires a verified active development or staging binding."
   }
 }
 

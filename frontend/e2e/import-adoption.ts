@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {expect,type Page} from "@playwright/test";
 import {resolve} from "node:path";
 
@@ -29,7 +30,7 @@ export async function existingUserAdoption(page:Page,memberName="New Employee"){
  for(const width of [1280,390,320]){
   await page.setViewportSize({width,height:900});
   const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll("body *")].filter(el=>el.getBoundingClientRect().right>innerWidth+1).map(el=>({tag:el.tagName,className:el.className,width:el.getBoundingClientRect().width,right:el.getBoundingClientRect().right})).slice(0,12)}));
-  await review.screenshot({path:resolve(".local-dev/browser",`import-adoption-${width}.png`)});
+  await captureLocalScreenshot(review, {path:resolve(".local-dev/browser",`import-adoption-${width}.png`)});
   expect(layout.scroll,JSON.stringify(layout)).toBeLessThanOrEqual(layout.width);
  }
  await page.setViewportSize({width:1280,height:900});
@@ -94,7 +95,7 @@ export async function existingUserAdoption(page:Page,memberName="New Employee"){
  for(const width of [1280,390,320]){
   await page.setViewportSize({width,height:900});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.getByRole("region",{name:"Tenancy membership",exact:true}).screenshot({path:resolve(".local-dev/browser",`import-membership-${width}.png`)});
+  await captureLocalScreenshot(page.getByRole("region",{name:"Tenancy membership",exact:true}), {path:resolve(".local-dev/browser",`import-membership-${width}.png`)});
  }
  await page.setViewportSize({width:1280,height:900});
 
@@ -107,7 +108,7 @@ async function capturePromotion(page:Page,name:string){
   await page.setViewportSize({width,height:900});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await modal.getByRole("combobox",{name:name==="root-member"?"Existing compartment":"New owner",exact:true}).scrollIntoViewIfNeeded();
-  await modal.screenshot({path:resolve(".local-dev/browser",`${name}-${width}.png`)});
+  await captureLocalScreenshot(modal, {path:resolve(".local-dev/browser",`${name}-${width}.png`)});
  }
  await page.setViewportSize({width:1280,height:900});
 }

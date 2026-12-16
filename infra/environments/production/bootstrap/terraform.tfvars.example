@@ -31,8 +31,8 @@ oci_profile = "DEFAULT"
 github_environment = {
   reviewer_user_ids = [1003]
   settings_file     = "production-workflow.json"
-  kubernetes_version = "v1.34.1"
-  postgresql_version = "16"
+  kubernetes_version = "v1.37.1"
+  postgresql_version = "18"
 }
 
 # Enable only after approval of the reviewed hosted runtime IAM statements.

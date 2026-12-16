@@ -22,8 +22,6 @@ mock_provider "external" {
         OTM_INFRA_CLIENT_ID            = "c3ludGhldGlj"
         OTM_INFRA_CLIENT_SECRET        = "c3ludGhldGlj"
         OTM_HOSTING_COMPARTMENT_OCID   = "c3ludGhldGlj"
-        OTM_ALLOWED_SOURCE_CIDRS       = "c3ludGhldGlj"
-        OTM_WORKER_CLOUD_INIT          = "c3ludGhldGlj"
       }
     }
   }
@@ -72,11 +70,11 @@ run "deliver_hosted_inputs" {
   assert {
     condition = (
       github_repository_environment.deployment.prevent_self_review &&
-      length(github_actions_environment_secret.workflow) == 7 &&
-      contains(keys(github_actions_environment_secret.workflow), "OTM_WORKER_CLOUD_INIT") &&
+      length(github_actions_environment_secret.workflow) == 5 &&
+      !contains(keys(github_actions_environment_secret.workflow), "OTM_WORKER_CLOUD_INIT") &&
       github_actions_environment_variable.workflow["OTM_POSTGRESQL_VERSION"].value == "16"
     )
-    error_message = "Hosted deployments require both extra secrets and selected versions."
+    error_message = "Hosted deployments keep operational variables out of the bootstrap secret envelope."
   }
 }
 run "reject_unprotected_environment" {

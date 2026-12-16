@@ -156,6 +156,20 @@ def development_exchange_metadata(query):
     return {"id": app["id"], "name": app["name"]}
 
 
+# Resolve only the active staging exchange identity for credential-free Terraform adoption.
+def staging_exchange_metadata(query):
+    if query["environment"] != "staging" or query["oci_auth"] not in (
+        "SecurityToken",
+        "ResourcePrincipal",
+        "InstancePrincipal",
+    ):
+        raise ValueError("EXACT_EXCHANGE_APP_REQUIRED")
+    app = verified_exchange(query, "active")
+    if app["active"] is not True:
+        raise ValueError("ACTIVE_EXCHANGE_APP_REQUIRED")
+    return {"id": app["id"], "name": app["name"]}
+
+
 # Export only the optional native group OCID from the protected development settings.
 def development_group_adoption_pin(query):
     settings = read_settings(query["settings_file"])
@@ -201,15 +215,9 @@ def seal(query):
         raise ValueError("GITHUB_ENVIRONMENT_REQUIRED")
     target = json.loads(query["target"])
     settings = read_settings(query["settings_file"])
-    hosted = environment != "development"
-    expected = (
-        {"inputs", "allowed_source_cidrs", "worker_cloud_init"}
-        if hosted
-        else {"inputs"}
-    )
     if (
         target["environment"] != environment
-        or set(settings) != expected
+        or set(settings) != {"inputs"}
         or "target" in settings["inputs"]
     ):
         raise ValueError("PRIVATE_CONFIGURATION_REQUIRED")
@@ -222,9 +230,6 @@ def seal(query):
         "OTM_INFRA_CLIENT_ID": query["client_id"],
         "OTM_HOSTING_COMPARTMENT_OCID": query["compartment_ocid"],
     }
-    if hosted:
-        values["OTM_ALLOWED_SOURCE_CIDRS"] = settings["allowed_source_cidrs"]
-        values["OTM_WORKER_CLOUD_INIT"] = settings["worker_cloud_init"]
     box = SealedBox(PublicKey(base64.b64decode(query["public_key"], validate=True)))
     # The exchange password never enters the input fingerprint or any Terraform state or output.
     digest = hashlib.sha256(
@@ -243,7 +248,9 @@ def seal(query):
 def main():
     try:
         query = json.loads(sys.stdin.buffer.read(131_073))
-        if sys.argv[1:] == ["--development-exchange-metadata"]:
+        if sys.argv[1:] == ["--exchange-metadata"]:
+            result = staging_exchange_metadata(query)
+        elif sys.argv[1:] == ["--development-exchange-metadata"]:
             result = development_exchange_metadata(query)
         elif sys.argv[1:] == ["--development-group-adoption-pin"]:
             result = development_group_adoption_pin(query)

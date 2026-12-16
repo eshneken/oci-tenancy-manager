@@ -1,3 +1,4 @@
+import {useEffect,useRef} from "react";
 import {act,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
@@ -5,6 +6,7 @@ import {expect,it,vi} from "vitest";
 import {TenancyOverride} from "../src/TenancyOverride";
 import {OverrideChooser} from "../src/OverrideChooser";
 import {api,ApiError} from "../src/api";
+import {useNavigation} from "../src/navigation";
 import type {OverrideEditor,ConfigurationPreview,TenancyDirectory} from "../src/contracts";
 
 const id="11111111-1111-4111-8111-111111111111",op="22222222-2222-4222-8222-222222222222",baseline="33333333-3333-4333-8333-333333333333",time="2026-11-03T12:00:00Z";
@@ -138,6 +140,47 @@ it("synchronizes explicit override links across browser history changes",async()
  await screen.findByText("Example shared child");
  await userEvent.click(screen.getByRole("button",{name:"Cancel"}));
  expect(c.navigate).toHaveBeenCalledWith("/tenancies/"+id);c.client.clear();
+});
+
+// Escape restores focus synchronously even when the linked editor is still loading.
+it("restores focus to Manage overrides while the linked dialog is loading",async()=>{
+ history.replaceState(null,"","/tenancies/"+id+"?override=1");
+ let resolveEditor:(value:OverrideEditor)=>void=()=>{};
+ vi.spyOn(api,"overrideEditor").mockReturnValue(new Promise(resolve=>{resolveEditor=resolve;}));
+ const client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}});
+ // Mirror the shell focus boundary, which follows the pathname independently of the query string.
+ function RoutedEditor(){
+  const {path,navigate}=useNavigation();
+  const pathname=path.split(/[?#]/)[0];
+  const heading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{heading.current?.focus();},[pathname]);
+  return <><h1 ref={heading} tabIndex={-1}>Example tenancy</h1><TenancyOverride tenancyId={id} expired={()=>{}} navigate={navigate}/></>;
+ }
+ render(<QueryClientProvider client={client}><RoutedEditor/></QueryClientProvider>);
+ await screen.findByText("Loading assigned configuration…");
+ fireEvent(screen.getByRole("dialog"),new Event("cancel",{bubbles:true,cancelable:true}));
+ expect(location.search).toBe("");
+ expect(screen.getByRole("button",{name:"Manage overrides"})).toHaveFocus();
+ await act(async()=>resolveEditor(editor));
+ expect(screen.queryByRole("dialog")).toBeNull();
+ expect(screen.getByRole("button",{name:"Manage overrides"})).toHaveFocus();
+ client.clear();
+});
+
+// Native closure can arrive without an application Cancel click. Reconcile the linked URL and allow reopening.
+it("reconciles native dialog closure with the linked editor",async()=>{
+ history.replaceState(null,"","/tenancies/"+id+"?override=1");
+ const c=mount();
+ await screen.findByText("Example shared child");
+ const dialog=screen.getByRole("dialog") as HTMLDialogElement;
+ dialog.close();
+ fireEvent(dialog,new Event("close"));
+ expect(c.navigate).toHaveBeenCalledWith("/tenancies/"+id);
+ const trigger=screen.getByRole("button",{name:"Manage overrides"});
+ expect(trigger).toHaveFocus();
+ await userEvent.click(trigger);
+ expect(await screen.findByRole("dialog")).toHaveAttribute("open");
+ c.client.clear();
 });
 
 // Final review exposes exact resolved statement blocks and inherited tags before any apply call.

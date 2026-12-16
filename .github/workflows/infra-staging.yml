@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Plan first; apply consumes one separately reviewed saved plan.
+        description: Verify exchange, check catalog authorization, or plan infrastructure. Apply consumes one separately reviewed saved plan.
         required: true
         type: choice
         default: plan
-        options: [plan, apply]
+        options: [plan, verify-exchange, verify-catalog, apply]
       plan_run_id:
         description: Successful plan run ID; required only for apply.
         type: string
@@ -76,16 +76,20 @@ jobs:
           OTM_INFRA_CLIENT_SECRET: ${{ secrets.OTM_INFRA_CLIENT_SECRET }}
           # Protected hosting compartment created by the delivery foundation.
           OTM_HOSTING_COMPARTMENT_OCID: ${{ secrets.OTM_HOSTING_COMPARTMENT_OCID }}
-          # Reuse the protected shared application/recovery-console CIDR input; hosted deployments only.
-          OTM_ALLOWED_SOURCE_CIDRS: ${{ secrets.OTM_ALLOWED_SOURCE_CIDRS }}
+          # Repository-scoped Environments: read credential; sensitive variables are fetched inside Python.
+          OTM_HOSTED_INPUT_READER_TOKEN: ${{ secrets.OTM_HOSTED_INPUT_READER_TOKEN }}
           # Exact reviewed platform versions; no floating or implicit latest selection.
           OTM_OKE_KUBERNETES_VERSION: ${{ vars.OTM_OKE_KUBERNETES_VERSION }}
           # Reviewed two-digit managed PostgreSQL major; platform only, not an automatic upgrade.
           OTM_POSTGRESQL_VERSION: ${{ vars.OTM_POSTGRESQL_VERSION }}
-          # Private node bootstrap script; never executed on the runner, supplied to nodes by apply.
-          OTM_WORKER_CLOUD_INIT: ${{ secrets.OTM_WORKER_CLOUD_INIT }}
         run: |
           case "$OTM_OPERATION" in
+            verify-exchange)
+              uv run --project backend python -m otm.infrastructure_plan --environment staging --component infrastructure --verify-exchange
+              ;;
+            verify-catalog)
+              uv run --project backend python -m otm.infrastructure_plan --environment staging --component infrastructure --verify-catalog
+              ;;
             plan)
               uv run --project backend python -m otm.infrastructure_plan --environment staging --component infrastructure
               ;;

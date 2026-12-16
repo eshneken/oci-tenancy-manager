@@ -8,19 +8,9 @@ variable "environment" {
   }
 }
 
-# Region-local discovery must use the intended hosting tenancy, not a managed child.
-variable "tenancy_ocid" {
-  description = "Hosting tenancy OCID for availability-domain discovery; syntax is not authorization."
-  type        = string
-  validation {
-    condition     = can(regex("^ocid1[.]tenancy[.][a-z0-9]+[.][.][a-z0-9]+$", var.tenancy_ocid))
-    error_message = "Provide the hosting tenancy OCID."
-  }
-}
-
 # All cluster/node resources stay in the reviewed existing hosting compartment.
 variable "compartment_ocid" {
-  description = "Existing hosting compartment OCID; independently verify tenancy ancestry."
+  description = "Existing hosting compartment OCID for resources and availability-domain discovery."
   type        = string
   validation {
     condition     = can(regex("^ocid1[.]compartment[.][a-z0-9]+[.][.][a-z0-9]+$", var.compartment_ocid))
@@ -50,15 +40,15 @@ variable "network" {
   }
 }
 
-# Private operator-owned cloud-init; no default or arbitrary node metadata override.
+# Optional operator-owned Bash. Null preserves native OCI bootstrap; metadata overrides stay fixed.
 variable "worker_cloud_init" {
-  description = "Operator-approved plain Bash cloud-init from OTM_WORKER_CLOUD_INIT secret; base64 size <=16384 bytes. Retain OKE bootstrap."
+  description = "Operator-approved plain Bash cloud-init from the protected GitHub environment; base64 size <=16384 bytes. Retain OKE bootstrap."
   type        = string
   sensitive   = true
-  nullable    = false
+  default     = null
   # This validates format/size only; private review and live sensor/bootstrap checks remain required.
   validation {
-    condition     = startswith(var.worker_cloud_init, "#!/bin/bash\n") && !strcontains(var.worker_cloud_init, "\u0000") && length(base64encode(var.worker_cloud_init)) <= 16384
+    condition     = var.worker_cloud_init == null ? true : startswith(var.worker_cloud_init, "#!/bin/bash\n") && !strcontains(var.worker_cloud_init, "\u0000") && length(base64encode(var.worker_cloud_init)) <= 16384
     error_message = "Provide approved plain Bash cloud-init with a /bin/bash shebang, no NULs and base64 size <=16384 bytes."
   }
 }
@@ -139,5 +129,29 @@ variable "qualified_node_image" {
       var.qualified_node_image.architecture == "AARCH64" && var.qualified_node_image.os_major == var.oke.node_os_major
     )
     error_message = "The staging image record must match the selected version, A1 architecture and OS major."
+  }
+}
+
+# Staging operator qualification from the Ashburn OKE ARM64 catalog; mutually exclusive with the promotion pin.
+variable "operator_qualified_node_image" {
+  description = "Exact Oracle Linux ARM64 OKE build pinned by the staging operator from Ashburn's catalog."
+  type = object({
+    image_ocid         = string
+    image_name         = string
+    kubernetes_version = string
+  })
+  default = null
+  validation {
+    condition = var.operator_qualified_node_image == null ? true : (
+      var.environment == "staging" &&
+      var.qualified_node_image == null &&
+      can(regex("^ocid1[.]image[.]oc1[.]iad[.][a-z0-9]{1,220}$", var.operator_qualified_node_image.image_ocid)) &&
+      var.operator_qualified_node_image.kubernetes_version == var.oke.kubernetes_version &&
+      can(regex(
+        "^Oracle-Linux-${var.oke.node_os_major}[.][0-9]+-aarch64-[0-9]{4}[.][0-9]{2}[.][0-9]{2}-[0-9]+-OKE-${replace(trimprefix(var.oke.kubernetes_version, "v"), ".", "[.]")}-[0-9]+$",
+        var.operator_qualified_node_image.image_name
+      ))
+    )
+    error_message = "Supply an exact Ashburn Oracle Linux ARM64 operator pin matching the staging OS major and Kubernetes patch, without a promotion pin."
   }
 }

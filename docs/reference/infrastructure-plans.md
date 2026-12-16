@@ -77,6 +77,20 @@ GitHub credentials and OTM secrets are removed from the Terraform child environm
 uses an empty private Terraform CLI configuration, its own data directory and the default workspace.
 Pinned provider lockfiles remain read-only. A different installed Terraform version is rejected.
 
+The staging-only `verify-exchange` dispatch uses the same protected Environment, exact
+workflow and source, and sealed exchange inputs as planning. It can run with the plan and
+apply flags off. It verifies staging bucket scope, privacy and versioning, and checks for
+legacy state keys. It also requires a 403 or 404 when reading development bucket metadata.
+Verify that bucket exists independently to qualify isolation. It returns fixed status fields
+and performs no state writes.
+
+The staging-only `verify-catalog` dispatch uses the same exchange and bucket checks with both
+workflow gates off. It then reads the verified tenancy and compartment, the scoped ARM node
+pool catalog, and the exact PostgreSQL shape with and without its optional compartment argument.
+The probe signs each read once with the verified token and disables SDK retries. The report contains
+HTTP statuses, allowlisted error codes
+and a fixed OKE tenancy-details reason. It excludes OCI response payloads, identifiers and raw errors.
+
 Before activation, configure the trust for the exact GitHub issuer/JWKS and audience. Five exact
 claim validations can bind immutable `repository_id`, `repository_owner_id`, `environment`,
 `ref=refs/heads/master` and the environment's exact `workflow_ref`. Do not assume a legacy default
@@ -106,10 +120,19 @@ All settings below are documented configuration, not actual configured values.
 | `OTM_INFRA_CLIENT_SECRET` | Secret; environment-specific OAuth credential; never bootstrap/admin authority |
 | `OTM_INFRASTRUCTURE_INPUTS_JSON` | Secret; exact environment's private infrastructure inputs |
 | `OTM_HOSTING_COMPARTMENT_OCID` | Secret (private reference); environment's Terraform-owned hosting compartment |
-| `OTM_ALLOWED_SOURCE_CIDRS` | Secret (private configuration); comma-separated canonical IPv4 CIDRs, validated by the existing platform/recovery parser; platform only |
+| `OTM_ALLOWED_CIDRS` | Hosted Environment variable; comma-separated canonical IPv4 CIDRs for HTTPS, kubectl, Bastion clients and recovery-console configuration |
 | `OTM_OKE_KUBERNETES_VERSION` | Variable; exact canonical reviewed `vMAJOR.MINOR.PATCH`; platform only |
 | `OTM_POSTGRESQL_VERSION` | Variable; reviewed two-digit managed major; platform only |
-| `OTM_WORKER_CLOUD_INIT` | Secret; existing bounded Bash/cloud-init renderer; syntax checked, never executed on the runner; approved apply supplies it to nodes |
+| `OTM_PUBLIC_HOSTNAME` | Hosted Environment variable; lowercase DNS hostname for the Caddy handoff |
+| `OTM_WORKER_CLOUD_INIT` | Optional hosted Environment variable; Bash syntax checked without execution and base64-encoded only for OCI node metadata |
+| `OTM_STAGING_QUALIFIED_NODE_IMAGE` | Optional staging-only Environment variable read privately; JSON of at most 1,024 bytes with string fields `image_ocid`, `image_name`, and `kubernetes_version`. The exact Ashburn Oracle Linux ARM64 pin excludes the promotion pin and changes the reviewed input digest. |
+| `OTM_HOSTED_INPUT_READER_TOKEN` | Hosted Environment secret; fine-grained token bound to this repository with Environments read access, used only for the allowlisted Environment variable GETs |
+
+Staging infrastructure uses the dedicated GitHub exchange endpoint for authentication.
+The infrastructure renderer drops historical `atlas_sso` and `sso_identity_domain_url` fields
+from existing staging input JSON. Set corporate SSO inputs when qualifying the later application
+deployment. A staging infrastructure plan containing application Identity Domains resources or
+existing SSO module state is refused before publication and apply.
 
 The JSON `target` has exactly `environment`, `tenancy_ocid`,
 `object_storage_namespace` and `region`. The workflow currently accepts `us-ashburn-1`.
@@ -117,11 +140,11 @@ The JSON `target` has exactly `environment`, `tenancy_ocid`,
 Development also accepts an optional native group OCID in `atlas_sso.adopt_group_ocid` for
 adoption of the exact existing group. The [bootstrap adoption read](../how-to/terraform-state-bootstrap.md#domain-owned-github-identity-policy)
 uses the same protected value after the operator verifies native group metadata.
-Hosted stages require `atlas_sso.callback_url` with an
-exact HTTPS DNS origin plus `/api/auth/sso/callback`, without query, fragment or port.
+Production requires `atlas_sso.callback_url` with an
+exact HTTPS origin from `OTM_PUBLIC_HOSTNAME` plus `/api/auth/sso/callback`, without query, fragment or port.
 
 Hosted JSON also accepts `vcn_cidr`, `oke`, `database_administrator`, `database`,
-`qualified_node_image`, `smtp_egress` and `caddy_ingress_enabled`.
+`qualified_node_image`, `smtp_egress`, `caddy_ingress_enabled` and `database_bastion_enabled`.
 `database_administrator` contains only `username`; the composed root supplies the Vault secret
 reference. Terraform validates each field. Authentication, versions, compartment, allowlist
 and cloud-init are rendered separately. The [staging example](../../infra/environments/staging/infrastructure/terraform.tfvars.example)
@@ -129,14 +152,23 @@ uses synthetic HCL rather than JSON. Production still requires qualified staging
 
 ## Private plan and public result
 
-All inputs, keys, tokens, raw Terraform output and the binary plan use a private temporary directory.
+Inputs, keys, tokens and the binary plan use a private temporary directory. Raw Terraform output
+is captured in memory and discarded after any required parsing. The runner does not write a raw
+Terraform log. GitHub prints a step’s environment before executing its commands, so the hosted
+plan and apply steps fetch CIDRs, cloud-init and hostname inside the Python process from the
+fixed GitHub API. The reader token is the only added pre-masked input. The protected workflow
+never expands those three variables into its step environment or writes them to `GITHUB_ENV`.
+Plan and apply both bind the fetched settings into the private input digest.
 Normal success/failure cleans it and restores the process umask. Hard runner loss/cancellation is
 also a hosted-runner custody qualification item; this is not secure erasure or indefinite token renewal.
 During development group adoption, a failed Terraform plan also checks native group get, exact-name list, and the Identity Domains metadata lookup with the same workflow principal. Each check reports only a match result or bounded error status. The plan remains failed and no plan is published.
 
-When the development Terraform plan command exits nonzero, `terraform_plan_errors` summarizes its JSON errors by Terraform address, OCI read operation, and HTTP status. Repeated combinations appear once. Timeouts can occur before this summary is available. Unrecognized addresses and operations appear as `unknown`. A missing status appears as `null`. The subsequent group probes are independent checks.
-
-No public log contains the full Terraform plan or raw provider diagnostics. The workflow uploads no
+When the development or staging Terraform plan command fails, `terraform_plan_errors`
+reports allowlisted resource addresses, OCI operation names, HTTP statuses, fixed diagnostic
+categories and bounded line numbers for recognized source files. Staging applies emit the same fields under
+`terraform_apply_errors` when the staging apply command fails, including after partial creation. Repeated combinations appear once. Unrecognized addresses and operations appear
+as `unknown`. A missing status appears as `null`. The workflow keeps provider messages,
+Terraform expressions and private inputs out of the log. The workflow uploads no
 GitHub artifacts, database data, source feed, private configuration or state.
 
 After planning with state locking, the source inspects JSON action kinds and creates a two-file tar:
@@ -261,13 +293,12 @@ needs separate approval for the [tenancy-root application policy](../how-to/terr
 and the [compartment database-provisioning policy](../how-to/terraform-state-bootstrap.md#hosted-reader-policy-writes).
 OCI cannot restrict the contents of a policy by its resource name.
 
-Development owns the GitHub issuer trust in the shared non-production domain. Staging
-declares no duplicate trust and requires its trust activation, plan and apply switches
-to remain false until client-bound federation is qualified. Production uses a separate
-domain. Development and production bootstrap each own the
-[`otm-github-identity` tenancy-root policy](../how-to/terraform-state-bootstrap.md#domain-owned-github-identity-policy)
-for their domains. The development copy covers development and staging with distinct
-workflow/environment and native group bindings. The policy leaves the staging holds in effect.
+Development retains its Default-domain GitHub issuer trust. Staging uses a separate
+`otm-staging-exchange` domain in the same non-production tenancy and owns the root
+`otm-staging-github-identity` policy. The staging workflow uses the dedicated domain for token
+exchange. The staging infrastructure input digest binds that exchange origin. The later
+application deployment uses separate Default-domain corporate SSO settings. Production retains
+its own domain and state. Staging apply remains disabled for the infrastructure plan review.
 See the [exchange rollout gates](../how-to/terraform-state-bootstrap.md#github-exchange-client-rollout).
 Hosted plan and apply stop for migration if either legacy security or platform state object exists.
 

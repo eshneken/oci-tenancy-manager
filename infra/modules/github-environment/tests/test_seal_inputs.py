@@ -54,8 +54,6 @@ class SealInputsTests(unittest.TestCase):
         }
         self.settings = {
             "inputs": {"atlas_sso": {"corporate_idp_id": "example-idp"}},
-            "allowed_source_cidrs": "synthetic-allowlist",
-            "worker_cloud_init": "#!/bin/bash\ntrue\n",
         }
 
     # Verify exact-client reads, byte-preserving sealing, stable triggers and fresh nonces.
@@ -86,9 +84,8 @@ class SealInputsTests(unittest.TestCase):
             if k != "input_digest"
         }
         self.assertEqual(decoded["OTM_INFRA_CLIENT_SECRET"], self.app["client-secret"])
-        self.assertEqual(
-            decoded["OTM_WORKER_CLOUD_INIT"], self.settings["worker_cloud_init"]
-        )
+        self.assertNotIn("OTM_WORKER_CLOUD_INIT", decoded)
+        self.assertNotIn("OTM_ALLOWED_CIDRS", decoded)
         self.assertEqual(
             json.loads(decoded["OTM_INFRASTRUCTURE_INPUTS_JSON"])["target"],
             {"environment": "production"},

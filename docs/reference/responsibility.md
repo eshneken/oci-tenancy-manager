@@ -96,6 +96,10 @@ before using that consent. Continuation uses the claimant's current grant and th
 revision-bound operator actions. Retirement still requires explicit finalization consent and
 verified permanent access. Unknown effects follow the existing reconciliation rules.
 
+An open OCI setup page checks paused authority every five seconds and updates the available actions.
+The server rejects commands from a former responsible administrator immediately after takeover.
+The operation displays the blue Take responsibility button for eligible administrators.
+
 The proof's intent_hash is the canonical typed original IntentEventData envelope, including the
 original actor; it is distinct from the original stored event's raw data_hash. Both checks have
 their own purpose. Stored provider intent/history is not normalized or overwritten by a claim.

@@ -24,7 +24,7 @@ run "separate_shared_software_custody_domains" {
 run "credential_read_policy_is_exactly_database_scoped" {
   command = plan
   assert {
-    condition = oci_identity_policy.database_reader.compartment_id == var.hosting_compartment_ocid && oci_identity_policy.database_reader.statements == tolist([
+    condition = oci_identity_policy.database_reader[0].compartment_id == var.hosting_compartment_ocid && oci_identity_policy.database_reader[0].statements == tolist([
       "Allow group Default/otm-staging-database-provisioners to read secret-family in compartment otm-${var.environment} where target.vault.id = '${oci_kms_vault.domain["database-provisioning"].id}'",
       "Allow group Default/otm-staging-database-provisioners to read vaults in compartment otm-${var.environment} where target.vault.id = '${oci_kms_vault.domain["database-provisioning"].id}'",
     ])

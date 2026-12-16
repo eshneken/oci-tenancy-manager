@@ -12,7 +12,7 @@ mock_provider "oci" {
     defaults = {
       compartment_id = "ocid1.tenancy.oc1..syntheticstaging"
       state          = "ACTIVE"
-      display_name   = "Default"
+      display_name   = "otm-staging-exchange"
       url            = "https://idcs-syntheticstaging.identity.oraclecloud.com"
     }
   }
@@ -42,7 +42,7 @@ override_data {
   values = {
     compartment_id = "ocid1.tenancy.oc1..syntheticstaging"
     state          = "ACTIVE"
-    display_name   = "Default"
+    display_name   = "otm-staging-exchange"
     url            = "https://idcs-syntheticstaging.identity.oraclecloud.com"
   }
 }
@@ -56,8 +56,8 @@ variables {
   github_environment = {
     reviewer_user_ids  = [1003]
     settings_file      = "synthetic.json"
-    kubernetes_version = "v1.34.1"
-    postgresql_version = "16"
+    kubernetes_version = "v1.37.1"
+    postgresql_version = "18"
   }
   github_delivery = {
     exchange_write_response_qualified = true
@@ -175,4 +175,114 @@ run "reject_unrelated_compartment_adoption" {
     values          = { name = "unrelated", state = "ACTIVE" }
   }
   expect_failures = [data.oci_identity_compartment.adoption]
+}
+
+run "fresh_staging_bootstrap_uses_no_existing_compartment" {
+  command = plan
+  variables { hosting_compartment_ocid = null }
+  assert {
+    condition = (
+      oci_identity_compartment.hosting.name == "otm-staging" &&
+      oci_identity_compartment.hosting.compartment_id == var.target.tenancy_ocid &&
+      length(data.oci_identity_compartment.adoption) == 0 &&
+      output.state_backend.bucket == "otm-staging-tfstate"
+    )
+    error_message = "First bootstrap must plan the staging compartment and its dedicated state bucket without adopting a compartment."
+  }
+}
+
+run "reject_plan_without_active_exchange" {
+  command = plan
+  variables {
+    github_environment = { settings_file = "synthetic.json", reviewer_user_ids = [1003], plan_enabled = true }
+  }
+  expect_failures = [var.github_environment]
+}
+
+run "reject_apply_during_first_staging_rollout" {
+  command = plan
+  variables {
+    github_environment = { settings_file = "synthetic.json", reviewer_user_ids = [1003], plan_enabled = true, apply_enabled = true }
+  }
+  expect_failures = [var.github_environment]
+}
+
+run "reject_adoption_of_unmanaged_environment_variable" {
+  command = plan
+  variables {
+    github_environment = {
+      settings_file  = "synthetic.json", reviewer_user_ids = [1003],
+      adopt_existing = true, adopt_version_variables = ["OTM_ALLOWED_CIDRS"]
+    }
+  }
+  expect_failures = [var.github_environment]
+}
+
+run "reject_version_adoption_without_environment_adoption" {
+  command = plan
+  variables {
+    github_environment = {
+      settings_file           = "synthetic.json", reviewer_user_ids = [1003],
+      adopt_version_variables = ["OTM_OKE_KUBERNETES_VERSION"]
+    }
+  }
+  expect_failures = [var.github_environment]
+}
+
+# Bootstrap can create the empty operator group before the infrastructure Vault exists.
+run "fresh_database_reader" {
+  command = plan
+  assert {
+    condition     = oci_identity_group.database_provisioners.name == "otm-staging-database-provisioners" && length(oci_identity_policy.database_reader) == 0
+    error_message = "A fresh bootstrap must create the native group and wait for a Vault binding."
+  }
+}
+
+# A retained exact Vault binding grants only the two intended reads.
+run "bound_database_reader" {
+  command = plan
+  variables { database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding" }
+  override_data {
+    target = data.oci_kms_vault.database_provisioning[0]
+    values = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-database-provisioning", state = "ACTIVE" }
+  }
+  assert {
+    condition = toset(oci_identity_policy.database_reader[0].statements) == toset([
+      for kind in ["secret-family", "vaults"] : "Allow group Default/otm-staging-database-provisioners to read ${kind} in compartment otm-staging where target.vault.id = 'ocid1.vault.oc1.iad.synthetic.binding'"
+    ])
+    error_message = "Only the two operator reads may reference the selected database Vault."
+  }
+}
+
+# Reject a Vault with an incorrect compartment before granting operator access.
+run "reject_database_vault_compartment" {
+  command = plan
+  variables { database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding" }
+  override_data {
+    target = data.oci_kms_vault.database_provisioning[0]
+    values = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..other", display_name = "otm-staging-database-provisioning", state = "ACTIVE" }
+  }
+  expect_failures = [data.oci_kms_vault.database_provisioning[0]]
+}
+
+# Reject a Vault with an incorrect name before granting operator access.
+run "reject_database_vault_name" {
+  command = plan
+  variables { database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding" }
+  override_data {
+    target = data.oci_kms_vault.database_provisioning[0]
+    values = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-application-secrets", state = "ACTIVE" }
+  }
+  expect_failures = [data.oci_kms_vault.database_provisioning[0]]
+}
+
+# Reject a Vault with an incorrect state before granting operator access.
+run "reject_database_vault_state" {
+  command = plan
+  variables { database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding" }
+  override_data {
+    target = data.oci_kms_vault.database_provisioning[0]
+    values = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-database-provisioning", state = "PENDING_DELETION" }
+  }
+  expect_failures = [data.oci_kms_vault.database_provisioning[0]]
 }

@@ -27,12 +27,29 @@ export function TenancyOverride({tenancyId,expired,navigate}:{tenancyId:string;e
  useEffect(()=>()=>controller.current?.abort(),[]);
  // Back/Forward tracks explicit editor links without closing ordinarily opened local dialogs.
  useEffect(()=>{if(queryOpen.current===autoOpen)return;queryOpen.current=autoOpen;controller.current?.abort();setBusy(false);setOpen(autoOpen);setSnapshot(null);setReview(null);setValues(null);setError("");if(autoOpen)void data.refetch();},[autoOpen]);
- useEffect(()=>{if(open){dialog.current?.showModal();heading.current?.focus();}else dialog.current?.close();},[open,Boolean(snapshot),Boolean(review)]);
+ // Keep the native dialog in sync when history or successful acceptance closes it.
+ useEffect(()=>{
+  if(open){
+   if(dialog.current && !dialog.current.open){
+    // Linked entry can start on the page heading. Give native modal restoration the same target as Cancel.
+    launch.current?.focus({preventScroll:true});
+    dialog.current.showModal();
+   }
+   heading.current?.focus();
+  }else dialog.current?.close();
+ },[open,Boolean(snapshot),Boolean(review)]);
  useEffect(()=>{if(data.error instanceof ApiError&&[401,403].includes(data.error.status))expired();},[data.error,expired]);
  useEffect(()=>{if(open&&data.data&&!data.isFetching&&!snapshot){const current=data.data;setSnapshot(current);setPolicy(current.values.policy_override_statements!=null);setQuota(current.values.quota_override_statements!=null);setBudget(current.values.monthly_budget_override_amount!=null);setPolicyText((current.values.policy_override_statements??current.baseline.content.policy_statements).join("\n"));setQuotaText((current.values.quota_override_statements??current.baseline.content.quota_statements).join("\n"));setAmount(String(current.values.monthly_budget_override_amount??current.baseline.content.monthly_budget_amount).replace(/\.0+$/,""));}},[open,data.data,data.isFetching,snapshot]);
 
  // Closing discards only local edits; no live configuration or statement object is deleted.
- function close(){if(busy)return;dialog.current?.close();setOpen(false);setSnapshot(null);setReview(null);setValues(null);setError("");if(autoOpen)navigate("/tenancies/"+tenancyId);launch.current?.focus();}
+ function close(){
+  if(busy)return;
+  dialog.current?.close();
+  // The trigger is focusable as soon as the native modal closes. Clearing the query keeps this page mounted.
+  launch.current?.focus();
+  setOpen(false);setSnapshot(null);setReview(null);setValues(null);setError("");
+  if(autoOpen)navigate("/tenancies/"+tenancyId);
+ }
 
  // Build the exact independent nullable values, then fingerprint them against fresh server context.
  async function preview(){
@@ -58,7 +75,7 @@ export function TenancyOverride({tenancyId,expired,navigate}:{tenancyId:string;e
  }
 
  return <><button className="button secondary" ref={launch} onClick={()=>{setOpen(true);setError("");void data.refetch();}}>Manage overrides</button>
- <dialog className="workflow-dialog override-dialog" aria-labelledby="tenancy-override-title" ref={dialog} onCancel={event=>{event.preventDefault();close();}}><h2 id="tenancy-override-title" tabIndex={-1} ref={heading}>{review?"Review override changes":"Tenancy overrides"}</h2>
+ <dialog className="workflow-dialog override-dialog" aria-labelledby="tenancy-override-title" ref={dialog} onClose={()=>{if(open&&!dialog.current?.open)close();}} onCancel={event=>{event.preventDefault();close();}}><h2 id="tenancy-override-title" tabIndex={-1} ref={heading}>{review?"Review override changes":"Tenancy overrides"}</h2>
  {data.isPending&&!snapshot?<p role="status">Loading assigned configuration…</p>:data.isError&&!snapshot?<p className="alert" role="alert">Assigned configuration could not be loaded. <button className="button secondary" onClick={()=>void data.refetch()}>Retry</button></p>:snapshot&&<><p><strong>{snapshot.tenancy_name}</strong> · Assigned <a href={baselineHref(snapshot.baseline.id,"/tenancies/"+tenancyId)} target="_blank" rel="noopener noreferrer">baseline v{snapshot.baseline.version_number}</a>{snapshot.configuration?` · Configuration r${snapshot.configuration.revision_number}`:" · Baseline inheritance"}</p><p className="muted">Overrides use this assigned version. A newer published baseline is not applied by editing here.</p>
  <p className="notice">{oci
   ?"Applying changes updates the selected policy, quota, or budget in this OCI tenancy."

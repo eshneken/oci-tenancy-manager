@@ -121,7 +121,9 @@ def test_detail_snapshot_and_bounded_history(directory_case, history_size):
         verified_at=None,
         last_outcome=data,
     )
-    event = dict(kind="inspection_outcome", at=NOW, data=data, data_hash=canonical_hash(data))
+    event = dict(
+        id=uuid4(), kind="inspection_outcome", at=NOW, data=data, data_hash=canonical_hash(data)
+    )
     c.connection.execute.return_value.mappings.return_value.all.side_effect = [
         [step],
         [event] * history_size,
@@ -131,6 +133,7 @@ def test_detail_snapshot_and_bounded_history(directory_case, history_size):
     assert len(result.events) == min(history_size, 50) and result.events_limited == (
         history_size > 50
     )
+    assert result.events_before == (event["id"] if history_size > 50 else None)
     assert "last_outcome" not in result.model_dump_json()
     assert "intent_revision" in str(c.connection.execute.call_args_list[1].args[0])
     assert c.store.step({**step, "last_outcome": None}).safe_code is None
@@ -142,6 +145,32 @@ def test_detail_snapshot_and_bounded_history(directory_case, history_size):
     )
     with pytest.raises(ValueError, match="INVALID_OPERATION_EVIDENCE"):
         c.store.event({**event, "data_hash": "0" * 64})
+
+
+# Older history is bounded by a cursor in the same operation and workspace.
+@pytest.mark.parametrize("found", [True, False])
+def test_detail_history_cursor(directory_case, found):
+    from types import SimpleNamespace
+
+    c = directory_case
+    marker = uuid4()
+    execute = c.connection.execute.return_value
+    execute.mappings.return_value.one_or_none.return_value = c.row
+    execute.one_or_none.return_value = SimpleNamespace(at=NOW, id=marker) if found else None
+    execute.mappings.return_value.all.side_effect = [[], []]
+    result = c.store.detail(c.row["workspace_id"], c.row["id"], before_event=marker)
+    cursor_sql = str(c.connection.execute.call_args_list[2].args[0])
+    assert all(
+        column in cursor_sql for column in ("workspace_id", "operation_id", "audit_event.id")
+    )
+    if found:
+        assert result.events == [] and result.events_before is None
+        page_sql = str(c.connection.execute.call_args_list[3].args[0])
+        assert "(public.audit_event.at, public.audit_event.id) <" in page_sql
+        assert "LIMIT" in page_sql
+    else:
+        assert result is None
+        assert c.connection.execute.call_count == 3
 
 
 # Integrity and scope mismatches are unavailable evidence rather than plausible displayed targets.

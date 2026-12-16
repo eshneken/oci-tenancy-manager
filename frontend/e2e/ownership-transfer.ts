@@ -1,10 +1,14 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {expect,type Page} from "@playwright/test";
 
 // Reuse identities in both retention directions while promoting each replacement owner to root.
 export async function keepOwnershipRoundTrip(page:Page,sharedName:string){
  await page.getByRole("link",{name:"Tenancies",exact:true}).click();
- await page.getByRole("link",{name:sharedName,exact:true}).click();
- const path=new URL(page.url()).pathname;
+ const tenancy=page.getByRole("link",{name:sharedName,exact:true});
+ await expect(tenancy).toBeVisible();
+ const path=(await tenancy.getAttribute("href"))!;
+ await tenancy.click();
+ await expect(page).toHaveURL(url=>url.pathname===path);
  const read=async()=>{const response=await page.request.get("/api"+path);expect(response.ok()).toBe(true);return response.json();};
  const original=await read();
  const bindings=original.memberships.filter((a:{status:string})=>a.status==="active");
@@ -25,11 +29,13 @@ export async function keepOwnershipRoundTrip(page:Page,sharedName:string){
   await capture(page,"transfer-keep");
   const accepted=page.waitForResponse(r=>r.url().endsWith("/api/organization/actions")&&r.request().method()==="POST");
   await modal.getByRole("button",{name:"Transfer tenancy ownership",exact:true}).click();
-  const response=await accepted;expect(response.status()).toBe(202);
+  const response=await accepted;expect(response.status(),"E2E_OWNERSHIP_TRANSFER_HTTP").toBe(202);
+  const {operation_id}=await response.json();
   expect(response.request().postDataJSON().former_owner_disposition).toBe("keep_member");
   expect(response.request().postDataJSON().confirm_destructive).toBeUndefined();
   await modal.getByRole("link",{name:"View operation",exact:true}).click();
-  await expect(page.getByText("Succeeded",{exact:true})).toBeVisible({timeout:20000});
+  await expect(page).toHaveURL(url=>url.pathname===`/operations/${operation_id}`);
+  await expect(page.getByText("Succeeded",{exact:true}),"E2E_OWNERSHIP_TRANSFER_COMPLETION").toBeVisible({timeout:20000});
   await page.goto(path);
   const after=await read();expect(after.tenancy.owner_person_id).toBe(recipient);
   const active=after.memberships.filter((a:{status:string})=>a.status==="active");expect(active).toHaveLength(2);
@@ -92,21 +98,21 @@ async function capture(page:Page,name:string){
   if(await modal.count()) {
    expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
    await modal.evaluate(el=>{el.scrollTop=0;});
-   await page.screenshot({path:`.local-dev/browser/${name}-${width}.png`,fullPage:false});
+   await captureLocalScreenshot(page, {path:`.local-dev/browser/${name}-${width}.png`,fullPage:false});
    if(name==="transfer-remove-cleanup-expanded") {
     const instructions=modal.locator(".operator-instructions");
     await instructions.locator(":scope > summary").evaluate(el=>el.scrollIntoView({block:"start"}));
-    await page.screenshot({path:`.local-dev/browser/${name}-body-${width}.png`,fullPage:false});
+    await captureLocalScreenshot(page, {path:`.local-dev/browser/${name}-body-${width}.png`,fullPage:false});
     await instructions.locator("li").last().evaluate(el=>el.scrollIntoView({block:"end"}));
-    await page.screenshot({path:`.local-dev/browser/${name}-body-bottom-${width}.png`,fullPage:false});
+    await captureLocalScreenshot(page, {path:`.local-dev/browser/${name}-body-bottom-${width}.png`,fullPage:false});
    }
    await modal.locator(".dialog-actions").scrollIntoViewIfNeeded();
    for(const control of [modal.getByRole("button",{name:"Cancel",exact:true}),modal.getByRole("button",{name:"Transfer tenancy ownership",exact:true})]) {
     const box=await control.boundingBox();expect(box!.y).toBeGreaterThanOrEqual(0);expect(box!.y+box!.height).toBeLessThanOrEqual(900);
    }
-   await page.screenshot({path:`.local-dev/browser/${name}-controls-${width}.png`,fullPage:false});
+   await captureLocalScreenshot(page, {path:`.local-dev/browser/${name}-controls-${width}.png`,fullPage:false});
   } else {
-   await page.screenshot({path:`.local-dev/browser/${name}-${width}.png`,fullPage:true});
+   await captureLocalScreenshot(page, {path:`.local-dev/browser/${name}-${width}.png`,fullPage:true});
   }
  }
  await page.setViewportSize({width:1280,height:900});

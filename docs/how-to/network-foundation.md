@@ -69,11 +69,13 @@ authenticate to OCI and never open a live state backend. Provider downloads stil
 access. Tests inspect rendered resources/routing/NSG bindings and reject invalid union/scope inputs;
 they do not emulate OCI authorization or service behavior.
 
-The protected Environment Secret **`OTM_ALLOWED_SOURCE_CIDRS`** is the sole release input for
-both app ingress and recovery-console configuration. The network renderer reuses the existing
-strict parser, then rejects IPv6 because the first network topology has no IPv6 support. It rejects
+The hosted workflow fetches **`OTM_ALLOWED_CIDRS`** from the protected GitHub Environment. Use this
+same allowlist for app ingress, kubectl, recovery-console settings and the optional PostgreSQL Bastion.
+Offline rendering reads the same variable from the private operator process environment. The network
+renderer reuses the existing strict parser, then rejects IPv6 because the first network topology has no IPv6 support. It rejects
 the entire candidate rather than dropping unsupported entries. Multiple ranges and individual
-IPv4 hosts (`/32`) are supported; no operational defaults are stored in source.
+IPv4 hosts (`/32`) are supported, with up to 20 ranges when Bastion is enabled. Keep operational
+values in the protected Environment.
 
 With that variable already supplied through a trusted private operator/job environment:
 

@@ -2,8 +2,8 @@
 
 **Implemented bootstrap source; hosted live execution pending.** The local bootstrap roots
 declare each compartment, private state bucket and OCI GitHub delivery foundation. Development
-and production own their respective domain settings. Staging uses the setting shared with
-development. The GitHub Environment controls and protected inputs also have a Terraform module;
+and production own their respective domain settings. Staging uses a dedicated exchange domain
+in the same non-production tenancy, while corporate sign-in stays in Default. The GitHub Environment controls and protected inputs also have a Terraform module;
 verify the configured repository support and credential handoff independently.
 
 For an existing compartment, verify the exact OCID and review adoption before any apply. No
@@ -44,12 +44,24 @@ before applying the configured attribute projection. For a fresh exchange client
 that the pinned provider's create and update responses exclude the client secret and its
 hash from plans and state. Start a fresh client inactive and review any activation separately.
 
-Development owns the GitHub issuer trust in the shared non-production identity domain.
-Staging declares no second trust for that issuer. Both `github_environment.plan_enabled`
-and `apply_enabled` and the staging `github_delivery.trust_active` must remain false.
-Qualify a design that binds each staging assertion to its intended staging client before
-changing these gates. Production uses a separate identity domain and remains held pending
-its own qualifications.
+Development retains its existing Default-domain issuer trust. Staging uses
+`otm-staging-exchange` at the shared tenancy root, with its own `otm-github-staging` app
+and GitHub issuer trust. The staging bootstrap takes the exact existing domain OCID. When
+adopting an operator-provisioned client, provide the active App and issuer-trust GUIDs. The
+bootstrap reads only App metadata and imports the trust by ID. Staging bootstrap leaves
+apply disabled for this first rollout.
+
+### Qualify staging in its dedicated exchange domain
+
+Verify the staging trust points to one client, one audience, and the exact protected staging
+workflow claims. Before enabling a hosted plan, exchange a genuine staging workflow assertion
+and verify the returned principal's tenancy and staging exchange domain. Check that the staging
+principal can reach its own plan state and that development state and an unrelated environment
+remain denied. Corporate SSO uses separate Default-domain settings during application deployment.
+
+The earlier isolated shared-domain trial received HTTP 409 for the second same-issuer trust.
+With both audiences and clients in a single trust, OCI issued tokens for both matched and both
+crossed pairs of locally signed assertions. Keep the deployed development trust as-is.
 
 ## OCI IAM names and Identity Domains permissions
 
@@ -73,19 +85,17 @@ condition below. A group list request has no target group name.
 
 ### Domain-owned GitHub identity policy
 
-Attach `otm-github-identity` at the tenancy root because the native identity groups live
-there. The development bootstrap owns the policy for the shared non-production domain,
-including the development and staging statements. The staging bootstrap has no copy.
-Production bootstrap owns a separate policy with the same name in the production tenancy.
+Attach native group permissions at the tenancy root because those groups live there.
+Development retains its deployed `otm-github-identity` policy. The staging bootstrap owns
+`otm-staging-github-identity` and scopes its group metadata read to the staging operator group in Default and the dedicated staging workflow.
+Production bootstrap owns its own `otm-github-identity` policy in the production tenancy.
 Environment compartment policies continue to own the respective state and infrastructure access.
 
 Each statement binds the federated principal to the verified domain, exact protected workflow
 and matching environment claim. The development workflow's create and update
-grants target only `Default/otm-development-users`. Each hosted workflow's native grants target its own
-`otm-<environment>-users` and `otm-<environment>-database-provisioners` native groups in
-the Default domain. Each workflow has a separate Default-domain `ListGroups` statement
-because that operation has no target group name. Staging's statements preserve its exact
-workflow/group pairing and do not lift the federation and dispatch holds.
+grants target only `Default/otm-development-users`. Only the staging GitHub application and issuer trust use `otm-staging-exchange`. Staging human users, operator groups and the later staging SSO application use `Default` to reuse its existing corporate identity provider.
+The staging workflow has a named group metadata read. Bootstrap owns that group's lifecycle.
+Production's native group grants use its own tenancy's Default domain.
 
 For development adoption, the `inspect groups` statement also allows `GetGroup` when both
 `target.group.name` and `target.group.id` match the exact existing group. The bootstrap uses
@@ -230,7 +240,21 @@ Keep 8445 runtime configuration, the existing pilot, staging and production outs
 
 ## Hosted reader-policy writes
 
-The staging and production bootstrap option `allow_runtime_policy_writes` defaults to `false`.
+Staging operator bootstrap creates the database provisioning group in `Default` and owns its Vault reader policy in the staging compartment.
+For a fresh environment, bootstrap creates the empty group. Once infrastructure has created the
+database provisioning Vault, supply its exact OCID in the retained private bootstrap inputs as
+`database_provisioning_vault_ocid`. Review the bootstrap plan and verify the two Vault-scoped
+read statements. Keep the OCID for subsequent plans. The reader group is for operator access;
+the protected workflow manages the network, OKE, worker instances, Bastion and PostgreSQL systems within its hosting compartment. Staging Audit recorded PostgreSQL calling GetSecretBundle as the workflow principal during database creation. Family management includes delete operations, direct Compute provisioning and Bastion session management. The workflow can also directly retrieve the named database administrator secret in the bound provisioning Vault. Production requires its own Vault OCID before granting this read. Keep its value out of Terraform inputs, state, and logs. Application workload IAM
+is deployed separately after the OKE cluster exists.
+
+For existing staging state, check the group, reader policy and application policy by exact
+resource address and OCID before switching ownership. If present, hold deployment and reconcile
+both state bindings under exclusive access before planning. A change of ownership must preserve
+existing OCI resources and group memberships. The infrastructure workflow rejects native IAM
+group and policy resources, including proposed removals.
+
+The production bootstrap option `allow_runtime_policy_writes` defaults to `false`.
 The default authorizes the protected GitHub workflow to refresh its database-provisioning reader.
 Creating or updating that policy in the hosted workflow requires setting the option to `true`
 in the selected environment's private bootstrap inputs and separately approving that bootstrap
@@ -259,11 +283,17 @@ Environment configuration at the end of the window. Bootstrap reviewer defaults 
 Environment protections remain in force.
 
 Set `settings_file` to a JSON filename under the checkout's ignored `.local-dev` directory.
-Use one owner-only regular file per environment, mode `0600`, at most 256,000 bytes. For development,
-the file contains only an `inputs` object with the development `atlas_sso` fields. For staging and
-production, it also contains top-level `allowed_source_cidrs` and `worker_cloud_init` strings.
-Place the remaining [workflow inputs](../reference/infrastructure-plans.md#inputs) under
-`inputs`. Bootstrap inserts the verified target automatically. Keep credentials out of that file.
+Use one owner-only regular file per environment, mode `0600`, at most 256,000 bytes. Place the
+[workflow inputs](../reference/infrastructure-plans.md#inputs) under the sole `inputs` key.
+Bootstrap inserts the verified target automatically. Keep credentials out of that file.
+
+In each protected hosted GitHub Environment, set `OTM_ALLOWED_CIDRS` and `OTM_PUBLIC_HOSTNAME`
+as variables. Set `OTM_WORKER_CLOUD_INIT` as a variable when using a custom bootstrap. Use the
+same allowlist for recovery-console configuration. Remove old allowlist and worker script fields
+from the local bootstrap JSON before reviewing it. Configure `OTM_HOSTED_INPUT_READER_TOKEN`
+as an Environment secret with a fine-grained token for this repository, Environments read only.
+The token can read this repository’s Environment variables. The GitHub permission is repository-wide.
+The workflow requests only three named variables from its fixed Environment, in memory.
 
 Use an operator `GITHUB_TOKEN` authorized to administer the repository and write its environment
 settings, plus `uv`, Python and the OCI CLI. Bootstrap validates the exact `master` deployment
@@ -274,7 +304,12 @@ plaintext exchange credential stays out of Terraform variables, plans and state.
 bootstrap state and saved plan private because they contain encrypted inputs and metadata.
 
 Reconcile any existing GitHub environment, `master` deployment rule, variables and secrets with
-their intended Terraform addresses before changing them. Review current protections and reserve
+their intended Terraform addresses before changing them.
+For the existing staging Environment, set `github_environment.adopt_existing = true`.
+Supply the existing Kubernetes and PostgreSQL variable names under `adopt_version_variables`.
+The first adoption plan can update reviewer and branch protection, set the approved platform
+versions, and create the first explicit `master` rule when the Environment currently uses
+GitHub's protected-branches setting. Review those controls before approving bootstrap. Review current protections and reserve
 approval for expected changes only. Increase `secret_revision` after rotating the exchange
 credential so Terraform delivers new ciphertext. Live credential handoff, trust, effective IAM
 and access denials still require qualification.

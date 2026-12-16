@@ -2082,3 +2082,39 @@ dialog p {
 .import-connection .copy-command > .button { max-width: 100%; white-space: normal; }
 
 .copy-command { max-width: 100%; margin: .5rem 0; }
+
+.operation-result { border-left: 4px solid #446bb5; }
+.operation-result:has(.operation-state.succeeded) { border-left-color: #297551; }
+.operation-result:has(.operation-state.failed, .operation-state.needs_attention) { border-left-color: #a92f39; }
+.operation-result-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.operation-result-header .operation-state {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid currentColor;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.operation-result-header h2, .operation-steps h2 { margin: 0; font-size: 15px; }
+.operation-result-summary { font-size: 20px; font-weight: 700; margin: 10px 0 6px; overflow-wrap: anywhere; }
+.operation-result-status > :last-child, .operation-result > :last-child { margin-bottom: 0; }
+.operation-checklist { list-style: none; padding: 0; margin: 12px 0 0; }
+.operation-checklist > li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 10px; border-top: 1px solid #e0e6ee; padding: 10px 8px; overflow-wrap: anywhere; }
+.operation-checklist h3 { font-size: 14px; margin: 0; }
+.operation-step-current { background: #f2f6ff; }
+.operation-step-marker { display: grid; place-items: center; height: 24px; border-radius: 50%; font-size: 12px; font-weight: 700; }
+.operation-step-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.operation-history > summary, .operation-step-evidence > summary { min-height: 32px; font-weight: 700; cursor: pointer; }
+.operation-history > summary > .history-count { float: right; font-weight: 400; }
+.operation-history > button { margin-right: 10px; }
+.operation-event-list { list-style: none; padding: 0; }
+.operation-event-list li { display: grid; grid-template-columns: minmax(0, 190px) minmax(0, 1fr); gap: 12px; border-top: 1px solid #e0e6ee; padding: 12px 0; }
+.operation-event-list li:last-child { padding-bottom: 12px; }
+.operation-event-list h3 { margin: 0; }
+.operation-event-list time { color: #526278; font-size: 13px; }
+.operation-step-evidence dd { margin: 4px 0 12px; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .operation-checklist > li { grid-template-columns: 24px minmax(0, 1fr); }
+  .operation-step-meta { grid-column: 2; }
+  .operation-event-list li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}

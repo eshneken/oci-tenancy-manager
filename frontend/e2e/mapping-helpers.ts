@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import { expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 
@@ -49,7 +50,7 @@ export async function initialMapping(page: Page) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `mapping-editor-${width}.png`),
       fullPage: true,
     });
@@ -112,7 +113,7 @@ export async function initialMapping(page: Page) {
     expect(
       await review.evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `mapping-initial-${width}.png`),
       fullPage: true,
     });
@@ -187,7 +188,7 @@ export async function departedMapping(page: Page) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `mapping-designees-${width}.png`),
       fullPage: true,
     });
@@ -269,7 +270,7 @@ export async function departedMapping(page: Page) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `mapping-required-${width}.png`),
       fullPage: false,
     });
@@ -340,7 +341,7 @@ export async function departedMapping(page: Page) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `mapping-departure-${width}.png`),
       fullPage: true,
     });
@@ -431,7 +432,7 @@ export async function replaceOrganizationLeader(page: Page) {
   const helperText = await page.getByText("Changing the email replaces the reporting boundary. Changing the name updates display metadata only.").boundingBox();
   expect(leaderButton && helperText).toBeTruthy();
   expect(Math.abs((leaderButton!.y + leaderButton!.height / 2) - (helperText!.y + helperText!.height / 2))).toBeLessThan(2);
-  await page.screenshot({ path: resolve(".local-dev/browser", "mapping-helper-alignment-1280.png"), fullPage: true });
+  await captureLocalScreenshot(page, { path: resolve(".local-dev/browser", "mapping-helper-alignment-1280.png"), fullPage: true });
   const root = page.getByLabel("Root manager email", { exact: true });
   const rootName = page.getByLabel("Root manager name", { exact: true });
   await expect(rootName).toHaveAttribute("readonly", "");
@@ -450,7 +451,7 @@ export async function replaceOrganizationLeader(page: Page) {
   for (const width of [390, 320]) {
     await page.setViewportSize({width, height:900});
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({path: resolve(".local-dev/browser", `mapping-root-${width}.png`), fullPage:true});
+    await captureLocalScreenshot(page, {path: resolve(".local-dev/browser", `mapping-root-${width}.png`), fullPage:true});
   }
   await page.setViewportSize({width:1280, height:900});
   await expect(root).toHaveAttribute("readonly", "");
@@ -489,7 +490,7 @@ export async function replaceOrganizationLeader(page: Page) {
     await modal
       .getByRole("heading", { name: "Mapping change preview" })
       .focus();
-    await page.screenshot({
+    await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `root-replacement-${width}.png`),
       fullPage: true,
     });
@@ -533,12 +534,12 @@ export async function replaceOrganizationLeader(page: Page) {
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.getByRole("dialog").evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    await page.screenshot({ path: resolve(".local-dev/browser", `root-no-tenancy-preview-${width}.png`), fullPage: true });
+    await captureLocalScreenshot(page, { path: resolve(".local-dev/browser", `root-no-tenancy-preview-${width}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("button", { name: "No tenancy required", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Decision saved", exact: true })).toBeVisible();
-  await page.screenshot({ path: resolve(".local-dev/browser", "root-no-tenancy-complete-1280.png"), fullPage: true });
+  await captureLocalScreenshot(page, { path: resolve(".local-dev/browser", "root-no-tenancy-complete-1280.png"), fullPage: true });
   await page.getByRole("dialog").getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(successor).toHaveCount(0);

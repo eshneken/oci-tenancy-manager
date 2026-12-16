@@ -61,7 +61,7 @@ The model representation and fixed configuration diagnostics do not expose confi
 ## Private candidate rendering
 
 The existing release validator has an optional `--render-recovery-console-from-env PRIVATE_OUTPUT`
-argument. It consumes `OTM_ALLOWED_SOURCE_CIDRS` as data, validates the complete target
+argument. It consumes `OTM_ALLOWED_CIDRS` as data, validates the complete target
 settings, renders TOML from the validated model and exclusively creates an owner-only0600 file.
 Existing files and symlinks are refused. Invalid input or mismatched target creates no candidate.
 The command reports fingerprints/environment/routing facts, never CIDRs. It does not modify a deployed

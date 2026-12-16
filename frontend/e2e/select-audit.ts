@@ -1,3 +1,4 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import { expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 
@@ -27,7 +28,7 @@ export async function auditSelectPickers(page: Page, tag: string) {
         expect(option.x + option.width).toBeLessThanOrEqual(width + 1);
         if (shortLabels.has(option.text)) expect(option.height).toBeLessThanOrEqual(46);
       }
-      await page.screenshot({ path: resolve(".local-dev/browser", `select-audit-${tag}-${index}-${width}.png`), fullPage: true });
+      await captureLocalScreenshot(page, { path: resolve(".local-dev/browser", `select-audit-${tag}-${index}-${width}.png`), fullPage: true });
       await field.press("Escape");
       await expect(field).toBeFocused();
       await expect(field).toHaveValue(value);

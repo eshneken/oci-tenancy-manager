@@ -131,8 +131,9 @@ SMTP/browser fixtures cover these conditions:
 In OCI development on 8445, the existing worker submits application notices to the instance’s
 loopback Mailpit. Wait for a new operator-action or terminal failure on a disposable tenancy
 operation, then compare its notification row in Operations with the matching Mailpit entry. An
-offboarding failure produces a single parent notice even when more than one child fails. Successful
-resumes and provider-only waits produce no notices. Oracle-generated mail uses the separate
+offboarding failure produces a single parent notice even when more than one child fails. Provider-only
+waits do not trigger notices. A resumed operation can notify its responsible administrator if it reaches
+a new state that requires action. Oracle-generated mail uses the separate
 activation/contact route and is not captured by Mailpit.
 
 The staging profile uses the Ashburn OCI Email Delivery SMTP endpoint over TLS on port 465.
@@ -149,7 +150,7 @@ recipient. A route change blocks existing queued notices instead of retargeting 
 The tracked hosted templates intentionally omit operational recovery-console networks. Validating
 those templates directly is expected to return RELEASE_SETTINGS_REJECTED. First supply the approved
 comma-separated CIDRs through the protected operator environment variable
-`OTM_ALLOWED_SOURCE_CIDRS`, then render private candidates as described in the
+`OTM_ALLOWED_CIDRS`, then render private candidates as described in the
 [recovery-console guide](../reference/recovery-console-verification.md#private-candidate-rendering).
 Never put actual ranges in commands, repository files, logs or CI artifacts.
 

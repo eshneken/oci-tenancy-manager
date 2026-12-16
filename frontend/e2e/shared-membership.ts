@@ -1,11 +1,15 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {expect,type Page} from "@playwright/test";
 import {resolve} from "node:path";
 
 // Exercise existing-compartment assignment and explicit identity retirement through real UI/API/jobs.
 export async function existingCompartmentMembership(page:Page,sharedName:string){
  await page.getByRole("link",{name:"Tenancies",exact:true}).click();
- await page.getByRole("link",{name:sharedName,exact:true}).click();
- const childPath=new URL(page.url()).pathname;
+ const tenancy=page.getByRole("link",{name:sharedName,exact:true});
+ await expect(tenancy).toBeVisible();
+ const childPath=(await tenancy.getAttribute("href"))!;
+ await tenancy.click();
+ await expect(page).toHaveURL(url=>url.pathname===childPath);
  const users=page.getByRole("region",{name:"Required users",exact:true});
  const userResponse=page.waitForResponse(response=>response.request().method()==="POST"&&response.url().endsWith("/required-users/check"));
  await users.getByRole("button",{name:"Refresh user data",exact:true}).click();
@@ -130,7 +134,7 @@ async function capture(page:Page,name:string){
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   const dialog=page.getByRole("dialog");if(await dialog.count())expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:true});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:true});
   if(name==="destructive-member-confirmation"){
    await dialog.locator(".dialog-actions").scrollIntoViewIfNeeded();
    const consent=dialog.getByRole("checkbox",{name:/I acknowledge the consequences/});
@@ -139,7 +143,7 @@ async function capture(page:Page,name:string){
     await expect(control).toBeVisible();const box=(await control.boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(0);expect(box.y+box.height).toBeLessThanOrEqual(900);
    }
-   await page.screenshot({path:resolve(".local-dev/browser",`${name}-controls-${width}.png`),fullPage:true});
+   await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`${name}-controls-${width}.png`),fullPage:true});
   }
  }
  await page.setViewportSize({width:1280,height:900});

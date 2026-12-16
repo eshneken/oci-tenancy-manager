@@ -168,7 +168,7 @@ D44 validation: review and captures (private historical evidence; not distribute
 
 ## D45: independent per-value status, without duplicate list badges
 
-Accepted 25 October 2026. Retain the D44 five-column dashboard. Actual above qualified observed budget is red; forecast above that same observed budget is independently amber, even when actual is already red. Qualified below-budget values may be green; exact-at-budget and unqualified/unavailable values remain neutral. Number backgrounds replace redundant second-row spend badges and the dashboard overall-warning badge. Per-value screen-reader-only status and hover titles retain textual meaning. Detail may retain its highest-severity summary and independent values.
+Accepted 25 October 2026. Retain the D44 five-column dashboard. Qualified actual spend above the observed budget is red and turns an available, qualified forecast red. Before an actual breach, a qualified forecast above budget is amber. Other qualified below-budget values may be green. Other exact-at-budget values and all unqualified/unavailable values stay neutral. Number backgrounds replace redundant second-row spend badges and the dashboard overall-warning badge. Per-value screen-reader-only status and hover titles retain textual meaning. Detail may retain its highest-severity summary and independent values.
 
 Keep important data degradation and pending-budget text visible. The hover/focus/tap information control shows OTM retrieval time, optionally status/cycle, without OCI calculation time. The latter remains an internal source/model and staleness field and may appear in technical detail. This refines D43 presentation only; no data qualification, schema or cost-automation/history scope changes. D45 final design/UI review (private historical evidence; not distributed) passes 38 browser journeys and 84 responsive/popup checks with independent source/screenshot review. D46 records user visual acceptance of the final D45 dashboard; real-provider qualification remains separate.
 
@@ -730,3 +730,13 @@ The offboarding variant has the same missing-ID guard and retains its overall de
 Manual cleanup instructions use a default-closed panel; affected people and known/unknown scope
 remain visible after removal. This supersedes older retained-profile/demotion walkthrough choices.
 See [the current flow and field map](reference/organization-workflows.md#explicit-former-owner-disposition--7-november-2026).
+
+
+## Operation detail layout — 14 December 2026
+
+Every operation shows a current or final result with its state, recorded stage and supported
+action. Needs attention stays in the current-result treatment when work remains unresolved.
+A compact checklist shows recorded attempts and distinct running, completed, failed and
+not-required steps. Existing guided workflow controls retain their authority. **History** is
+collapsed by default and displays the loaded events in chronological order when opened. Load
+earlier events to reach the full retained record. [Operations reference](reference/operations.md).

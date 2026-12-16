@@ -74,7 +74,7 @@ it("posts only request identity and expected responsibility revision",async()=>{
 // Responsibility changes remain readable immutable history rather than implying a new tenancy owner.
 it("labels responsibility changes consistently in operation and audit history",async()=>{
  const c=mount({...detail,events:[{kind:"operation_responsibility_changed",at:time,safe_code:null}]});
- await userEvent.click(await screen.findByText("Operation details and history"));
+ await userEvent.click(await screen.findByText("History",{exact:true}));
  expect(screen.getByText("Operation responsibility changed")).toBeVisible();c.unmount();
  vi.spyOn(api,"auditHistory").mockResolvedValue({items:[{id:admin,at:time,kind:"operation_responsibility_changed",category:"operations",actor_name:"Current administrator",operation_id:id,administrator_id:null,administrator_name:null,safe_code:null}],total:1,page:1,pages:1,page_size:10});
  const {AuditHistory}=await import("../src/AuditHistory");

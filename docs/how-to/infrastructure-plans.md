@@ -17,13 +17,19 @@ state, and one protected GitHub Environment for planning and applying. Follow th
 ## One infrastructure plan and apply per environment
 
 One local [operator bootstrap](terraform-state-bootstrap.md) establishes the delivery foundation
-for each environment. Hosted staging and production compose custody, networking, OKE, PostgreSQL,
-IAM and SSO inside their own `infrastructure` roots and remote states. Development uses its
-smaller infrastructure root and retains its existing state. Staging can use the previously
-established shared non-production foundation and external Oracle SSO. Production uses independent
-delivery and OCI state. Hosted source is implemented and remains held pending live qualification.
-Staging dispatch stays disabled until the shared domain has a qualified
-[client-bound exchange](terraform-state-bootstrap.md#github-exchange-client-rollout).
+for each environment. The staging root composes custody, networking, OKE, PostgreSQL,
+Bastion and infrastructure IAM. Defer its corporate SSO group, browser client, policies and
+assignment to the later application deployment using the shared `atlas-sso` module after
+qualifying the hosted Identity Domains write path. Development and production use their own
+roots and states. Staging uses the shared non-production foundation, and production uses
+independent delivery and OCI state.
+Staging plan and apply stay disabled until the [dedicated exchange](terraform-state-bootstrap.md#qualify-staging-in-its-dedicated-exchange-domain)
+and protected GitHub inputs are qualified. After bootstrap, dispatch **Staging infrastructure**
+on protected `master` with `operation=verify-exchange`. The staging reviewer approves the
+job. It exchanges a real GitHub-issued assertion, verifies the private staging state bucket,
+and checks that the development bucket is unreadable from the staging principal. Confirm that
+bucket exists independently before treating a 404 as an authorization denial. The check creates
+no Terraform plan or state lock.
 
 ### Staging composed plan and apply
 
@@ -34,6 +40,21 @@ The approved delivery foundation exists before dispatch. Staging resource depend
 during the same infrastructure apply. Record the run IDs, exact plan hash, state scope and
 readback/acceptance evidence. Use the
 [acceptance design](../engineering-design/24-environments-and-promotion.md#staging-infrastructure-acceptance).
+
+Select three approved Ashburn availability domains and three private ARM nodes for both hosted
+profiles. Verify one worker in each AD, IMDSv2 success and IMDSv1 refusal on each, and Falcon
+inventory and health when the custom bootstrap is supplied. The first staging plan enables the
+private database Bastion. Supply the approved DNS name through `OTM_PUBLIC_HOSTNAME` and set
+`caddy_ingress_enabled=true` in the protected infrastructure inputs for the Caddy qualification.
+After an approved apply, run the disposable Caddy proof with the reviewed ingress handoff, publish
+only the external IPv4 A record, and confirm HTTP-01, allowed client HTTPS, and denied client HTTPS.
+Run a fresh Terraform plan while the OKE-created NLB is still attached and inspect any drift.
+
+Before approving apply, verify the plan receipt and review the private plan with authorized tools.
+Open the public plan workflow log separately and verify that CIDRs, cloud-init and encoded bytes,
+OCI resource IDs, provider diagnostics and credentials do not appear. Review the bootstrap plan
+separately when the compartment or delivery foundation does not yet exist.
+
 
 ## One-time setup in each hosted environment
 
@@ -93,7 +114,33 @@ occurs before federation.
 5. Production apply also requires the successful `staging_apply_run_id` and
    `staging_tests_confirmed=true` after those tests pass. This is a human confirmation.
 
+## Inspect staging in the OCI Console
+
+Use the reviewed plan receipt and action counts to approve the exact plan. The Console inspection
+checks the resulting resources and effective settings after the approved apply. Use the staging
+compartment and Ashburn region for each view.
+
+| OCI Console view | Check after apply |
+| --- | --- |
+| Identity & Security → Compartments and Vault | Staging is a direct child compartment. Application and database provisioning use separate active Vaults and keys. |
+| Networking → Virtual Cloud Networks | The edge and API admission rules use the approved source ranges. Only the edge admits public TCP80 for HTTP-01. Worker, pod, database and Bastion subnets are private, and the Bastion endpoint reaches only database TCP5432. |
+| Developer Services → Kubernetes Clusters | Verify the configured version, three Ready ARM workers in distinct availability domains, private worker addresses, and IMDSv1 disabled on their backing instances. Check Falcon enrollment separately when custom bootstrap is supplied. |
+| Databases → PostgreSQL | Verify the database subnet, two instances, backup and maintenance windows, first backup and PITR window. Qualify pgAdmin through a short-lived Bastion session. |
+| Networking → Network Load Balancers | After the disposable Caddy Service creates the NLB, verify it uses the reserved address and intended NSG. Check external DNS, HTTP-01 and allowed and denied HTTPS, then plan again with the NLB still attached. |
+
+Record the reviewed plan and apply run IDs and the Console evidence in private operator notes.
+Share only sanitized findings and counts in public workflow logs or repository comments.
+
 ## Failed or interrupted apply: investigate, never replay
+
+When reconciling network security rules, compare each immutable rule ID within its owning NSG
+against the remote staging state. The OCI provider refreshes rules with
+`ListNetworkSecurityGroupSecurityRules`. OCI classifies this read under the `use` verb. A signer
+that can read the group itself can still receive a 404 for its rules. If live rule IDs are
+present but the plan proposes to recreate them, hold that plan, restore the workflow's scoped
+list permission, and generate a fresh plan. A Bastion ingress rule sourced from the endpoint's
+private IP can only be created after Bastion returns that address.
+[OCI networking permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/corepolicyreference.htm)
 
 The conditional `apply-attempt.json` beside the producer's plan is permanent. Never delete it to
 retry, change the consuming run ID to evade it or assume a failed job rolled infrastructure back.

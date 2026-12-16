@@ -23,12 +23,13 @@ vcn_cidr = "10.80.0.0/16"
 # Qualification-only examples: replace AD names after live regional discovery and GA review.
 oke = {
   # Explicit OS major prevents a silent family change during version/architecture image resolution.
-  node_os_major = "8"
+  node_os_major = "9"
+  node_count    = 3
   # Synthetic tenancy-specific names; use all approved ADs and validate capacity/distribution.
   availability_domains = ["synthetic:US-ASHBURN-AD-1", "synthetic:US-ASHBURN-AD-2", "synthetic:US-ASHBURN-AD-3"]
 }
 
-# Required worker_cloud_init comes from the environment secret via private worker.tfvars.json.
+# Optional worker_cloud_init comes from the protected environment, via private worker.tfvars.json.
 # Never put the actual script, pre-authenticated URLs or credentials in this file.
 
 # OKE/PostgreSQL versions come from protected Actions variables via private versions.tfvars.json.
@@ -42,9 +43,9 @@ database_administrator = {
 # Explicit UTC maintenance windows; defaults are two nodes with 1 OCPU and 16 GB each. No plaintext password.
 database = {
   # Required daily UTC HH:MM; module converts it to the service RFC3339 time form.
-  backup_start_utc = "02:00"
+  backup_start_utc = "07:00"
   # Required maintenance DAY HH:MM in UTC; qualify the chosen window in staging.
-  maintenance_start_utc = "SUN 04:00"
+  maintenance_start_utc = "SUN 09:00"
   # Keep false outside explicitly reviewed, backed-up and staging-qualified major maintenance.
   allow_major_version_upgrade = false
 }
@@ -52,8 +53,6 @@ database = {
 # Required hosting_compartment_ocid comes from OTM_HOSTING_COMPARTMENT_OCID via private hosting.tfvars.json.
 # The bootstrap-managed hosting compartment contains this environment’s infrastructure.
 
-identity_domain_url = "https://idcs-synthetic.identity.oraclecloud.com"
-atlas_sso = { corporate_idp_id = "dddddddddddddddddddddddddddddddd", callback_url = "https://atlas.example.test/api/auth/sso/callback" }
 
 # Optional: match the actual approved relay and application SMTP port. These are documentation IPs.
 # Leave null/omitted until a real service destination is approved; never use an Internet-wide CIDR.
@@ -61,3 +60,4 @@ atlas_sso = { corporate_idp_id = "dddddddddddddddddddddddddddddddd", callback_ur
 
 # Reviewed ingress enablement creates a retained reserved IPv4 and exact NSG rules, never DNS.
 caddy_ingress_enabled = false
+# Supply ingress_hostname via OTM_PUBLIC_HOSTNAME when enabling Caddy.

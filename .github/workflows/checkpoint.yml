@@ -53,8 +53,16 @@ jobs:
       - run: npm run contracts:check && npm run build
         working-directory: frontend
 
-  integration:
-    name: PostgreSQL and Playwright
+  integration-lanes:
+    name: Integration / ${{ matrix.lane }}
+    outputs:
+      database: ${{ steps.evidence.outputs.database }}
+      browser: ${{ steps.evidence.outputs.browser }}
+      installer: ${{ steps.evidence.outputs.installer }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [database, browser, installer]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -78,7 +86,30 @@ jobs:
         working-directory: frontend
       # The runner owns a disposable loopback database and fails on skipped/missing tests.
       # Backend HTTP tests launch the real app/worker and execute all required UI suites.
-      - run: uv run --project backend python scripts/run_backend_postgres_tests.py
+      - id: evidence
+        run: uv run --project backend python scripts/run_backend_postgres_tests.py --lane "${{ matrix.lane }}"
+
+  integration:
+    name: PostgreSQL and Playwright
+    needs: integration-lanes
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every integration lane to pass
+        env:
+          RESULT: ${{ needs.integration-lanes.result }}
+          WINDOWS: ${{ toJSON(needs.integration-lanes.outputs) }}
+        shell: python
+        run: |
+          import json, os
+          windows = json.loads(os.environ["WINDOWS"])
+          if os.environ["RESULT"] != "success" or set(windows) != {"database", "browser", "installer"}:
+              raise SystemExit("Missing or unsuccessful integration lane")
+          intervals = [tuple(map(int, value.split(","))) for value in windows.values()]
+          if any(len(pair) != 2 or not 0 < pair[0] <= pair[1] for pair in intervals):
+              raise SystemExit("Invalid integration timing evidence")
+          if max(end for _, end in intervals) - min(start for start, _ in intervals) > 900_000:
+              raise SystemExit("Aggregate integration deadline exceeded")
 
   security:
     name: Security and publication

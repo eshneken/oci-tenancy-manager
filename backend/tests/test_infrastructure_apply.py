@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from test_infrastructure_plan import SHA, environment_values
+from test_infrastructure_plan import SHA, environment_values, mock_hosted_variables  # noqa: F401 -- shared pytest fixture
 
 from otm import infrastructure_apply as module
 from otm import infrastructure_plan as planning
@@ -445,7 +445,7 @@ def harness(tmp_path, monkeypatch, request):
     )
 
     # Successful native outputs describe this fixed environment; no cloud process is executed.
-    def terraform(command, arguments, root, child_env, directory, deadline):
+    def terraform(command, arguments, root, child_env, deadline):
         state.calls.append(arguments)
         assert command == "/bin/terraform" and deadline > module.time.monotonic()
         assert "plan" not in arguments and "-auto-approve" not in arguments
@@ -495,6 +495,26 @@ def test_apply_and_no_replay(harness):
     restored = os.umask(before)
     assert restored == before
     assert not Path(state.calls[1][-1]).exists()
+
+
+# A matching reviewed plan cannot consume or delete retained staging SSO group state.
+def test_staging_apply_rejects_legacy_sso_state_before_claim(harness):
+    state = harness
+    state.plan["resource_changes"] = [
+        {
+            "mode": "managed",
+            "type": "oci_identity_group",
+            "address": "module.atlas_sso.oci_identity_group.users",
+            "change": {"actions": ["delete"]},
+        },
+    ]
+    state.receipt["changes"] = planning.change_counts(state.plan)
+    with pytest.raises(ValueError, match="STAGING_APPLICATION_IDENTITY_OUTSIDE_INFRASTRUCTURE"):
+        module.apply_plan(
+            "staging", "infrastructure", "123", state.receipt["plan_sha256"], state.values
+        )
+    assert [call[0] for call in state.calls] == ["show"]
+    assert state.objects == {}
 
 
 # Every pre-claim fault fails before Terraform apply or a consumption marker is written.
@@ -655,12 +675,12 @@ def test_production_success(harness, monkeypatch, tmp_path):
     old = planning.terraform
 
     # The exact production apply returns production's selected cluster, never staging's state.
-    def execute(command, arguments, root, child_env, private, deadline):
+    def execute(command, arguments, root, child_env, deadline):
         if arguments[0] == "output":
             return json.dumps(
                 {"environment": "production", "image_selection": selection()}
             ).encode()
-        return old(command, arguments, root, child_env, private, deadline)
+        return old(command, arguments, root, child_env, deadline)
 
     monkeypatch.setattr(planning, "terraform", execute)
     result = module.apply_plan(
@@ -685,10 +705,10 @@ def test_hosted_apply_rejects_wrong_cluster_output(harness, monkeypatch):
     old = planning.terraform
 
     # Model a provider reporting the wrong post-apply environment without touching real resources.
-    def execute(command, arguments, root, child_env, private, deadline):
+    def execute(command, arguments, root, child_env, deadline):
         if arguments[0] == "output":
             return b'{"environment":"other"}'
-        return old(command, arguments, root, child_env, private, deadline)
+        return old(command, arguments, root, child_env, deadline)
 
     monkeypatch.setattr(planning, "terraform", execute)
     with pytest.raises(module.ApplyStopped) as error:

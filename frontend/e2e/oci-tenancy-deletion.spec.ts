@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./oci-fixture";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const time = "2026-12-07T12:00:00Z";

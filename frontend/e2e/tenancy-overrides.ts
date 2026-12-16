@@ -1,15 +1,27 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {expect,type Page} from "@playwright/test";
 import {resolve} from "node:path";
 
 // Exercise independent overrides, durable conflict review and async application using real API/worker roles.
 export async function tenancyOverrides(page:Page,name:string){
  await page.getByRole("link",{name:"Tenancies",exact:true}).click();
- await page.getByRole("link",{name,exact:true}).click();
- const tenancyPath=new URL(page.url()).pathname;
+ const tenancy=page.getByRole("link",{name,exact:true});
+ await expect(tenancy).toBeVisible();
+ const tenancyPath=(await tenancy.getAttribute("href"))!;
+ expect(tenancyPath).toMatch(/^\/tenancies\//);
+ await tenancy.click();
+ await expect(page).toHaveURL(url=>url.pathname===tenancyPath);
  const id=tenancyPath.split("/").at(-1)!;
- await page.getByRole("button",{name:"Manage overrides",exact:true}).click();
+ const [configuration]=await Promise.all([
+  page.waitForResponse(response=>response.request().method()==="GET"&&new URL(response.url()).pathname===`/api/configuration/overrides/${id}`),
+  page.getByRole("button",{name:"Manage overrides",exact:true}).click(),
+ ]);
+ expect(configuration.status(),"E2E_OVERRIDE_EDITOR_HTTP").toBe(200);
+ const assignedEditor=await configuration.json();
+ expect(assignedEditor.baseline.version_number,"E2E_OVERRIDE_EDITOR_BASELINE").toBe(3);
+ expect(assignedEditor.can_edit,"E2E_OVERRIDE_EDITOR_EDITABLE").toBe(true);
  const editor=page.getByRole("dialog",{name:"Tenancy overrides",exact:true});
- await expect(editor.getByRole("link",{name:"baseline v3",exact:true})).toBeVisible();
+ await expect(editor.getByRole("link",{name:"baseline v3",exact:true}),"E2E_OVERRIDE_EDITOR_RENDER").toBeVisible();
  await editor.getByRole("checkbox",{name:"Override policy statements",exact:true}).check();
  await editor.getByRole("textbox",{name:"Policy statement override",exact:true}).fill("Allow group SpecialPolicy to inspect instances in tenancy");
  await editor.getByRole("checkbox",{name:"Override quota statements",exact:true}).check();
@@ -34,11 +46,33 @@ export async function tenancyOverrides(page:Page,name:string){
  await capture(page,"tenancy-override-status");
  await page.getByRole("link",{name:"Override",exact:true}).click();
  await expect(page.getByRole("dialog",{name:"Tenancy overrides",exact:true}).getByRole("checkbox",{name:"Override monthly budget",exact:true})).toBeChecked();
- await page.goBack();await expect(page.getByRole("dialog")).toHaveCount(0);
- await page.goForward();await expect(page.getByRole("dialog",{name:"Tenancy overrides",exact:true})).toBeVisible();
- await page.keyboard.press("Escape");
- await expect(page.getByRole("dialog")).toHaveCount(0);
- await expect(page.getByRole("button",{name:"Manage overrides",exact:true})).toBeFocused();
+ await page.goBack();
+ await expect(page).toHaveURL(url=>url.pathname==="/tenancies"&&!url.search);
+ await expect(page.getByRole("link",{name:"Override",exact:true})).toBeVisible();
+ // Exercise keyboard focus through a slow history restore, then dismiss the populated editor.
+ const editorRead=(url:URL)=>url.pathname===`/api/configuration/overrides/${id}`;
+ let releaseRead!:()=>void;
+ const heldRead=new Promise<void>(resolve=>{releaseRead=resolve;});
+ await page.route(editorRead,async route=>{
+  await heldRead;
+  await route.continue();
+ });
+ try{
+  const fetching=page.waitForRequest(request=>editorRead(new URL(request.url())));
+  await page.goForward();
+  await fetching;
+  await expect(page).toHaveURL(url=>url.pathname===tenancyPath&&url.searchParams.get("override")==="1");
+  await expect(editor.getByRole("heading",{name:"Tenancy overrides",exact:true}),"E2E_OVERRIDE_DIALOG_ENTRY_FOCUS").toBeFocused();
+  releaseRead();
+  await expect(editor.getByRole("checkbox",{name:"Override monthly budget",exact:true})).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(page,"E2E_OVERRIDE_DIALOG_CLOSE_ROUTE").toHaveURL(url=>url.pathname===tenancyPath&&!url.search);
+  await expect(editor).toHaveCount(0);
+ }finally{
+  releaseRead();
+  await page.unroute(editorRead);
+ }
+ await expect(page.getByRole("button",{name:"Manage overrides",exact:true}),"E2E_OVERRIDE_DIALOG_RETURN_FOCUS").toBeFocused();
  // Substitute OCI mode only for the Configuration display, then open the real scoped editor.
  const baselinesPath=(url:URL)=>url.pathname==="/api/configuration/baselines";
  await page.route(baselinesPath,async route=>{
@@ -130,7 +164,7 @@ async function capture(page:Page,name:string){
    expect(geometry.difference).toBeLessThanOrEqual(2);expect(geometry.target).toBeGreaterThanOrEqual(44);
   }
   if(await dialog.count())await dialog.evaluate(node=>{node.scrollTop=0;});
-  await page.screenshot({path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:true});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:true});
  }
  await page.setViewportSize({width:1280,height:900});
 }

@@ -1,17 +1,19 @@
-# Region-scoped reads resolve a compatible image without substituting a different version/shape.
+# Cluster options use only the provider's region. The GitHub resource principal uses its
+# hosting compartment for node-pool options and resource provisioning.
 data "oci_containerengine_cluster_option" "supported" {
   cluster_option_id              = "all"
-  compartment_id                 = var.compartment_ocid
   should_list_all_patch_versions = true
   lifecycle {
     postcondition {
-      condition     = contains(self.kubernetes_versions, var.oke.kubernetes_version) && contains([for option in self.cluster_pod_network_options : option.cni_type], "OCI_VCN_IP_NATIVE")
+      condition     = contains(coalesce(self.kubernetes_versions, []), var.oke.kubernetes_version) && contains([for option in coalesce(self.cluster_pod_network_options, []) : option.cni_type], "OCI_VCN_IP_NATIVE")
       error_message = "The pinned Kubernetes patch and VCN-native CNI must be available in this region."
     }
   }
 }
 
+# An exact operator-verified staging pin uses Compute point reads in place of the regional pool catalog.
 data "oci_containerengine_node_pool_option" "supported" {
+  count                          = var.operator_qualified_node_image == null ? 1 : 0
   node_pool_option_id            = "all"
   compartment_id                 = var.compartment_ocid
   node_pool_k8s_version          = var.oke.kubernetes_version
@@ -19,14 +21,15 @@ data "oci_containerengine_node_pool_option" "supported" {
   should_list_all_patch_versions = true
   lifecycle {
     postcondition {
-      condition     = contains(self.shapes, "VM.Standard.A1.Flex") && length([for source in self.sources : source.image_id if source.source_type == "IMAGE"]) > 0
+      condition     = contains(coalesce(self.shapes, []), "VM.Standard.A1.Flex") && length([for source in coalesce(self.sources, []) : source.image_id if source.source_type == "IMAGE"]) > 0
       error_message = "A1 and at least one image source must be available for the selected Kubernetes version and ARM architecture."
     }
   }
 }
 
+# A hosting-compartment read returns tenancy-specific AD names within the existing IAM grant.
 data "oci_identity_availability_domains" "hosting" {
-  compartment_id = var.tenancy_ocid
+  compartment_id = var.compartment_ocid
   lifecycle {
     postcondition {
       condition     = alltrue([for name in var.oke.availability_domains : contains([for ad in self.availability_domains : ad.name], name)])
@@ -67,7 +70,7 @@ resource "oci_containerengine_cluster" "app" {
   lifecycle {
     prevent_destroy = true
     precondition {
-      condition     = length(local.selected_candidates) == 1 && length(local.eligible_images) == length(local.image_rows_by_id)
+      condition     = length(local.selected_candidates) == 1 && length(local.eligible_images) == length(local.eligible_image_rows)
       error_message = "Image resolution requires exactly one newest compatible image, or the exact still-compatible staging selection."
     }
     precondition {
@@ -92,10 +95,11 @@ resource "oci_containerengine_node_pool" "workers" {
   node_shape         = "VM.Standard.A1.Flex"
   freeform_tags      = local.tags
   # Sensitive marks both script and derived base64 private in normal plans, not encrypted in state.
-  node_metadata = {
-    "areLegacyImdsEndpointsDisabled" = "true"
-    "user_data"                      = base64encode(var.worker_cloud_init)
-  }
+  node_metadata = merge({
+    areLegacyImdsEndpointsDisabled = "true"
+    }, var.worker_cloud_init == null ? {} : {
+    user_data = base64encode(var.worker_cloud_init)
+  })
   node_shape_config {
     ocpus         = var.oke.node_ocpus
     memory_in_gbs = var.oke.node_memory_gib

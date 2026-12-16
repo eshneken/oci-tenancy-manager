@@ -63,7 +63,7 @@ def test_existing_candidate_and_symlink_are_preserved(tmp_path):
 def test_cli_shared_input_and_sanitized_receipt(tmp_path, monkeypatch, capsys):
     output = tmp_path / "ingress.tfvars.json"
     value = "198.51.100.0/24,203.0.113.7/32"
-    monkeypatch.setenv("OTM_ALLOWED_SOURCE_CIDRS", value)
+    monkeypatch.setenv("OTM_ALLOWED_CIDRS", value)
     assert main(["--output", str(output)]) == 0
     receipt = capsys.readouterr().out
     assert "198.51" not in receipt and "203.0" not in receipt
@@ -78,9 +78,9 @@ def test_cli_shared_input_and_sanitized_receipt(tmp_path, monkeypatch, capsys):
 def test_cli_safe_failures(tmp_path, monkeypatch, capsys, missing):
     output = tmp_path / "ingress.tfvars.json"
     if missing:
-        monkeypatch.delenv("OTM_ALLOWED_SOURCE_CIDRS", raising=False)
+        monkeypatch.delenv("OTM_ALLOWED_CIDRS", raising=False)
     else:
-        monkeypatch.setenv("OTM_ALLOWED_SOURCE_CIDRS", "198.51.100.0/24")
+        monkeypatch.setenv("OTM_ALLOWED_CIDRS", "198.51.100.0/24")
         output.write_text("preserve")
     assert main(["--output", str(output)]) == 1
     assert capsys.readouterr().out == "NETWORK_INPUTS_REJECTED\n"
@@ -92,7 +92,7 @@ def test_module_entrypoint(tmp_path, monkeypatch, capsys):
     import otm.network_release
 
     output = tmp_path / "ingress.tfvars.json"
-    monkeypatch.setenv("OTM_ALLOWED_SOURCE_CIDRS", "203.0.113.7/32")
+    monkeypatch.setenv("OTM_ALLOWED_CIDRS", "203.0.113.7/32")
     monkeypatch.setattr("sys.argv", ["otm.network_release", "--output", str(output)])
     with pytest.raises(SystemExit) as result:
         runpy.run_path(str(Path(otm.network_release.__file__)), run_name="__main__")

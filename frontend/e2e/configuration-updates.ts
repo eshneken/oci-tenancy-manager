@@ -1,9 +1,15 @@
+import { captureLocalScreenshot } from "./browser-screenshots";
 import {expect,type Locator,type Page} from "@playwright/test";
 import {resolve} from "node:path";
 
 // Exercise contextual recipe navigation plus individual/bulk updates against real API/SQL/native jobs.
 export async function configurationUpdates(page:Page,firstName:string){
- await page.getByRole("link",{name:firstName,exact:true}).click();
+ const tenancy=page.getByRole("link",{name:firstName,exact:true});
+ await expect(tenancy).toBeVisible();
+ const tenancyPath=await tenancy.getAttribute("href");
+ expect(tenancyPath).toMatch(/^\/tenancies\//);
+ await tenancy.click();
+ await expect(page).toHaveURL(url=>url.pathname===tenancyPath);
  const tenancyUrl=page.url();
  await page.getByRole("link",{name:"Baseline v1",exact:true}).first().click();
  const back=page.getByRole("link",{name:/Back to tenancy/});
@@ -11,9 +17,19 @@ export async function configurationUpdates(page:Page,firstName:string){
  expect((await heading.boundingBox())!.y-((await back.boundingBox())!.y+(await back.boundingBox())!.height)).toBeGreaterThanOrEqual(16);
  await back.click();expect(page.url()).toBe(tenancyUrl);
  await alignActions(page);
- await page.getByRole("button",{name:"Update to baseline v2",exact:true}).click();
+ // Wait for the exact saved preview, then check that its data is rendered in the open dialog.
+ const [savedPreview]=await Promise.all([
+  page.waitForResponse(response=>response.request().method()==="POST"&&new URL(response.url()).pathname==="/api/configuration/plans"),
+  page.getByRole("button",{name:"Update to baseline v2",exact:true}).click(),
+ ]);
+ expect(savedPreview.status()).toBe(200);
+ const saved=await savedPreview.json();
+ expect(saved.preview.ready_count).toBe(1);
+ expect(saved.preview.baseline.version_number).toBe(2);
+ await expect(page).toHaveURL(url=>url.searchParams.get("plan")===saved.id);
  const dialog=page.getByRole("dialog",{name:"Update tenancy baseline",exact:true});
- await expect(dialog.getByText("1",{exact:true})).toBeVisible();
+ await expect(dialog.getByText("1 tenancy ready to update",{exact:true})).toBeVisible();
+ await expect(dialog.getByRole("button",{name:"Start update",exact:true})).toBeEnabled();
  await dialog.getByRole("link",{name:"Baseline v2",exact:true}).click();
  await expect(page.getByRole("heading",{name:"Published baseline v2",exact:true})).toBeFocused();
  await page.getByRole("link",{name:/Back to baseline update/}).click();
@@ -73,7 +89,7 @@ export async function configurationUpdates(page:Page,firstName:string){
   await openUpdate.scrollIntoViewIfNeeded();
   await expect(openUpdate).toBeInViewport();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:resolve(".local-dev/browser",`configuration-oci-open-update-${width}.png`)});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`configuration-oci-open-update-${width}.png`)});
  }
  await page.setViewportSize({width:1280,height:900});
  await openUpdate.click();
@@ -112,7 +128,7 @@ async function capture(page:Page,name:string,dialog?:Locator){
    await expect(dialog.getByRole("heading",{level:2})).toBeInViewport();
    await expect(dialog.getByRole("button",{name:"Start update",exact:true})).toBeInViewport();
   }
-  await page.screenshot({path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:!dialog});
+  await captureLocalScreenshot(page, {path:resolve(".local-dev/browser",`${name}-${width}.png`),fullPage:!dialog});
  }
  await page.setViewportSize({width:1280,height:900});
 }
