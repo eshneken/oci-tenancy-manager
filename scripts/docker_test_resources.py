@@ -1,8 +1,14 @@
-"""Ownership-checked Docker cleanup for disposable test resources."""
+"""Pinned image pulls and ownership-checked Docker cleanup for disposable test resources."""
 
 import json
 import re
 import subprocess
+import time
+
+MAILPIT_IMAGE = (
+    "axllent/mailpit:v1.32.0@sha256:"
+    "0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498"
+)
 
 
 # Remove label-verified test resources and their anonymous volumes. Return the log outcome
@@ -52,3 +58,37 @@ def remove_owned(client, name, label, owner, *, kind="container", log_path=None)
     )
     subprocess.run(command, check=True, capture_output=True, timeout=30)
     return diagnostics_ok
+
+
+# Pull pinned test dependencies separately on fresh CI runners. Only transient downloads
+# can repeat. Never retry a container start, test, message submission or digest failure.
+def pull_test_image(image):
+    if not re.fullmatch(r"[a-z0-9./:-]+@sha256:[a-f0-9]{64}", image):
+        raise ValueError("TEST_IMAGE_PIN_REQUIRED")
+    for attempt in range(3):
+        try:
+            result = subprocess.run(["docker", "pull", image], capture_output=True, timeout=90)
+            if result.returncode == 0:
+                return
+            error = result.stderr.lower()
+            if b"toomanyrequests" in error or b"429" in error:
+                reason = "RATE_LIMIT"
+            elif any(
+                token in error
+                for token in (
+                    b"timeout",
+                    b"connection reset",
+                    b"unexpected eof",
+                    b"502 bad gateway",
+                    b"503 service unavailable",
+                    b"504 gateway timeout",
+                )
+            ):
+                reason = "TRANSIENT"
+            else:
+                reason = "REJECTED"
+        except subprocess.TimeoutExpired:
+            reason = "TRANSIENT"
+        if reason != "TRANSIENT" or attempt == 2:
+            raise RuntimeError("TEST_IMAGE_PULL_" + reason)
+        time.sleep(2 ** (attempt + 1))

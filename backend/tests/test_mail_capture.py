@@ -68,3 +68,27 @@ def test_mail_capture_diagnostics():
             "mail_capture": "CLEANUP_FAILED",
         }
     ]
+
+
+# A temporary registry failure can repeat a pinned pull, but a bad digest must fail immediately.
+def test_pinned_mail_pull(monkeypatch):
+    import docker_test_resources as resources
+
+    run = Mock(
+        side_effect=[
+            Mock(returncode=1, stderr=b"503 Service Unavailable"),
+            Mock(returncode=0),
+            Mock(returncode=1, stderr=b"private digest mismatch"),
+        ]
+    )
+    monkeypatch.setattr(resources.subprocess, "run", run)
+    monkeypatch.setattr(resources.time, "sleep", Mock())
+    resources.pull_test_image(resources.MAILPIT_IMAGE)
+    with pytest.raises(RuntimeError, match="^TEST_IMAGE_PULL_REJECTED$"):
+        resources.pull_test_image(resources.MAILPIT_IMAGE)
+    with pytest.raises(ValueError, match="TEST_IMAGE_PIN_REQUIRED"):
+        resources.pull_test_image("unpinned")
+    assert run.call_count == 3
+    assert all(
+        item.args[0] == ["docker", "pull", resources.MAILPIT_IMAGE] for item in run.call_args_list
+    )

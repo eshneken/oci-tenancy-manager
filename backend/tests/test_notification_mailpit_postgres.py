@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 import pytest
 import tomli_w
-from docker_test_resources import remove_owned
+from docker_test_resources import MAILPIT_IMAGE, remove_owned
 from sqlalchemy import select
 from test_baseline_authoring import content
 from test_organization_fixtures import envelope, example_config, example_records
@@ -37,10 +37,6 @@ from otm.tenancies.workflows import OrganizationWorkflows
 
 pytestmark = pytest.mark.postgres
 __all__ = ["runtime"]
-IMAGE = (
-    "axllent/mailpit:v1.32.0@sha256:"
-    "0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498"
-)
 
 
 # A successful inbox read alone does not establish that the SMTP listener accepts commands.
@@ -129,7 +125,7 @@ def mail_capture():
                 "127.0.0.1::1025",
                 "--publish",
                 "127.0.0.1::8025",
-                IMAGE,
+                MAILPIT_IMAGE,
             ],
             check=True,
             capture_output=True,

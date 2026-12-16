@@ -15,7 +15,7 @@ from xml.etree.ElementTree import ParseError
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
-from docker_test_resources import remove_owned
+from docker_test_resources import MAILPIT_IMAGE, pull_test_image, remove_owned
 from process_groups import run_python_group
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -262,6 +262,9 @@ def main(lane_name=None) -> int:
     env["POSTGRES_PASSWORD"] = password
     launched = []
     try:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pull_test_image(IMAGE)
+            pull_test_image(MAILPIT_IMAGE)
         # Rebuild the exact locked frontend so browser tests cannot pass against stale assets.
         build_environment = {
             key: value
