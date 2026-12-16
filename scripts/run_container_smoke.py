@@ -56,36 +56,57 @@ def read_scan_report(directory):
 # The application probes reject the SQLite CLI. Retain the full Trivy report and accept
 # only the reviewed library build until Alpine's ARM64 package catches up.
 def reviewed_findings(report, now):
-    accepted = []
-    for target in report["Results"]:
-        findings = target.get("Vulnerabilities")
-        if findings is None:
-            continue
-        if not isinstance(findings, list):
+    results = report["Results"]
+    for result in results:
+        findings = result.get("Vulnerabilities")
+        if findings is not None and (
+            not isinstance(findings, list)
+            or any(not isinstance(item, dict) for item in findings)
+        ):
             raise ValueError("RELEASE_SCAN_FINDINGS_INVALID")
-        for item in findings:
-            if not isinstance(item, dict):
-                raise ValueError("RELEASE_SCAN_FINDINGS_INVALID")
-            if not (
-                now < datetime(2026, 12, 30, tzinfo=UTC)
-                and target.get("Class") == "os-pkgs"
-                and report.get("Metadata", {}).get("ImageConfig", {}).get("architecture") == "arm64"
-                and item.get("VulnerabilityID") == "CVE-2026-119586"
-                and item.get("Severity") == "HIGH"
-                and item.get("PkgName") == "sqlite-libs"
-                and item.get("InstalledVersion") == "3.54.1-r0"
-                and item.get("FixedVersion") == "3.54.1-r1"
-                and item.get("PkgIdentifier", {}).get("PURL")
-                == "pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4"
-            ):
-                raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
-            accepted.append("CVE-2026-119586")
-    if accepted:
-        print(
-            "Reviewed ARM64 sqlite-libs exception CVE-2026-119586 expires 2026-12-30 UTC",
-            file=sys.stderr,
+    findings = [
+        item for result in results for item in result.get("Vulnerabilities") or []
+    ]
+    if not findings:
+        return ()
+    target = next(result for result in results if result.get("Vulnerabilities"))
+    item = findings[0]
+    if not (
+        len(findings) == 1
+        and now < datetime(2026, 12, 30, tzinfo=UTC)
+        and target.get("Class") == "os-pkgs"
+        and target.get("Type") == "alpine"
+        and isinstance(report.get("Metadata"), dict)
+        and isinstance(report["Metadata"].get("ImageConfig"), dict)
+        and report["Metadata"]["ImageConfig"].get("architecture") == "arm64"
+        and item.get("VulnerabilityID") == "CVE-2026-119586"
+        and item.get("Severity") == "HIGH"
+        and item.get("PkgName") == "sqlite-libs"
+        and item.get("InstalledVersion") == "3.54.1-r0"
+        and item.get("FixedVersion") == "3.54.1-r1"
+        and isinstance(item.get("PkgIdentifier"), dict)
+        and item["PkgIdentifier"].get("PURL")
+        == "pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4"
+    ):
+        # Log only advisory IDs. Keep paths and package metadata private.
+        advisories = sorted(
+            {
+                item["VulnerabilityID"]
+                for item in findings
+                if isinstance(item.get("VulnerabilityID"), str)
+                and re.fullmatch(
+                    r"CVE-[0-9]{4}-[0-9]{4,12}|GHSA-(?:[a-z0-9]{4}-){2}[a-z0-9]{4}",
+                    item["VulnerabilityID"],
+                )
+            }
         )
-    return tuple(accepted)
+        print(
+            json.dumps(
+                {"blocked_findings": len(findings), "advisories": advisories[:20]}
+            )
+        )
+        raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
+    return ("CVE-2026-119586",)
 
 
 # Reject asset paths outside their declared source/package trees before reading checkout content.
@@ -401,6 +422,14 @@ def main():
         )
         # Distinguish scanner errors from findings. A finding exit needs positive evidence.
         if scan_result.returncode not in (0, 42):
+            print(
+                json.dumps(
+                    {
+                        "stage": stage,
+                        "docker_failure": docker_failure(scan_result.stderr),
+                    }
+                )
+            )
             raise RuntimeError("IMAGE_SCANNER_FAILED")
         report = read_scan_report(scan)
         targets = {item.get("Class") for item in report.get("Results", [])}
@@ -409,6 +438,8 @@ def main():
         accepted = reviewed_findings(report, datetime.now(UTC))
         if bool(accepted) != (scan_result.returncode == 42):
             raise RuntimeError("IMAGE_SCAN_EXIT_MISMATCH")
+        if accepted:
+            print(json.dumps({"smoke_only_exception": accepted}), file=sys.stderr)
         passed = True
     except Exception:
         pass

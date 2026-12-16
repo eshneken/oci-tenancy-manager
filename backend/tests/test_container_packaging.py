@@ -433,7 +433,11 @@ def test_sqlite_library_exception(change):
     report = {
         "Metadata": {"ImageConfig": {"architecture": "amd64" if change == "arch" else "arm64"}},
         "Results": [
-            {"Class": "lang-pkgs" if change == "class" else "os-pkgs", "Vulnerabilities": findings}
+            {
+                "Type": "alpine",
+                "Class": "lang-pkgs" if change == "class" else "os-pkgs",
+                "Vulnerabilities": findings,
+            }
         ],
     }
     now = datetime(2026, 12, 30 if change == "expired" else 29, tzinfo=UTC)

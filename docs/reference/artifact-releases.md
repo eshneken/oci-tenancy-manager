@@ -35,15 +35,16 @@ payloads; source commits use exactly 40 lowercase hex characters.
 | `deployment_source_sha256` | Hash of the exact deterministic `deployment-source.tar`; it is public source, not a private rendered environment bundle. |
 | `schema_revision` | Embedded Alembic head, 1–128 alphanumeric/underscore characters. The installed-image probe must agree with the source contract before publication. |
 | `settings_schema_sha256` | Hash of sorted JSON for this revision's `ApplicationSettings` JSON Schema; installed image and source must agree. |
+| `publication_only_exception` | Optional `CVE-2026-119586` marker. Omitted from clean descriptors to preserve existing signed bytes. A marked descriptor fails staging acceptance even with an exact fingerprint. |
 
-There are 14 declared fields across the two models (11 candidate, three image); nested image values
+There are 15 declared fields across the two models (12 candidate, three image); nested image values
 occur once. The candidate also exposes three **derived, nonserialized** values:
 
 | Derived value | Meaning |
 | --- | --- |
 | `release_id` | `{source_sha[:12]}-{build_run_id}-{build_attempt}`; locator only, not authorization. |
-| `canonical_bytes()` | Sorted compact JSON of the full descriptor, including defaults and accepted findings; standard provenance subject. |
-| `fingerprint` | SHA256 of those canonical bytes. Changing source, image/SBOM, public bundle, schema, build identity or accepted findings changes it. |
+| `canonical_bytes()` | Sorted compact JSON of the full descriptor, including defaults; standard provenance subject. |
+| `fingerprint` | SHA256 of those canonical bytes. Changing source, image/SBOM, public bundle, schema, publication marker or build identity changes it. |
 
 ## Checkpoint evidence and workflow boundary
 
@@ -91,8 +92,8 @@ inspection must report `linux/arm64`.
 
 The exact local image bytes are saved to a temporary archive and scanned before that image's push.
 OS and language scan classes must both be present, malformed findings fail, and CycloneDX SBOMs
-must identify their format with a nonempty component inventory. The only accepted finding is the
-[temporary ARM64 SQLite exception](../how-to/container-development.md#temporary-sqlite-exception).
+must identify their format with a nonempty component inventory.
+High and critical findings block publication except for the single case below.
 SBOMs are generated from those same saved image bytes. Local scan archives/logs/cache/source context
 are not publication artifacts.
 
@@ -100,6 +101,19 @@ Pushes use run/attempt tags for transport, then the descriptor records the immut
 digests. Tags alone never identify a release. If a later stage fails, an earlier image may already
 exist in GHCR; this is not a completed or staging-qualified candidate. Do not weaken checks or
 silently rebuild a selected release to make partial publication look complete.
+
+### SQLite publication exception
+
+Only the protected PR #67 squash immediately following `badda8db` or the protected
+PR #68 squash immediately following `a085ee6` in the OTM repository may
+publish with the sole HIGH Alpine OS finding `CVE-2026-119586` on `sqlite-libs` `3.54.1-r0`,
+fixed in `3.54.1-r1`. Both probes reject the SQLite CLI on PATH. The shared scanner rule requires
+ARM64 image metadata and the exact package URL
+`pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4`.
+The publisher verifies the exact parent and squash subject. The exception
+expires at 00:00 UTC on 30 December 2026 at the latest. The normal package upgrade takes the
+signed fix as soon as available. The log and signed descriptor record any use. Scan coverage and the signed SBOM
+remain mandatory. The exception grants no staging acceptance or deployment permission.
 
 ## Public artifacts, attestations and custody
 

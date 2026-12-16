@@ -78,10 +78,10 @@ not clean scan results.
 
 Through December 29, 2026 UTC, the smoke and application release checks accept only the
 HIGH finding [CVE-2026-119586](https://nvd.nist.gov/vuln/detail/CVE-2026-119586) for Alpine
-3.24.4 ARM64 `sqlite-libs` 3.54.1-r0 with fix 3.54.1-r1. The affected SQLite shell
-command is absent from the application image. Both installed-image probes reject the
-`sqlite3` executable. The application uses PostgreSQL.
+3.24.4 ARM64 `sqlite-libs` 3.54.1-r0 with fix 3.54.1-r1. Both installed-image probes reject
+a `sqlite3` executable on the runtime PATH. The application uses PostgreSQL.
 
+Publishing also requires the [approved PR #67 or #68 source](../reference/artifact-releases.md#sqlite-publication-exception).
 The raw Trivy report retains the finding. The checks report the exception when used.
 The exception expires at 00:00 UTC on December 30, 2026. A different advisory, package,
 architecture, version or severity is outside its scope. Remove the exception after an

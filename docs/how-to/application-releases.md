@@ -16,12 +16,34 @@ Checkpoint run and all five protected gates and their three integration lanes. A
 be skipped; do not remove that source check to force publication.
 
 The native ARM runner builds the application once from the committed Git archive. It checks
-the architecture and migration/settings contract, scans the saved image with the
-[temporary SQLite exception](container-development.md#temporary-sqlite-exception),
+the architecture and migration/settings contract, scans the saved image,
 generates a CycloneDX inventory and publishes an immutable GHCR digest.
 The job publishes provenance and SBOM attestations and three public files. It has no OCI/Kubernetes
 or staging/production deployment authority. Do not run the publisher from a laptop using copied
 Actions tokens.
+
+## Diagnose a rejected build
+
+In the **Build application release** log, find the last `release_stage` before
+`APPLICATION_RELEASE_REJECTED`. A timeout is reported separately. Raw arguments, process output,
+scanner reports and exception messages stay private.
+
+- At `build-image`, use `docker_failure` as a hint. For `PACKAGE_CONSTRAINT`, check that Alpine's
+  signed **aarch64** repository offers the versions required by the runtime Dockerfile.
+  A passing x86 Checkpoint alone cannot confirm this. Wait for the signed package to become
+  available before retrying. Keep signature checks intact.
+- At `vulnerability-scan`, `blocked_findings` counts all high and critical findings. The log lists
+  up to 20 distinct CVE or GHSA identifiers. Reproduce the scan on ARM64 to identify the affected
+  packages. Fix and rescan the image before publication.
+- At or after `push-ghcr`, a tag may exist without a complete release. Check the exact run and
+  attempt, digest, signed artifacts and source revision before selecting a release.
+
+### Source-bound SQLite publication exception
+
+Only for the approved PR #67 and #68 squash commits, a `publication_only_exception` entry records the approved Alpine
+SQLite finding if the ARM64 image contains `3.54.1-r0`. The signed `release.json` includes the same advisory ID under `publication_only_exception`. See the [exact limits](../reference/artifact-releases.md#sqlite-publication-exception).
+OTM uses PostgreSQL. The Python base image includes SQLite for the standard library.
+Keep this candidate out of deployment. Build and scan a patched replacement before staging.
 
 ## Download the three public files
 

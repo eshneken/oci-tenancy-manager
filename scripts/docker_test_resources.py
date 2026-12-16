@@ -15,6 +15,7 @@ MAILPIT_IMAGE = (
 def docker_failure(output):
     message = output.lower()
     for code, markers in (
+        ("PACKAGE_CONSTRAINT", (b"unable to select packages", b"unsatisfiable constraints")),
         ("PULL_LIMIT", (b"toomanyrequests", b"too many requests", b"429 ", b"pull rate limit")),
         ("FORBIDDEN", (b"403 ", b"forbidden")),
         ("REGISTRY_UNAVAILABLE", (b"500 ", b"502 ", b"503 ", b"504 ")),
