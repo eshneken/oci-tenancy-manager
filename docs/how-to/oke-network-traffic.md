@@ -36,7 +36,7 @@ TCP12250/TCP10250 is configured. The globally addressed ICMP exception is restri
 fragmentation-needed message. No unrestricted public TCP/UDP ingress exists.
 
 The gateway accepts TCP 443 from approved sources and forwards to the private FLB on TCP 8080.
-The FLB uses TCP 31080 on the node group for requests and readiness probes.
+The FLB uses TCP 31080 for requests and TCP 10256 for node health checks.
 See [managed ingress](managed-ingress.md) for tests and membership refresh.
 
 The implementation follows the VCN-native branch of [Oracle's network requirements](https://docs.oracle.com/en-us/iaas/Content/ContEng/Concepts/contengnetworkconfig.htm)

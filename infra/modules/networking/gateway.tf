@@ -37,6 +37,8 @@ resource "oci_core_network_security_group" "flb" {
 locals {
   ingress_links = {
     gateway = { from = oci_core_network_security_group.app["edge"].id, to = one(oci_core_network_security_group.flb[*].id), port = 8080 }
+    # Cluster traffic policy checks kube-proxy separately from application readiness.
+    health  = { from = one(oci_core_network_security_group.flb[*].id), to = oci_core_network_security_group.app["nodes"].id, port = 10256 }
     workers = { from = one(oci_core_network_security_group.flb[*].id), to = oci_core_network_security_group.app["nodes"].id, port = 31080 }
   }
 }
@@ -72,40 +74,20 @@ resource "oci_core_network_security_group_security_rule" "frontend_out" {
   }
 }
 
-resource "oci_load_balancer_load_balancer" "app" {
-  count                      = var.gateway_enabled ? 1 : 0
-  compartment_id             = var.compartment_ocid
-  display_name               = local.name
-  is_private                 = true
-  subnet_ids                 = [oci_core_subnet.frontend["flb"].id]
-  network_security_group_ids = [oci_core_network_security_group.flb[0].id]
-  shape                      = "flexible"
-  shape_details {
-    minimum_bandwidth_in_mbps = 10
-    maximum_bandwidth_in_mbps = 100
-  }
+# Gateway addresses a stable, private reservation. The OKE controller alone owns
+# its attachment, flexible load balancer, listener, health checks and backend inventory.
+resource "oci_core_private_ip" "flb" {
+  count         = var.gateway_enabled ? 1 : 0
+  subnet_id     = oci_core_subnet.frontend["flb"].id
+  display_name  = "${local.name}-flb"
+  lifetime      = "RESERVED"
   freeform_tags = local.tags
-}
-resource "oci_load_balancer_backend_set" "app" {
-  count            = var.gateway_enabled ? 1 : 0
-  load_balancer_id = oci_load_balancer_load_balancer.app[0].id
-  name             = "otm-api"
-  policy           = "ROUND_ROBIN"
-  health_checker {
-    protocol    = "HTTP"
-    url_path    = "/health/ready"
-    port        = 31080
-    return_code = 200
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes  = [vnic_id]
   }
 }
-resource "oci_load_balancer_listener" "app" {
-  count                    = var.gateway_enabled ? 1 : 0
-  load_balancer_id         = oci_load_balancer_load_balancer.app[0].id
-  name                     = "otm-api"
-  default_backend_set_name = oci_load_balancer_backend_set.app[0].name
-  protocol                 = "HTTP"
-  port                     = 8080
-}
+
 resource "oci_apigateway_gateway" "app" {
   count          = var.gateway_enabled ? 1 : 0
   compartment_id = var.compartment_ocid
@@ -136,13 +118,12 @@ resource "oci_apigateway_deployment" "app" {
         methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
         backend {
           type                    = "HTTP_BACKEND"
-          url                     = "http://${one(oci_load_balancer_load_balancer.app[0].ip_address_details).ip_address}:8080/${routes.value}"
+          url                     = "http://${oci_core_private_ip.flb[0].ip_address}:8080/${routes.value}"
           read_timeout_in_seconds = 60
         }
       }
     }
   }
-  depends_on = [oci_load_balancer_listener.app]
 }
 output "ingress" {
   sensitive = true
@@ -151,7 +132,33 @@ output "ingress" {
     compartment_ocid    = var.compartment_ocid
     https_allowed_cidrs = var.app_ingress_allowed_cidrs
     hostname            = oci_apigateway_gateway.app[0].hostname
-    load_balancer_id    = oci_load_balancer_load_balancer.app[0].id
-    backend_set_name    = oci_load_balancer_backend_set.app[0].name
+    # Render only. An authorized cluster deployment submits this Service separately.
+    service = {
+      apiVersion = "v1"
+      kind       = "Service"
+      metadata = {
+        name      = "otm-edge"
+        namespace = local.name
+        annotations = {
+          "oci.oraclecloud.com/load-balancer-type"                                     = "lb"
+          "oci.oraclecloud.com/compartment-id"                                         = var.compartment_ocid
+          "service.beta.kubernetes.io/oci-load-balancer-internal"                      = "true"
+          "service.beta.kubernetes.io/oci-load-balancer-subnet1"                       = oci_core_subnet.frontend["flb"].id
+          "oci.oraclecloud.com/reserved-private-ips"                                   = oci_core_private_ip.flb[0].ip_address
+          "oci.oraclecloud.com/oci-network-security-groups"                            = oci_core_network_security_group.flb[0].id
+          "oci.oraclecloud.com/security-rule-management-mode"                          = "None"
+          "service.beta.kubernetes.io/oci-load-balancer-security-list-management-mode" = "None"
+          "service.beta.kubernetes.io/oci-load-balancer-shape"                         = "flexible"
+          "service.beta.kubernetes.io/oci-load-balancer-shape-flex-min"                = "10"
+          "service.beta.kubernetes.io/oci-load-balancer-shape-flex-max"                = "100"
+        }
+      }
+      spec = {
+        type                  = "LoadBalancer"
+        externalTrafficPolicy = "Cluster"
+        selector              = { "app.kubernetes.io/name" = "otm", "app.kubernetes.io/component" = "api" }
+        ports                 = [{ name = "http", protocol = "TCP", port = 8080, targetPort = "http", nodePort = 31080 }]
+      }
+    }
   } : null
 }

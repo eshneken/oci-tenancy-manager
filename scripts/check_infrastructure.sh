@@ -76,3 +76,4 @@ check_replacement_guard infra/environments/development/infrastructure seed_mock_
 check_replacement_guard infra/environments/development/infrastructure seed_mock_key reject_key_replacement guard-key 'oci_kms_key.application_software'
 
 check_replacement_guard infra/modules/networking seed_mock_ingress reject_ingress_address_replacement guard-ingress 'oci_core_public_ip.ingress[0]'
+check_replacement_guard infra/modules/networking seed_mock_ingress reject_flb_address_replacement guard-flb 'oci_core_private_ip.flb[0]'

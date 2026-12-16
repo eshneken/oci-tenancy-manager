@@ -179,7 +179,7 @@ The [14 November NSG-only decision](nsg-only-networking.md) supersedes earlier N
 
 ## Ingress
 
-[Managed ingress](managed-ingress.md) is provisioned by Terraform. The held bundle does not create a public Service.
+Terraform provisions the [gateway](managed-ingress.md) and OKE manages the private load balancer. The held bundle keeps its internal Service. Deploy the separate private LoadBalancer Service from the Terraform handoff only after approval.
 
 
 ## Internal organization receiver
