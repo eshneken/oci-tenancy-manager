@@ -12,11 +12,12 @@ import tomllib
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
-from docker_test_resources import fixture_image, remove_owned, setup_fixture
+from docker_test_resources import docker_failure, remove_owned
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
-from otm.local_development import database_url, docker, read_state
+from otm.disposable_images import verification_image
+from otm.local_development import database_url, docker, read_state, setup
 from otm.maintenance import maintenance_engine
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,10 +37,10 @@ def scanner_image(manifest):
     )
     if match is None:
         raise ValueError("INVALID_SCANNER_MANIFEST")
-    return match.group(1)
+    return verification_image(match.group(1))
 
 
-SCANNER = fixture_image(scanner_image(ROOT / "tools/trivy/Dockerfile"))
+SCANNER = scanner_image(ROOT / "tools/trivy/Dockerfile")
 
 
 # Read only the regular report emitted inside the scanner's dedicated mount.
@@ -154,6 +155,7 @@ def main():
             with (directory / "commands.log").open("ab") as log:
                 log.write(result.stdout + result.stderr)
             if check and result.returncode:
+                print(json.dumps({"stage": stage, "docker_failure": docker_failure(result.stderr)}))
                 raise RuntimeError("CONTAINER_COMMAND_FAILED")
             return result
 
@@ -218,7 +220,7 @@ def main():
         stage = "disposable-database"
         root = directory / "application"
         try:
-            setup_fixture(ROOT, root)
+            setup(ROOT, root)
         finally:
             # Capture the disposable identity before running any image probes or scanner.
             if (root / "state.json").is_file():

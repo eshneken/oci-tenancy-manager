@@ -1,16 +1,35 @@
-"""Pinned image pulls and ownership-checked Docker cleanup for disposable test resources."""
+"""Bounded diagnostics and ownership-checked Docker cleanup for disposable test resources."""
 
 import json
-import os
 import re
 import subprocess
 import time
-from unittest.mock import patch
 
 MAILPIT_IMAGE = (
     "axllent/mailpit:v1.32.0@sha256:"
     "0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498"
 )
+
+
+# Emit only fixed diagnostic categories. Docker stderr can contain signed URLs or private data.
+def docker_failure(output):
+    message = output.lower()
+    for code, markers in (
+        ("PULL_LIMIT", (b"toomanyrequests", b"too many requests", b"429 ", b"pull rate limit")),
+        ("FORBIDDEN", (b"403 ", b"forbidden")),
+        ("REGISTRY_UNAVAILABLE", (b"500 ", b"502 ", b"503 ", b"504 ")),
+        ("REGISTRY_AUTH", (b"unauthorized", b"failed to authorize", b"401 ", b"denied")),
+        ("MISSING_MANIFEST", (b"manifest unknown", b"no matching manifest", b"manifest not found")),
+        ("DISK_FULL", (b"no space left",)),
+        ("DAEMON_UNAVAILABLE", (b"connect to the docker daemon",)),
+        ("TLS", (b"x509:", b"tls handshake")),
+        ("DNS", (b"no such host", b"temporary failure in name resolution")),
+        ("TRANSPORT", (b"timeout", b"connection reset", b"unexpected eof", b"refused")),
+        ("IMAGE_RESOLUTION", (b"failed to resolve", b"failed to fetch", b"failed to pull")),
+    ):
+        if any(marker in message for marker in markers):
+            return code
+    return "UNCLASSIFIED"
 
 
 # Remove label-verified test resources and their anonymous volumes. Return the log outcome
@@ -72,44 +91,9 @@ def pull_test_image(image):
             result = subprocess.run(["docker", "pull", image], capture_output=True, timeout=90)
             if result.returncode == 0:
                 return
-            error = result.stderr.lower()
-            if b"toomanyrequests" in error or b"429" in error:
-                reason = "RATE_LIMIT"
-            elif any(
-                token in error
-                for token in (
-                    b"timeout",
-                    b"connection reset",
-                    b"unexpected eof",
-                    b"502 bad gateway",
-                    b"503 service unavailable",
-                    b"504 gateway timeout",
-                )
-            ):
-                reason = "TRANSIENT"
-            else:
-                reason = "REJECTED"
+            reason = docker_failure(result.stderr)
         except subprocess.TimeoutExpired:
-            reason = "TRANSIENT"
-        if reason != "TRANSIENT" or attempt == 2:
+            reason = "TRANSPORT"
+        if reason not in {"REGISTRY_UNAVAILABLE", "TRANSPORT"} or attempt == 2:
             raise RuntimeError("TEST_IMAGE_PULL_" + reason)
         time.sleep(2 ** (attempt + 1))
-
-
-# Some hosted Docker engines bypass daemon mirrors for pulls by digest. Change only the
-# registry for public test images and preserve the entire digest and repository path.
-def fixture_image(image):
-    if os.environ.get("GITHUB_ACTIONS") != "true":
-        return image
-    repo, digest = image.split("@")
-    repo = repo.split(":")[0]
-    return "mirror.gcr.io/" + ("" if "/" in repo else "library/") + repo + "@" + digest
-
-
-# Exercise the real installer on hosted runners with the identical PostgreSQL digest.
-# Limit the registry substitution to this synchronous disposable setup call.
-def setup_fixture(project, root):
-    from otm import local_development
-
-    with patch.object(local_development, "IMAGE", fixture_image(local_development.IMAGE)):
-        local_development.setup(project, root)

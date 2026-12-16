@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 import pytest
 import tomli_w
-from docker_test_resources import MAILPIT_IMAGE, fixture_image, remove_owned
+from docker_test_resources import MAILPIT_IMAGE, remove_owned
 from sqlalchemy import select
 from test_baseline_authoring import content
 from test_organization_fixtures import envelope, example_config, example_records
@@ -21,6 +21,7 @@ from test_sandbox_runtime_postgres import drain, run_browser_runtime, runtime
 
 from otm.configuration.contracts import PublishBaseline, SaveBaselineDraft
 from otm.configuration.service import BaselineAuthoring
+from otm.disposable_images import verification_image
 from otm.notifications.runtime import compose_notifications
 from otm.operations.sandbox import load_sandbox
 from otm.organization.contracts import Intake
@@ -125,7 +126,7 @@ def mail_capture():
                 "127.0.0.1::1025",
                 "--publish",
                 "127.0.0.1::8025",
-                fixture_image(MAILPIT_IMAGE),
+                verification_image(MAILPIT_IMAGE),
             ],
             check=True,
             capture_output=True,

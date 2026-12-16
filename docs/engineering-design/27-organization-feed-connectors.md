@@ -1,20 +1,32 @@
 # Organization feed connectors
 
-Approved V1 design. The Atlas receiver is implemented. Hosted activation is pending. An organization can maintain its own feed adapter and release it independently of Atlas. Atlas owns the versioned submission contract, source authority, employee mapping, publication and review. The administrator's existing CSV upload remains available alongside scheduled ingestion.
+Approved V1 design. The OTM receiver is implemented. Hosted activation is pending. An organization can maintain its own feed adapter and release it independently of OTM. OTM owns the versioned submission contract, source authority, employee mapping, publication and review. The administrator's existing CSV upload remains available alongside scheduled ingestion.
 
 ## Repository and deployment ownership
 
 | Owner | Deliverables |
 | --- | --- |
-| Atlas repository | Internal feed listener, shared CSV parser and publication service, synthetic contract fixtures, application image and listener Service manifests |
-| Installing organization | Private repository with its upstream authentication, paging and mapping, connector image, tests and nightly CronJob manifests |
-| Environment platform owner | Cluster, namespaces, approved network paths, registry access, server certificate trust, and permission for each repository to deploy its own resources |
+| OTM repository | Receiver, CSV contract, synthetic fixtures, listener Service and centralized deployment workflow for approved workloads |
+| Installing organization | Independent private connector source, tests, image publication and reference CronJob specification |
+| Platform operator | Namespaces, network access, manual Secret installation and recovery, approval of workload configuration and image digests |
 
-Each adapter produces the same four-column CSV. It can use any language. Atlas loads no third-party code and the connector needs no database access. An installation opts in by enabling a listener bound to one configured workspace, source and population. Development can exercise the protocol with synthetic data. Staging and production run independently in their existing clusters.
+Each adapter produces the same four-column CSV. It can use any language. OTM loads no third-party code and the connector needs no database access. An installation opts in by enabling a listener bound to one configured workspace, source and population. Development can exercise the protocol with synthetic data. Staging and production run independently in their existing clusters.
+
+## Centralized deployment and operator-managed Secrets
+
+This is the approved deployment design. Implementation and staging qualification are pending. The two repositories build and publish independently. A connector build ends at the registry. An operator starts a separate deployment in OTM by selecting the environment, approved workload and immutable image digest. Updating one image leaves other workloads unchanged. No cross-repository dispatch, checkout of private source or transfer of credentials is required.
+
+Use one protected application deployment identity per environment, separate from Terraform provisioning. Apply the [environment and promotion controls](24-environments-and-promotion.md) and [network admission rules](../how-to/oke-network-traffic.md). Verify the release and target, admit only the approved job's temporary address, authenticate to Kubernetes and remove that admission on exit. Qualify abandoned-rule cleanup before activation. The connector build needs no cluster access or OCI federation.
+
+Bind the selection to an operator-reviewed workload template, registry, digest, namespace, command, Secret references and public CA configuration. Keep installation-specific values outside the public repository. Reject arbitrary manifests, commands and Secret selectors. A pod that can mount a Secret can expose it, so restrict workload updates even when direct Secret reads are denied. Use namespace-scoped RBAC and omit service account tokens from connector pods with no Kubernetes API dependency.
+
+Before first deployment in each environment, an operator installs two namespace-local Secrets using an approved Kubernetes client. One holds the upstream credentials and the other holds read-only private registry authentication. Only the workload references belong in the template. The deployment job requires no permissions to read or mutate either Secret. Exclude both from reconciliation, pruning, rollback and teardown. The platform manages the public listener CA in a separate ConfigMap. Use `otm` in internal resource names, configuration keys and paths.
+
+Deploy suspended. Verify the two Secret references, image pull, trust chain and manual seed before enabling scheduled deliveries. For rotation, suspend scheduling, settle active runs, update the affected Secret manually, then verify a fresh Job and receipt before resuming. After namespace loss, restore both Secrets from approved credential sources before redeploying. Reestablish a manual baseline if the receiver also lost its data. The connector operator guide owns the exact installation commands and recovery checks.
 
 ## Admission and publication
 
-Serve the [V1 feed contract](../contracts/organization-feed-v1.md) from a dedicated internal listener using the Atlas image and a ClusterIP Service. Give it a separate process entry point and port from the browser API. The private flexible load balancer forwards to the browser port. Keep the feed route off that router. Use server-authenticated TLS for employee data and verify the Service DNS name using environment-managed trust. The connector needs no Atlas client credential.
+Serve the [V1 feed contract](../contracts/organization-feed-v1.md) from a dedicated internal listener using the OTM image and a ClusterIP Service. Give it a separate process entry point and port from the browser API. The private flexible load balancer forwards to the browser port. Keep the feed route off that router. Use server-authenticated TLS for employee data and verify the Service DNS name using environment-managed trust. The connector needs no OTM client credential.
 
 The installation trusts any workload able to reach that listener. A separate connector namespace scopes deployment rights and secret access. The server assigns a stable service actor representing its cluster feed channel. Audit can identify the channel and delivery. It cannot identify a particular calling pod. Before activation, verify isolation from the external ingress, adjacent networks, and other environments, including direct routing to pod IPs.
 
@@ -22,7 +34,7 @@ The browser and listener share a publication transaction. The browser locks admi
 
 ## Seed and reset
 
-In each environment, an authorized operator saves Organization Mapping (including root and LOB leaders) and publishes a full manual CSV against that definition. Keep the CronJob suspended until this succeeds. Atlas independently enforces both prerequisites on every new automated delivery, including CLI runs. A saved definition alone, a failed upload, a historical partial feed or a configuration-only reapplication cannot seed automation.
+In each environment, an authorized operator saves Organization Mapping (including root and LOB leaders) and publishes a full manual CSV against that definition. Keep the CronJob suspended until this succeeds. OTM independently enforces both prerequisites on every new automated delivery, including CLI runs. A saved definition alone, a failed upload, a historical partial feed or a configuration-only reapplication cannot seed automation.
 
 Add one nullable `org_workspace.manual_seed_feed_id` referencing a same-workspace published manual receipt. Start empty, including on upgrade where prior evidence is uncertain. Set it only in the successful authenticated full upload transaction. Clear it under the same workspace lock whenever source, population, root, LOB identities, leaders or identity aliases change, including a change later reverted. Label-only edits preserve it. Verify scope and seed provenance at admission. Use the current applied head’s underlying published feed for rolling comparisons. A configuration-only revision reuses the original receipt. This pointer avoids scanning historical versions on each push. [Snapshot storage](../reference/organization-storage.md)
 
@@ -30,7 +42,7 @@ A successful manual upload replaces the comparison baseline immediately. Only th
 
 ## Full uploads and time
 
-Both paths accept full snapshots only. Atlas assigns the time for both paths. Atlas records UTC when the complete body arrives, before waiting on the workspace lock. Use this first receipt instant for intake ordering and the displayed “Organization data as of” time once published. Reuse the original instant on replay. Reject an older or equal observation after a newer publication wins the lock. Preserve historical source timestamps and use the current applied feed’s receipt for display, including after configuration-only edits. The timestamp measures successful delivery freshness. It cannot prove when the upstream directory changed.
+Both paths accept full snapshots only. OTM assigns the time for both paths. OTM records UTC when the complete body arrives, before waiting on the workspace lock. Use this first receipt instant for intake ordering and the displayed “Organization data as of” time once published. Reuse the original instant on replay. Reject an older or equal observation after a newer publication wins the lock. Preserve historical source timestamps and use the current applied feed’s receipt for display, including after configuration-only edits. The timestamp measures successful delivery freshness. It cannot prove when the upstream directory changed.
 
 This revises the current [manual adapter](../../backend/src/otm/organization/web.py) and [source-time rules](../../backend/src/otm/organization/reconcile.py). Mark new intake evidence as receipt-timed and use the receipt as the effective observation clock in the envelope. Preserve any independently verified source date separately if a later contract supports it. Require a current export for a manual reset. An old file submitted today would otherwise appear current.
 

@@ -15,12 +15,13 @@ from xml.etree.ElementTree import ParseError
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
-from docker_test_resources import MAILPIT_IMAGE, fixture_image, pull_test_image, remove_owned
+from docker_test_resources import MAILPIT_IMAGE, docker_failure, pull_test_image, remove_owned
 from process_groups import run_python_group
+
+from otm.disposable_images import POSTGRES_IMAGE, verification_image
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT_ROOT / "backend"
-IMAGE = "postgres:18.7@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a"
 
 
 # Expose bounded source-style identifiers; parameters, failures, SQL and credentials stay private.
@@ -162,10 +163,7 @@ def browser_failure_kinds(cases):
         "required_users_present_after_failure": r"\bE2E_REQUIRED_USERS_PRESENT_AFTER_FAILURE\b",
     }
     failures = [
-        item.text or ""
-        for case in cases
-        for item in case
-        if item.tag in {"failure", "error"}
+        item.text or "" for case in cases for item in case if item.tag in {"failure", "error"}
     ]
     return [
         kind
@@ -176,7 +174,7 @@ def browser_failure_kinds(cases):
 
 # Start only an ownership-labeled, loopback-bound disposable database; return its private DSN.
 def start_database(container_name, label, owner, env, password):
-    subprocess.run(
+    launch = subprocess.run(
         [
             "docker",
             "run",
@@ -194,12 +192,14 @@ def start_database(container_name, label, owner, env, password):
             "POSTGRES_DB=otm_backend_test",
             "--publish",
             "127.0.0.1::5432",
-            fixture_image(IMAGE),
+            POSTGRES_IMAGE,
         ],
         env=env,
-        check=True,
+        check=False,
         capture_output=True,
     )
+    if launch.returncode:
+        raise RuntimeError("POSTGRES_START_" + docker_failure(launch.stderr))
     for _ in range(60):
         ready = subprocess.run(
             [
@@ -262,9 +262,9 @@ def main(lane_name=None) -> int:
     env["POSTGRES_PASSWORD"] = password
     launched = []
     try:
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            pull_test_image(fixture_image(IMAGE))
-            pull_test_image(fixture_image(MAILPIT_IMAGE))
+        if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+            pull_test_image(POSTGRES_IMAGE)
+            pull_test_image(verification_image(MAILPIT_IMAGE))
         # Rebuild the exact locked frontend so browser tests cannot pass against stale assets.
         build_environment = {
             key: value

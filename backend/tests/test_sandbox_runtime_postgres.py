@@ -15,7 +15,7 @@ from uuid import uuid4
 import pyotp
 import pytest
 from browser_tls import browser_tls_environment
-from docker_test_resources import remove_owned, setup_fixture
+from docker_test_resources import remove_owned
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -23,7 +23,7 @@ from sqlalchemy.exc import DBAPIError
 from otm.audit.contracts import AuditQuery
 from otm.auth.local import LocalLogin, LocalSignIn, password_verifier
 from otm.auth.service import SessionService
-from otm.local_development import database_url, docker, environment, read_state
+from otm.local_development import database_url, docker, environment, read_state, setup
 from otm.local_worker import run_worker
 from otm.maintenance import maintenance_engine
 from otm.operations.contracts import InspectImportRequest, InspectionIntent
@@ -61,7 +61,7 @@ class RuntimeFixture:
 def installed_runtime(tmp_path_factory):
     root = tmp_path_factory.mktemp("owned-simulator") / "application"
     try:
-        setup_fixture(PROJECT, root)
+        setup(PROJECT, root)
         state = read_state(root)
         config = root / "application.toml"
         config.write_text(

@@ -1,7 +1,6 @@
 """Keep update automation bound to the exact digest-pinned scanner used by local/CI checks."""
 
 import importlib.util
-import os
 from pathlib import Path
 
 import pytest
@@ -38,12 +37,8 @@ def test_scanner_manifest_accepts_updated_pin(tmp_path):
     manifest = tmp_path / "Dockerfile"
     image = "aquasec/trivy:0.77.1@sha256:" + "a" * 64
     manifest.write_text("# synthetic upstream pin\nFROM " + image + "\n")
-    assert MODULE.scanner_image(manifest) == image
-    upstream = MODULE.scanner_image(ROOT / "tools/trivy/Dockerfile")
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        assert MODULE.SCANNER == "mirror.gcr.io/aquasec/trivy@" + upstream.split("@")[1]
-    else:
-        assert MODULE.SCANNER == upstream
+    assert MODULE.scanner_image(manifest) == MODULE.verification_image(image)
+    assert MODULE.SCANNER == MODULE.scanner_image(ROOT / "tools/trivy/Dockerfile")
 
 
 # Dependabot must discover the scanner and app image manifests while limiting update PR noise.

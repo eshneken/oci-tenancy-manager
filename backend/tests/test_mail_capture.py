@@ -84,7 +84,7 @@ def test_pinned_mail_pull(monkeypatch):
     monkeypatch.setattr(resources.subprocess, "run", run)
     monkeypatch.setattr(resources.time, "sleep", Mock())
     resources.pull_test_image(resources.MAILPIT_IMAGE)
-    with pytest.raises(RuntimeError, match="^TEST_IMAGE_PULL_REJECTED$"):
+    with pytest.raises(RuntimeError, match="^TEST_IMAGE_PULL_UNCLASSIFIED$"):
         resources.pull_test_image(resources.MAILPIT_IMAGE)
     with pytest.raises(ValueError, match="TEST_IMAGE_PIN_REQUIRED"):
         resources.pull_test_image("unpinned")
@@ -92,17 +92,3 @@ def test_pinned_mail_pull(monkeypatch):
     assert all(
         item.args[0] == ["docker", "pull", resources.MAILPIT_IMAGE] for item in run.call_args_list
     )
-
-
-# The hosted registry changes neither the requested digest nor the local operator image.
-def test_fixture_registry(monkeypatch):
-    import docker_test_resources as resources
-
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    assert resources.fixture_image(resources.MAILPIT_IMAGE) == resources.MAILPIT_IMAGE
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    assert resources.fixture_image(resources.MAILPIT_IMAGE) == (
-        "mirror.gcr.io/axllent/mailpit@" + resources.MAILPIT_IMAGE.split("@")[1]
-    )
-    pin = "sha256:" + "a" * 64
-    assert resources.fixture_image("postgres:18@" + pin) == "mirror.gcr.io/library/postgres@" + pin

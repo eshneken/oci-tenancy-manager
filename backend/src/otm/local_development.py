@@ -23,12 +23,11 @@ from sqlalchemy.engine import URL
 
 from otm.admin_cli import PrivateParser
 from otm.contracts import Contract
+from otm.disposable_images import POSTGRES_IMAGE
 from otm.local_oci import validate_local_oci
 from otm.maintenance import maintenance_engine
 from otm.secrets.directory import DirectorySecrets
 from otm.settings import load_settings
-
-IMAGE = "postgres:18.7@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a"
 
 
 # Keep generated operator/API credentials private and masked in object representations.
@@ -152,7 +151,7 @@ def setup_database(root: Path, state: LocalState, project: Path) -> LocalState:
                 "POSTGRES_DB=otm_local",
                 "--publish",
                 "127.0.0.1::5432",
-                IMAGE,
+                POSTGRES_IMAGE,
             ],
             env=environment,
         )
