@@ -30,6 +30,14 @@ run "private_ha_backup_and_vault_reference" {
   command = plan
   assert {
     condition = (
+      one(oci_psql_db_system.app.odsp_insight_details).kind == "ENABLED" &&
+      one(one(oci_psql_db_system.app.odsp_insight_details).odsp_insight_list).insight_type == "QUERY_INSIGHT" &&
+      one(one(oci_psql_db_system.app.odsp_insight_details).odsp_insight_list).retention_period_in_days == 7
+    )
+    error_message = "Preserve exactly seven days of staging Query Insights."
+  }
+  assert {
+    condition = (
       data.oci_psql_shapes.available.id == "PostgreSQL.VM.Standard.E5.Flex" &&
       oci_psql_db_system.app.shape == "PostgreSQL.VM.Standard.E5.Flex" &&
       oci_psql_db_system.app.db_version == "18" && oci_psql_db_system.app.instance_count == 2 &&
@@ -171,5 +179,17 @@ run "explicit_reviewed_upgrade_opt_in" {
   assert {
     condition     = oci_psql_db_system.app.allow_major_version_upgrade
     error_message = "Approved upgrade opt-in must reach the provider without an implicit fallback."
+  }
+}
+
+run "production_does_not_enable_query_insights" {
+  command = plan
+  variables {
+    environment = "production"
+    network     = { environment = "production", subnets = { database = { id = "other" } }, nsg_ids = { database = "other" } }
+  }
+  assert {
+    condition     = length(oci_psql_db_system.app.odsp_insight_details) == 0
+    error_message = "Production must not inherit staging query retention."
   }
 }

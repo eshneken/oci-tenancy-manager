@@ -252,7 +252,12 @@ def test_invalid_json(content):
 def test_context_rejects_unapproved_job(key, value):
     values = environment_values()
     values[key] = value
-    with pytest.raises(ValueError, match="PROTECTED_INFRASTRUCTURE_CONTEXT_REQUIRED"):
+    expected = (
+        "INFRASTRUCTURE_DISABLED"
+        if key == "OTM_INFRASTRUCTURE_ENABLED"
+        else "PROTECTED_INFRASTRUCTURE_CONTEXT_REQUIRED"
+    )
+    with pytest.raises(ValueError, match=expected):
         module.context("staging", "infrastructure", values)
 
 
@@ -1135,6 +1140,27 @@ def test_verify_exchange_requires_exact_staging_workflow(environment, ref):
     values["GITHUB_REF"] = ref
     with pytest.raises(module.PlanStageError, match="workflow_preflight"):
         module.verify_staging_exchange(environment, "infrastructure", values)
+
+
+# Operators can identify the failed gate without publishing malformed private input.
+@pytest.mark.parametrize(
+    "key,value,code",
+    [
+        ("OTM_INFRASTRUCTURE_ENABLED", "false", "INFRASTRUCTURE_DISABLED"),
+        ("OTM_INFRASTRUCTURE_INPUTS_JSON", "private-invalid", "INVALID_INPUT_JSON"),
+        ("GITHUB_REF", "refs/heads/private-invalid", "PROTECTED_INFRASTRUCTURE_CONTEXT_REQUIRED"),
+    ],
+)
+def test_preflight_diagnostic(monkeypatch, capsys, key, value, code):
+    for name, setting in environment_values().items():
+        monkeypatch.setenv(name, setting)
+    monkeypatch.setenv(key, value)
+    assert module.main(["--environment", "staging", "--component", "infrastructure"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["stage"] == "workflow_preflight"
+    assert report["code"] == code and "private-invalid" not in str(report)
+    if code == "INFRASTRUCTURE_DISABLED":
+        assert "OTM_INFRASTRUCTURE_ENABLED" in report["guidance"]
 
 
 # CLI errors expose one fixed diagnostic rather than provider messages or credential values.
