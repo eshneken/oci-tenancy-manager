@@ -4,9 +4,9 @@
 
 OTM builds the Caddy 2.11.9 standard modules using the dependency updates from
 [Caddy's signed upstream security commit](https://github.com/caddyserver/caddy/commit/31f9f0cb99491fdd1a27f82793b78d216c5b2a76).
-The locked Go graph includes `klauspost/compress` v1.20.3 and `golang.org/x/net` v0.62.0,
+The locked Go graph includes `klauspost/compress` v1.20.3 and `golang.org/x/net` v0.64.0,
 and the Smallstep updates remove Go JOSE v3 in favor of Go JOSE v4. The image uses a
-digest-pinned Go builder and copies only the rebuilt binary into the digest-pinned Caddy
+digest-pinned Go 1.27.5 builder and copies only the rebuilt binary into the digest-pinned Caddy
 runtime. Go verifies module checksums before the network-isolated build.
 
 The rebuilt image has zero vulnerability exceptions. The full native ingress check and
