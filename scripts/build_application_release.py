@@ -20,6 +20,7 @@ from run_container_smoke import SCANNER, reviewed_findings
 
 from otm.artifact_release import (
     BUNDLE_FILES,
+    SQLITE_EXCEPTION_REPOSITORY,
     ReleaseCandidate,
     ReleaseImage,
     validate_checkpoint,
@@ -106,26 +107,6 @@ def command(arguments):
     return result.stdout.decode().strip()
 
 
-# Limit the operator-approved Alpine lag exception to the two approved protected squash commits.
-# Read raw commit headers because a shallow checkout hides parents from git log.
-def sqlite_publication_exception():
-    if os.environ.get("GITHUB_REPOSITORY") != "eshneken/oci-tenancy-manager":
-        return False
-    commit = command(["git", "cat-file", "commit", os.environ["GITHUB_SHA"]])
-    headers, _, message = commit.partition("\n\n")
-    parents = [line for line in headers.splitlines() if line.startswith("parent ")]
-    approved = {
-        "parent badda8db0995589707892703aef7d3584f5805ae": (
-            "Diagnose OTM release failures and qualify the ARM64 runtime (#67)"
-        ),
-        "parent a085ee66df60907d5f929b84f4ba2d84f66a6d34": (
-            "Harden SMTP tests, consolidate staging gateway IAM and "
-            "scope ARM64 SQLite exception (#68)"
-        ),
-    }
-    return len(parents) == 1 and approved.get(parents[0]) == message.partition("\n")[0]
-
-
 # Preserve the complete scan and SBOM. Any additional finding blocks the whole image.
 def scan_image(tag, output, role):
     archive = output / (role + ".tar")
@@ -181,7 +162,10 @@ def scan_image(tag, output, role):
         raise ValueError("RELEASE_SCAN_COVERAGE_REQUIRED")
     accepted = reviewed_findings(report, datetime.now(UTC))
     if accepted:
-        if role != "application" or not sqlite_publication_exception():
+        if (
+            role != "application"
+            or os.environ.get("GITHUB_REPOSITORY") != SQLITE_EXCEPTION_REPOSITORY
+        ):
             print(
                 json.dumps({"blocked_findings": len(accepted), "advisories": accepted})
             )

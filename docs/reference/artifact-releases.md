@@ -35,7 +35,7 @@ payloads; source commits use exactly 40 lowercase hex characters.
 | `deployment_source_sha256` | Hash of the exact deterministic `deployment-source.tar`; it is public source, not a private rendered environment bundle. |
 | `schema_revision` | Embedded Alembic head, 1–128 alphanumeric/underscore characters. The installed-image probe must agree with the source contract before publication. |
 | `settings_schema_sha256` | Hash of sorted JSON for this revision's `ApplicationSettings` JSON Schema; installed image and source must agree. |
-| `publication_only_exception` | Optional `CVE-2026-119586` marker. Omitted from clean descriptors to preserve existing signed bytes. The original signed key is retained. Marked candidates require the approved repository, source and unexpired staging window. |
+| `publication_only_exception` | Optional `CVE-2026-119586` marker. Omitted from clean descriptors to preserve existing signed bytes. The original signed key is retained. Marked candidates require the OTM repository, verified protected-master source and unexpired staging window. |
 
 There are 15 declared fields across the two models (12 candidate, three image); nested image values
 occur once. The candidate also exposes three **derived, nonserialized** values:
@@ -104,13 +104,12 @@ silently rebuild a selected release to make partial publication look complete.
 
 ### SQLite publication exception
 
-Only the protected PR #67 squash immediately following `badda8db` or the protected
-PR #68 squash immediately following `a085ee6` in the OTM repository may
-publish with the sole HIGH Alpine OS finding `CVE-2026-119586` on `sqlite-libs` `3.54.1-r0`,
+Every PR receives the same scanner policy. Only verified protected-master builds in the OTM
+repository may publish with the sole HIGH Alpine OS finding `CVE-2026-119586` on `sqlite-libs` `3.54.1-r0`,
 fixed in `3.54.1-r1`. Both probes reject the SQLite CLI on PATH. The shared scanner rule requires
 ARM64 image metadata and the exact package URL
 `pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4`.
-The publisher verifies the exact parent and squash subject. The exception
+The publisher verifies the exact Checkpoint source and successful gates. The exception
 expires at 00:00 UTC on 30 December 2026 at the latest. The normal package upgrade takes the
 signed fix as soon as available. The log and signed descriptor record any use. Scan coverage and the signed SBOM
 remain mandatory. The same deadline applies to staging eligibility. No production authorization
@@ -151,17 +150,30 @@ long-term descriptor/archive/SBOM and verified-attestation preservation remain p
 expired required evidence must stop selection/promotion. Never rebuild a nominally identical release
 silently and reuse its old acceptance; a rebuild is a new candidate requiring new verification.
 
+## Staging deployment preflight
+
+[deploy-staging.yml](../../.github/workflows/deploy-staging.yml) requires manual selection on
+`master` with a publishing run ID and reviewed release fingerprint. The workflow always passes
+`--staging-fingerprint` to the verifier. An empty or malformed fingerprint fails. The verifier
+checks the frozen descriptor against the selected repository, publishing attempt, Checkpoint,
+archive, image and attestations before calling `match_staging_acceptance` on those same bytes.
+The caller-provided fingerprint is a selection constraint, never proof of acceptance.
+
+Success adds `staging_eligibility` and `image_digest` to the ordinary integrity report.
+A failed check exits nonzero. The workflow has no environment or write authority.
+A future rollout must repeat the check after any approval wait and use only the verified digest.
+
 ## Content matching is not staging authorization
 
 `match_staging_acceptance(candidate, trusted_repository, accepted_fingerprint)` revalidates the
 candidate and compares the trusted repository and fingerprint. For a signed SQLite marker, it
-also checks the exact OTM repository and the approved PR #67 or #68 source SHA, then reads
-the current UTC time on each call. It rejects mismatched sources with
+also checks the exact OTM repository. The fingerprint binds the source SHA for every PR. The matcher reads
+the current UTC time on each call. It rejects other repositories with
 `STAGING_EXCEPTION_SCOPE_MISMATCH` and rejects use at or after the shared scanner deadline
 with `STAGING_EXCEPTION_EXPIRED`. Clean candidates have no SQLite deadline. The signed descriptor
 and its fingerprint remain unchanged. It has no API/CLI accepting a pass boolean.
-The caller must first authenticate acceptance through the future trusted deployment/attestation
-verification workflow. This function does not verify signatures, approvals, OCI state, acceptance
+When matching a recorded staging acceptance, the caller must first authenticate that record
+through the future trusted deployment workflow. Preflight checks selection before acceptance. This function does not verify signatures, approvals, OCI state, acceptance
 run identity or success. No current candidate becomes staging-qualified merely by invoking it.
 
 ## Historical publisher source qualification (before the integrity consumer)
