@@ -78,6 +78,12 @@ separately when the compartment or delivery foundation does not yet exist.
    permissions and generated-secret/DB reference behavior before a live hosted apply. CI source
    tests do not establish effective IAM. Production requires its own approvals.
 
+For a plan-only run, confirm `OTM_INFRASTRUCTURE_ENABLED=true` in the approved
+environment before dispatch. Keep `OTM_INFRASTRUCTURE_APPLY_ENABLED=false` and restore
+the planning switch after the run. A disabled gate reports `INFRASTRUCTURE_DISABLED`
+during `workflow_preflight`. Other recognized checks identify the input group or
+source requirement without echoing private values. Unknown failures remain redacted.
+
 ## Generate and review
 
 1. After live plan approval, open **Actions → Staging infrastructure** or

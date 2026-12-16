@@ -59,6 +59,17 @@ resource "oci_psql_db_system" "app" {
     is_regionally_durable = true
     iops                  = "75000"
   }
+  # Preserve staging's console-enabled query history; production awaits its own retention decision.
+  dynamic "odsp_insight_details" {
+    for_each = var.environment == "staging" ? [true] : []
+    content {
+      kind = "ENABLED"
+      odsp_insight_list {
+        insight_type             = "QUERY_INSIGHT"
+        retention_period_in_days = 7
+      }
+    }
+  }
   management_policy {
     maintenance_window_start = var.database.maintenance_start_utc
     backup_policy {
