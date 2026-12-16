@@ -18,6 +18,7 @@ from docker_test_resources import docker_failure, remove_owned
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
+from otm.artifact_release import SQLITE_EXCEPTION_EXPIRES_AT
 from otm.disposable_images import verification_image
 from otm.local_development import database_url, docker, read_state, setup
 from otm.maintenance import maintenance_engine
@@ -73,7 +74,7 @@ def reviewed_findings(report, now):
     item = findings[0]
     if not (
         len(findings) == 1
-        and now < datetime(2026, 12, 30, tzinfo=UTC)
+        and now < SQLITE_EXCEPTION_EXPIRES_AT
         and target.get("Class") == "os-pkgs"
         and target.get("Type") == "alpine"
         and isinstance(report.get("Metadata"), dict)

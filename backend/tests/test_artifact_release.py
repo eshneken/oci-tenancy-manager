@@ -2,6 +2,8 @@
 
 import copy
 import json
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 from pydantic import ValidationError
@@ -201,14 +203,76 @@ def test_required_jobs_are_exhaustive(fault):
         validate_checkpoint(run, jobs, repository=REPOSITORY, source_sha=SHA)
 
 
-# Signed publication restrictions prevent staging acceptance even with an exact fingerprint.
-def test_publication_only_descriptor_cannot_be_accepted():
-    clean = candidate()
+# Synthetic image data exercises the two approved source identities without storing real artifacts.
+def marked_candidate(source):
+    data = candidate().model_dump()
+    data.update(
+        repository="eshneken/oci-tenancy-manager",
+        source_sha=source,
+        publication_only_exception="CVE-2026-119586",
+    )
+    data["application"]["repository"] = "ghcr.io/" + data["repository"]
+    return ReleaseCandidate.model_validate(data)
+
+
+# A previous match cannot authorize reuse at the deadline. Clean builds remain eligible.
+@pytest.mark.parametrize(
+    "source",
+    [
+        "a085ee66df60907d5f929b84f4ba2d84f66a6d34",
+        "7ba9d8b858ef66625695753108d8414cd3c9d8d8",
+    ],
+)
+def test_staging_rechecks_sqlite_deadline(source):
+    marked = marked_candidate(source)
+    clean = marked.model_copy(update={"publication_only_exception": None})
     assert "publication_only_exception" not in json.loads(clean.canonical_bytes())
-    marked = clean.model_copy(update={"publication_only_exception": "CVE-2026-119586"})
     assert marked.fingerprint != clean.fingerprint
     assert ReleaseCandidate.model_validate_json(marked.canonical_bytes()) == marked
-    with pytest.raises(ValueError, match="STAGING_PUBLICATION_ONLY"):
-        match_staging_acceptance(
-            marked, trusted_repository=REPOSITORY, accepted_fingerprint=marked.fingerprint
+    deadline = datetime(2026, 12, 30, tzinfo=UTC)
+    evidence = dict(trusted_repository=marked.repository, accepted_fingerprint=marked.fingerprint)
+    with patch("otm.artifact_release.datetime", wraps=datetime) as clock:
+        clock.now.return_value = deadline - timedelta(microseconds=1)
+        assert match_staging_acceptance(marked, **evidence) == marked
+        clock.now.assert_called_once_with(UTC)
+        for instant in (deadline, deadline + timedelta(days=1)):
+            clock.now.return_value = instant
+            with pytest.raises(ValueError, match="STAGING_EXCEPTION_EXPIRED"):
+                match_staging_acceptance(marked, **evidence)
+            assert (
+                match_staging_acceptance(
+                    clean,
+                    trusted_repository=clean.repository,
+                    accepted_fingerprint=clean.fingerprint,
+                )
+                == clean
+            )
+
+
+# Exception evidence cannot substitute for a trusted repository, source, fingerprint or advisory.
+def test_sqlite_marker_preserves_staging_identity_checks():
+    marked = marked_candidate("a085ee66df60907d5f929b84f4ba2d84f66a6d34")
+    with patch("otm.artifact_release.datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime(2026, 12, 29, tzinfo=UTC)
+        for repo, fingerprint in [(REPOSITORY, marked.fingerprint), (marked.repository, "0" * 64)]:
+            with pytest.raises(ValueError, match="STAGING_CANDIDATE_MISMATCH"):
+                match_staging_acceptance(
+                    marked, trusted_repository=repo, accepted_fingerprint=fingerprint
+                )
+        other = candidate().model_copy(
+            update={
+                "source_sha": marked.source_sha,
+                "publication_only_exception": marked.publication_only_exception,
+            }
         )
+        for item in [marked_candidate(SHA), other]:
+            with pytest.raises(ValueError, match="STAGING_EXCEPTION_SCOPE_MISMATCH"):
+                match_staging_acceptance(
+                    item, trusted_repository=item.repository, accepted_fingerprint=item.fingerprint
+                )
+        with pytest.raises(ValidationError):
+            match_staging_acceptance(
+                marked.model_copy(update={"publication_only_exception": "CVE-2099-1111"}),
+                trusted_repository=marked.repository,
+                accepted_fingerprint=marked.fingerprint,
+            )

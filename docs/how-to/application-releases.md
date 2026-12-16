@@ -38,12 +38,19 @@ scanner reports and exception messages stay private.
 - At or after `push-ghcr`, a tag may exist without a complete release. Check the exact run and
   attempt, digest, signed artifacts and source revision before selecting a release.
 
-### Source-bound SQLite publication exception
+### Staging eligibility for the SQLite exception
 
-Only for the approved PR #67 and #68 squash commits, a `publication_only_exception` entry records the approved Alpine
-SQLite finding if the ARM64 image contains `3.54.1-r0`. The signed `release.json` includes the same advisory ID under `publication_only_exception`. See the [exact limits](../reference/artifact-releases.md#sqlite-publication-exception).
-OTM uses PostgreSQL. The Python base image includes SQLite for the standard library.
-Keep this candidate out of deployment. Build and scan a patched replacement before staging.
+The signed `release.json` keeps its original `publication_only_exception` field. A verified
+OTM image from the approved PR #67 or #68 squash with the exact
+[SQLite finding](../reference/artifact-releases.md#sqlite-publication-exception) remains eligible
+for staging **before 00:00 UTC on December 30, 2026**. Use the existing digest and signed files
+unchanged. No rebuild is needed for this policy change.
+
+Until the deployment workflow calls the matcher, operators must check provenance, the trusted
+fingerprint and eligibility immediately before each staging rollout, retry or rollback.
+At or after the cutoff, the matcher returns `STAGING_EXCEPTION_EXPIRED` even if the same
+image matched earlier. Select a patched, verified replacement. The cutoff does not stop running
+workloads. Normal environment approval is still required. This exception grants no production approval.
 
 ## Download the three public files
 

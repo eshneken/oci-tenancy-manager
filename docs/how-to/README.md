@@ -112,7 +112,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Managed ingress and gateway permissions](managed-ingress.md) — inspect the HTTPS gateway, private listener and worker health.
 
-- [Application release review](application-releases.md) — release failure diagnostics, manual or automatic three-file verification, qualified master-only Actions dispatch, required integration-lane results and publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
+- [Application release review](application-releases.md) — SQLite staging eligibility and release failure diagnostics, manual or automatic three-file verification, qualified master-only Actions dispatch, required integration-lane results and publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
 
 - [Review and apply an infrastructure plan](infrastructure-plans.md), including [one infrastructure plan per environment](infrastructure-plans.md#one-infrastructure-plan-and-apply-per-environment) — staging infrastructure scope and separate environment setup,
   private inputs, held plan/apply workflows, manual staging-test confirmation and single-attempt
