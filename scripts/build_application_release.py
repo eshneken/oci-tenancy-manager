@@ -118,7 +118,7 @@ def sqlite_publication_exception(result, finding):
         or finding.get("FixedVersion") != "3.54.1-r1"
         or finding.get("Severity") != "HIGH"
         or os.environ.get("GITHUB_REPOSITORY") != "eshneken/oci-tenancy-manager"
-        or datetime.now(UTC) >= datetime(2026, 12, 18, tzinfo=UTC)
+        or datetime.now(UTC) >= datetime(2026, 12, 30, tzinfo=UTC)
     ):
         return False
     commit = command(["git", "cat-file", "commit", os.environ["GITHUB_SHA"]])

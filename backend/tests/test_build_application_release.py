@@ -436,7 +436,7 @@ def test_sqlite_exception_is_single_release_only(tmp_path, monkeypatch, capsys, 
     )
     monkeypatch.setattr(MODULE, "command", Mock(return_value=f"parent {parent}\n\n{subject}"))
     clock = Mock(wraps=datetime)
-    clock.now.return_value = datetime(2026, 12, 18 if fault == "expired" else 16, tzinfo=UTC)
+    clock.now.return_value = datetime(2026, 12, 30 if fault == "expired" else 29, tzinfo=UTC)
     monkeypatch.setattr(MODULE, "datetime", clock)
     if fault:
         with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
