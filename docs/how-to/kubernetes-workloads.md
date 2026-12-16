@@ -201,7 +201,9 @@ DNS certificate and key as `tls.crt` and `tls.key` of Secret `otm-org-feed-tls` 
 Pass `--org-feed` to the existing bundle command with a complete hosted profile including
 `local_auth.workspace_id` and `hosted.organization_source`. The optional zero-replica Deployment
 runs `python -m otm.hosted_runtime org-feed` with the application config and expected environment.
-Its dedicated ClusterIP Service exposes HTTPS 443 to container port 8443. Keep the Service
+The Downward API supplies `status.podIP` as `OTM_FEED_POD_IP`. The listener binds only that
+address. Missing, malformed, wildcard, loopback, multicast and IPv4-mapped IPv6 addresses fail
+startup. Its dedicated ClusterIP Service exposes HTTPS 443 to container port 8443. Keep the Service
 and pod addresses reachable only from the trusted cluster. Verify external and cross-environment
 isolation before scaling. The Caddy upstream serves the separate browser application.
 

@@ -3,6 +3,7 @@
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from ipaddress import ip_address
 from pathlib import Path
 from threading import Event
 from uuid import uuid4
@@ -315,6 +316,15 @@ def main(argv=None):
             from otm.organization.listener import feed_application
 
             failure = "HOSTED_FEED_STARTUP_FAILED"
+            # Bind only the address assigned by Kubernetes. Never fall back to a wildcard.
+            address = ip_address(os.environ["OTM_FEED_POD_IP"])
+            if (
+                address.is_unspecified
+                or address.is_loopback
+                or address.is_multicast
+                or (address.version == 6 and address.ipv4_mapped is not None)
+            ):
+                raise ValueError("HOSTED_FEED_POD_IP_REQUIRED")
             source = settings.hosted.organization_source
             if source is None or settings.local_auth is None:
                 raise ValueError("HOSTED_FEED_BINDING_REQUIRED")
@@ -330,7 +340,7 @@ def main(argv=None):
             store = SqlOrganizationStore(engine, None, utc_now)
             uvicorn.run(
                 feed_application(store, binding),
-                host="0.0.0.0",
+                host=str(address),
                 port=8443,
                 ssl_certfile="/etc/otm-feed/tls.crt",
                 ssl_keyfile="/etc/otm-feed/tls.key",

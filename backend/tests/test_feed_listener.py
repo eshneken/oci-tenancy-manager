@@ -177,6 +177,10 @@ max_password_workers = 1
     assert service["selector"] != resource(bundle, "Service", "otm-api")["spec"]["selector"]
     pod = deployment["template"]["spec"]
     assert not pod["automountServiceAccountToken"]
+    assert {
+        "name": "OTM_FEED_POD_IP",
+        "valueFrom": {"fieldRef": {"fieldPath": "status.podIP"}},
+    } in pod["containers"][0]["env"]
     assert "otm-org-feed-tls" in str(pod["volumes"])
     assert "otm-org-feed-database" in str(pod["containers"][0]["env"])
     assert "org-feed" in pod["containers"][0]["command"]

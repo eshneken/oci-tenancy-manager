@@ -230,6 +230,13 @@ def hosted_bundle(
                 "--expected-environment",
                 environment,
             ]
+            # Expose the primary pod address to the internal TLS listener alone.
+            container["env"].append(
+                {
+                    "name": "OTM_FEED_POD_IP",
+                    "valueFrom": {"fieldRef": {"fieldPath": "status.podIP"}},
+                }
+            )
             container["ports"] = [{"name": "https", "containerPort": 8443}]
             container["readinessProbe"] = {
                 "httpGet": {"scheme": "HTTPS", "port": "https", "path": "/health/live"}

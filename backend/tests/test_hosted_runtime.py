@@ -651,6 +651,7 @@ def test_hosted_api_command_dispatch(hosted, capsys):
 
 # The listener uses a dedicated verified pool and TLS process without mounting browser routes.
 def test_hosted_feed_process(hosted, monkeypatch):
+    monkeypatch.setenv("OTM_FEED_POD_IP", "10.42.0.7")
     monkeypatch.setenv("OTM_DATABASE_URL", "synthetic")
     monkeypatch.setenv("OTM_DATABASE_CA_FILE", "ca.crt")
     with (
@@ -666,6 +667,7 @@ def test_hosted_feed_process(hosted, monkeypatch):
             == 0
         )
         assert engine.call_args.kwargs["role"] == "org_feed"
+        assert serve.call_args.kwargs["host"] == "10.42.0.7"
         assert serve.call_args.kwargs["ssl_keyfile"] == "/etc/otm-feed/tls.key"
         assert serve.call_args.kwargs["proxy_headers"] is False
         assert {route.path for route in serve.call_args.args[0].routes} == {
@@ -673,3 +675,22 @@ def test_hosted_feed_process(hosted, monkeypatch):
             "/internal/v1/organization/feeds",
         }
         hosted.engine.dispose.assert_called_once()
+
+
+# A missing or invalid pod IP must fail before opening the database or listening.
+@pytest.mark.parametrize(
+    "address", [None, "invalid", "0.0.0.0", "::", "127.0.0.1", "ff02::1", "::ffff:0.0.0.0"]
+)
+def test_feed_rejects_invalid_pod_address(hosted, monkeypatch, address):
+    monkeypatch.delenv("OTM_FEED_POD_IP", raising=False)
+    if address is not None:
+        monkeypatch.setenv("OTM_FEED_POD_IP", address)
+    with (
+        patch.object(runtime, "load_settings", return_value=hosted.settings),
+        patch.object(runtime, "hosted_engine") as engine,
+        patch.object(runtime.uvicorn, "run") as serve,
+    ):
+        args = ["org-feed", "--config", str(hosted.path), "--expected-environment", "staging"]
+        assert runtime.main(args) == 1
+        engine.assert_not_called()
+        serve.assert_not_called()
