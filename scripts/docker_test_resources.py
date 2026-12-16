@@ -1,8 +1,29 @@
-"""Ownership-checked Docker cleanup for disposable test resources."""
+"""Bounded diagnostics and ownership-checked Docker cleanup for disposable test resources."""
 
 import json
 import re
 import subprocess
+
+
+# Emit only fixed diagnostic categories. Docker stderr can contain signed URLs or private data.
+def docker_failure(output):
+    message = output.lower()
+    for code, markers in (
+        ("PULL_LIMIT", (b"toomanyrequests", b"too many requests", b"429 ", b"pull rate limit")),
+        ("FORBIDDEN", (b"403 ", b"forbidden")),
+        ("REGISTRY_UNAVAILABLE", (b"500 ", b"502 ", b"503 ", b"504 ")),
+        ("REGISTRY_AUTH", (b"unauthorized", b"failed to authorize", b"401 ", b"denied")),
+        ("MISSING_MANIFEST", (b"manifest unknown", b"no matching manifest", b"manifest not found")),
+        ("DISK_FULL", (b"no space left",)),
+        ("DAEMON_UNAVAILABLE", (b"connect to the docker daemon",)),
+        ("TLS", (b"x509:", b"tls handshake")),
+        ("DNS", (b"no such host", b"temporary failure in name resolution")),
+        ("TRANSPORT", (b"timeout", b"connection reset", b"unexpected eof", b"refused")),
+        ("IMAGE_RESOLUTION", (b"failed to resolve", b"failed to fetch", b"failed to pull")),
+    ):
+        if any(marker in message for marker in markers):
+            return code
+    return "UNCLASSIFIED"
 
 
 # Remove label-verified test resources and their anonymous volumes. Return the log outcome

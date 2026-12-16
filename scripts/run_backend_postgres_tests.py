@@ -15,7 +15,7 @@ from xml.etree.ElementTree import ParseError
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
-from docker_test_resources import remove_owned
+from docker_test_resources import docker_failure, remove_owned
 from process_groups import run_python_group
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -160,7 +160,7 @@ def browser_failure_kinds(cases):
 
 # Start only an ownership-labeled, loopback-bound disposable database; return its private DSN.
 def start_database(container_name, label, owner, env, password):
-    subprocess.run(
+    launch = subprocess.run(
         [
             "docker",
             "run",
@@ -181,9 +181,11 @@ def start_database(container_name, label, owner, env, password):
             IMAGE,
         ],
         env=env,
-        check=True,
+        check=False,
         capture_output=True,
     )
+    if launch.returncode:
+        raise RuntimeError("POSTGRES_START_" + docker_failure(launch.stderr))
     for _ in range(60):
         ready = subprocess.run(
             [

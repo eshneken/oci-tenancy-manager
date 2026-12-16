@@ -55,6 +55,11 @@ The integration runner executes the installer-only suite and the remaining Postg
 tests concurrently under one 900-second deadline. The installer fixture owns a separate
 disposable database. Both lanes must exit successfully and produce valid, nonempty JUnit
 reports without failures, errors or skips. Missing or timed-out evidence blocks merge.
+
+For Docker startup failures, check the database runner’s `POSTGRES_START_*` error or the
+container smoke test’s `docker_failure` category and stage. Check registry availability
+for `REGISTRY_UNAVAILABLE` and pull quotas for `PULL_LIMIT`. For `UNCLASSIFIED`, reproduce
+locally with the pinned image. Keep raw command logs private because they may contain signed URLs.
 The 95% unit-only threshold and individual test limits remain unchanged.
 [Canonical policy](../engineering-test-plan.md#current-local-cadence-and-integration-budget--9-november-2026).
 
