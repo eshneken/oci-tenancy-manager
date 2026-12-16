@@ -203,7 +203,7 @@ def test_required_jobs_are_exhaustive(fault):
         validate_checkpoint(run, jobs, repository=REPOSITORY, source_sha=SHA)
 
 
-# Synthetic image data exercises the two approved source identities without storing real artifacts.
+# Use synthetic image data to test past and future protected sources.
 def marked_candidate(source):
     data = candidate().model_dump()
     data.update(
@@ -221,6 +221,7 @@ def marked_candidate(source):
     [
         "a085ee66df60907d5f929b84f4ba2d84f66a6d34",
         "7ba9d8b858ef66625695753108d8414cd3c9d8d8",
+        SHA,
     ],
 )
 def test_staging_rechecks_sqlite_deadline(source):
@@ -265,11 +266,16 @@ def test_sqlite_marker_preserves_staging_identity_checks():
                 "publication_only_exception": marked.publication_only_exception,
             }
         )
-        for item in [marked_candidate(SHA), other]:
-            with pytest.raises(ValueError, match="STAGING_EXCEPTION_SCOPE_MISMATCH"):
-                match_staging_acceptance(
-                    item, trusted_repository=item.repository, accepted_fingerprint=item.fingerprint
-                )
+        with pytest.raises(ValueError, match="STAGING_EXCEPTION_SCOPE_MISMATCH"):
+            match_staging_acceptance(
+                other, trusted_repository=other.repository, accepted_fingerprint=other.fingerprint
+            )
+        with pytest.raises(ValueError, match="STAGING_CANDIDATE_MISMATCH"):
+            match_staging_acceptance(
+                marked_candidate(SHA),
+                trusted_repository=marked.repository,
+                accepted_fingerprint=marked.fingerprint,
+            )
         with pytest.raises(ValidationError):
             match_staging_acceptance(
                 marked.model_copy(update={"publication_only_exception": "CVE-2099-1111"}),

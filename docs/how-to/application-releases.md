@@ -41,7 +41,7 @@ scanner reports and exception messages stay private.
 ### Staging eligibility for the SQLite exception
 
 The signed `release.json` keeps its original `publication_only_exception` field. A verified
-OTM image from the approved PR #67 or #68 squash with the exact
+OTM image published from any protected `master` merge with the exact
 [SQLite finding](../reference/artifact-releases.md#sqlite-publication-exception) remains eligible
 for staging **before 00:00 UTC on December 30, 2026**. Use the existing digest and signed files
 unchanged. No rebuild is needed for this policy change.

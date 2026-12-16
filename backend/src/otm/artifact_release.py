@@ -12,13 +12,8 @@ from otm.contracts import Contract
 # The scan and staging gates share one exclusive UTC deadline for the SQLite exception.
 SQLITE_EXCEPTION_EXPIRES_AT = datetime(2026, 12, 30, tzinfo=UTC)
 
-# Only the two protected squash commits approved for publication can carry this exception.
-SQLITE_EXCEPTION_SOURCES = frozenset(
-    {
-        "a085ee66df60907d5f929b84f4ba2d84f66a6d34",
-        "7ba9d8b858ef66625695753108d8414cd3c9d8d8",
-    }
-)
+# Scope the advisory to this repository while allowing every verified protected-master build.
+SQLITE_EXCEPTION_REPOSITORY = "eshneken/oci-tenancy-manager"
 
 # Explicit public source only; never include a workspace directory, private config or test captures.
 BUNDLE_FILES = (
@@ -101,10 +96,7 @@ def match_staging_acceptance(candidate, *, trusted_repository, accepted_fingerpr
     if candidate.repository != trusted_repository or candidate.fingerprint != accepted_fingerprint:
         raise ValueError("STAGING_CANDIDATE_MISMATCH")
     if candidate.publication_only_exception is not None:
-        if (
-            candidate.repository != "eshneken/oci-tenancy-manager"
-            or candidate.source_sha not in SQLITE_EXCEPTION_SOURCES
-        ):
+        if candidate.repository != SQLITE_EXCEPTION_REPOSITORY:
             raise ValueError("STAGING_EXCEPTION_SCOPE_MISMATCH")
         if datetime.now(UTC) >= SQLITE_EXCEPTION_EXPIRES_AT:
             raise ValueError("STAGING_EXCEPTION_EXPIRED")

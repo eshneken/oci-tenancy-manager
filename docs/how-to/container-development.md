@@ -81,7 +81,7 @@ HIGH finding [CVE-2026-119586](https://nvd.nist.gov/vuln/detail/CVE-2026-119586)
 3.24.4 ARM64 `sqlite-libs` 3.54.1-r0 with fix 3.54.1-r1. Both installed-image probes reject
 a `sqlite3` executable on the runtime PATH. The application uses PostgreSQL.
 
-Publishing also requires the [approved PR #67 or #68 source](../reference/artifact-releases.md#sqlite-publication-exception).
+All PRs use the same rule. Publishing still requires the [verified OTM master build](../reference/artifact-releases.md#sqlite-publication-exception).
 The raw Trivy report retains the finding. The checks report the exception when used.
 The exception expires at 00:00 UTC on December 30, 2026. A different advisory, package,
 architecture, version or severity is outside its scope. Remove the exception after an

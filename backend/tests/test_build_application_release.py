@@ -389,13 +389,12 @@ def test_package_constraint_is_bounded(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == {"docker_failure": "PACKAGE_CONSTRAINT"}
 
 
-# The temporary exception cannot extend to another source, advisory, scan type or package.
+# Every merge must satisfy the application role, repository and scanner checks.
 @pytest.mark.parametrize(
     "fault",
     [
         None,
-        "parent",
-        "subject",
+        "role",
         "expired",
         "repository",
         "severity",
@@ -407,12 +406,12 @@ def test_package_constraint_is_bounded(monkeypatch, capsys):
         "extra",
     ],
 )
-@pytest.mark.parametrize("release", [67, 68])
-def test_sqlite_exception_requires_approved_release(tmp_path, monkeypatch, capsys, fault, release):
+def test_sqlite_exception_for_any_otm_merge(tmp_path, monkeypatch, capsys, fault):
     from datetime import UTC, datetime
 
-    scan_fixture(tmp_path, monkeypatch)
-    path = tmp_path / "application-scan.json"
+    role = "other" if fault == "role" else "application"
+    runner = scan_fixture(tmp_path, monkeypatch, role=role)
+    path = tmp_path / f"{role}-scan.json"
     report = json.loads(path.read_text())
     report["Metadata"] = {"ImageConfig": {"architecture": "arm64"}}
     item = {
@@ -434,28 +433,15 @@ def test_sqlite_exception_requires_approved_release(tmp_path, monkeypatch, capsy
         "eshneken/oci-tenancy-manager" if fault != "repository" else "example/other",
     )
     monkeypatch.setenv("GITHUB_SHA", "1" * 40)
-    if release == 67:
-        parent = "badda8db0995589707892703aef7d3584f5805ae"
-        subject = "Diagnose OTM release failures and qualify the ARM64 runtime (#67)"
-    else:
-        parent = "a085ee66df60907d5f929b84f4ba2d84f66a6d34"
-        subject = (
-            "Harden SMTP tests, consolidate staging gateway IAM and "
-            "scope ARM64 SQLite exception (#68)"
-        )
-    if fault == "parent":
-        parent = "2" * 40
-    if fault == "subject":
-        subject = "unrelated"
-    monkeypatch.setattr(MODULE, "command", Mock(return_value=f"parent {parent}\n\n{subject}"))
     clock = Mock(wraps=datetime)
     clock.now.return_value = datetime(2026, 12, 30 if fault == "expired" else 29, tzinfo=UTC)
     monkeypatch.setattr(MODULE, "datetime", clock)
     if fault:
         with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
-            MODULE.scan_image("example/image:synthetic", tmp_path, "application")
+            MODULE.scan_image("example/image:synthetic", tmp_path, role)
         assert "publication_only_exception" not in capsys.readouterr().out
     else:
-        _, accepted = MODULE.scan_image("example/image:synthetic", tmp_path, "application")
+        _, accepted = MODULE.scan_image("example/image:synthetic", tmp_path, role)
+        assert all(call.args[0][0] == "docker" for call in runner.call_args_list)
         assert accepted == ("CVE-2026-119586",)
         assert "publication_only_exception" in capsys.readouterr().out
