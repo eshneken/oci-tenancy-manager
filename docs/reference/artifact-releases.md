@@ -91,7 +91,8 @@ inspection must report `linux/arm64`.
 
 The exact local image bytes are saved to a temporary archive and scanned before that image's push.
 OS and language scan classes must both be present, malformed findings fail, and CycloneDX SBOMs
-must identify their format with a nonempty component inventory. No vulnerability exceptions are permitted.
+must identify their format with a nonempty component inventory. The only accepted finding is the
+[temporary ARM64 SQLite exception](../how-to/container-development.md#temporary-sqlite-exception).
 SBOMs are generated from those same saved image bytes. Local scan archives/logs/cache/source context
 are not publication artifacts.
 

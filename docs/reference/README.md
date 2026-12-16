@@ -145,7 +145,7 @@ Operations now supports [type/state/search filtering](operations.md#operation-ty
 - [V1 network boundary and SMTP inputs](../how-to/nsg-only-networking.md) — OCI NSGs, shared pod group, no pod NetworkPolicy enforcement.
 
 
-- [Immutable ARM64 release candidates](artifact-releases.md) — 16 model fields, exact-run download, qualified read-only hosted verification, nine report fields, protected gates and their integration lanes, genuine signed evidence, wrong-Checkpoint rejection and remaining acceptance/custody limits.
+- [Immutable ARM64 release candidates and scan policy](artifact-releases.md) — 16 model fields, exact-run download, qualified read-only hosted verification, nine report fields, protected gates and their integration lanes, genuine signed evidence, wrong-Checkpoint rejection and remaining acceptance/custody limits.
 
 - [Private infrastructure plans](infrastructure-plans.md) — fixed roots, staging infrastructure scope, protected inputs and staging operator image pins,
   common provider/backend federation, authenticated reviewed-plan apply, explicit parity whitelist,

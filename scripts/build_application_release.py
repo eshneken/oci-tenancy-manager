@@ -10,11 +10,12 @@ import ssl
 import subprocess
 import tarfile
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 
 import certifi
 from alembic.script import ScriptDirectory
-from run_container_smoke import SCANNER
+from run_container_smoke import SCANNER, reviewed_findings
 
 from otm.artifact_release import (
     BUNDLE_FILES,
@@ -97,7 +98,7 @@ def command(arguments):
     return result.stdout.decode().strip()
 
 
-# Scan exact local bytes; reject every reported high or critical finding.
+# Scan exact local bytes; use the same time-limited finding review as the smoke gate.
 def scan_image(tag, output, role):
     archive = output / (role + ".tar")
     command(["docker", "save", "--output", str(archive), tag])
@@ -148,16 +149,9 @@ def scan_image(tag, output, role):
         )
     ):
         raise ValueError("RELEASE_SCAN_COVERAGE_REQUIRED")
-    for result in results:
-        findings = result.get("Vulnerabilities")
-        if findings is not None and (
-            not isinstance(findings, list)
-            or any(not isinstance(item, dict) for item in findings)
-        ):
-            raise ValueError("RELEASE_SCAN_FINDINGS_INVALID")
-    if any(result.get("Vulnerabilities") for result in results):
+    if role != "application" and any(result.get("Vulnerabilities") for result in results):
         raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
-    accepted = ()
+    accepted = reviewed_findings(report, datetime.now(UTC))
     sbom = output / (role + ".cdx.json")
     command([*base, "--format", "cyclonedx", "--output", "/scan/" + sbom.name])
     inventory = json.loads(sbom.read_text())
@@ -180,7 +174,9 @@ def export_source(output, source):
 # Probe the installed package without networking, credentials, a database or a listening server.
 def installed_contract(tag):
     code = (
-        "import hashlib,json; from alembic.script import ScriptDirectory; "
+        "import hashlib,json,shutil,sys; "
+        "shutil.which('sqlite3') and sys.exit('UNEXPECTED_SQLITE_CLI'); "
+        "from alembic.script import ScriptDirectory; "
         "from otm.hosted_database import migration_configuration; "
         "from otm.settings import ApplicationSettings; "
         "print(json.dumps({'schema_revision':ScriptDirectory.from_config("

@@ -16,7 +16,8 @@ Checkpoint run and all five protected gates and their three integration lanes. A
 be skipped; do not remove that source check to force publication.
 
 The native ARM runner builds the application once from the committed Git archive. It checks
-the architecture and migration/settings contract, scans the saved image with no exceptions,
+the architecture and migration/settings contract, scans the saved image with the
+[temporary SQLite exception](container-development.md#temporary-sqlite-exception),
 generates a CycloneDX inventory and publishes an immutable GHCR digest.
 The job publishes provenance and SBOM attestations and three public files. It has no OCI/Kubernetes
 or staging/production deployment authority. Do not run the publisher from a laptop using copied

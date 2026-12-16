@@ -27,7 +27,7 @@ The multi-stage [Dockerfile](../../Dockerfile) pins Node, Python and uv by image
 frontend contracts and installs frozen Python dependencies without editable imports. Both Python
 stages use the same official Python3.12 Alpine3.24 digest; the backend environment is built on
 Alpine rather than copied across C-library families. Distribution updates are installed through
-the supported package manager. No custom system-library builds or scanner exceptions are used. The final
+the supported package manager. System libraries come from Alpine packages. See the [temporary SQLite exception](#temporary-sqlite-exception). The final
 image includes the built UI and the wheel's migration/settings assets. It excludes development
 packages, source checkout, Node and uv. UID/GID10001 runs the application. The deny-by-default
 [build context](../../.dockerignore) excludes local feeds, private settings, keys and credentials;
@@ -73,6 +73,19 @@ vulnerability metadata. No image or Docker socket is sent to a scanner service. 
 findings block the check; there is no blanket unfixed-vulnerability exclusion. Digest updates and
 any scoped vulnerability disposition require review. Registry/metadata failures are failures,
 not clean scan results.
+
+### Temporary SQLite exception
+
+Through December 29, 2026 UTC, the smoke and application release checks accept only the
+HIGH finding [CVE-2026-119586](https://nvd.nist.gov/vuln/detail/CVE-2026-119586) for Alpine
+3.24.4 ARM64 `sqlite-libs` 3.54.1-r0 with fix 3.54.1-r1. The affected SQLite shell
+command is absent from the application image. Both installed-image probes reject the
+`sqlite3` executable. The application uses PostgreSQL.
+
+The raw Trivy report retains the finding. The checks report the exception when used.
+The exception expires at 00:00 UTC on December 30, 2026. A different advisory, package,
+architecture, version or severity is outside its scope. Remove the exception after an
+uncached ARM64 build installs the patched package and passes without invoking it.
 
 ## Remaining deployment work
 

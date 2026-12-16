@@ -6,9 +6,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
@@ -49,6 +51,41 @@ def read_scan_report(directory):
     if report.is_symlink() or not report.is_file():
         raise ValueError("IMAGE_SCAN_REPORT_REQUIRED")
     return json.loads(report.read_text())
+
+
+# The application probes reject the SQLite CLI. Retain the full Trivy report and accept
+# only the reviewed library build until Alpine's ARM64 package catches up.
+def reviewed_findings(report, now):
+    accepted = []
+    for target in report["Results"]:
+        findings = target.get("Vulnerabilities")
+        if findings is None:
+            continue
+        if not isinstance(findings, list):
+            raise ValueError("RELEASE_SCAN_FINDINGS_INVALID")
+        for item in findings:
+            if not isinstance(item, dict):
+                raise ValueError("RELEASE_SCAN_FINDINGS_INVALID")
+            if not (
+                now < datetime(2026, 12, 30, tzinfo=UTC)
+                and target.get("Class") == "os-pkgs"
+                and report.get("Metadata", {}).get("ImageConfig", {}).get("architecture") == "arm64"
+                and item.get("VulnerabilityID") == "CVE-2026-119586"
+                and item.get("Severity") == "HIGH"
+                and item.get("PkgName") == "sqlite-libs"
+                and item.get("InstalledVersion") == "3.54.1-r0"
+                and item.get("FixedVersion") == "3.54.1-r1"
+                and item.get("PkgIdentifier", {}).get("PURL")
+                == "pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4"
+            ):
+                raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
+            accepted.append("CVE-2026-119586")
+    if accepted:
+        print(
+            "Reviewed ARM64 sqlite-libs exception CVE-2026-119586 expires 2026-12-30 UTC",
+            file=sys.stderr,
+        )
+    return tuple(accepted)
 
 
 # Reject asset paths outside their declared source/package trees before reading checkout content.
@@ -324,7 +361,7 @@ def main():
         scan.mkdir()
         archive = scan / "image.tar"
         command([client, "save", "--output", str(archive), image])
-        command(
+        scan_result = command(
             [
                 client,
                 "run",
@@ -356,15 +393,22 @@ def main():
                 "--output",
                 "/scan/image-scan.json",
                 "--exit-code",
-                "1",
+                "42",
                 "--input",
                 "/scan/image.tar",
-            ]
+            ],
+            check=False,
         )
+        # Distinguish scanner errors from findings. A finding exit needs positive evidence.
+        if scan_result.returncode not in (0, 42):
+            raise RuntimeError("IMAGE_SCANNER_FAILED")
         report = read_scan_report(scan)
         targets = {item.get("Class") for item in report.get("Results", [])}
         if not {"os-pkgs", "lang-pkgs"}.issubset(targets):
             raise RuntimeError("IMAGE_SCAN_COVERAGE_MISSING")
+        accepted = reviewed_findings(report, datetime.now(UTC))
+        if bool(accepted) != (scan_result.returncode == 42):
+            raise RuntimeError("IMAGE_SCAN_EXIT_MISMATCH")
         passed = True
     except Exception:
         pass

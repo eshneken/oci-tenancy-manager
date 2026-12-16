@@ -87,7 +87,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Managed signing-key rotation local review](signing-key-rotation-runbook.md): newly onboarded simulated child, original schedule, guarded manual expedite and immutable history; use after confirmed installation.
 
-- [Container development](container-development.md) — installed image, private build-context checks and disposable image qualification
+- [Container development and image scan exceptions](container-development.md) — installed image, private build-context checks and disposable image qualification
 
 - [Managed PostgreSQL foundation](managed-postgresql.md) — private two-node service, optional Bastion and pgAdmin, recovery policy and upgrade safeguards; live qualification pending
 
@@ -112,7 +112,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Managed ingress and gateway permissions](managed-ingress.md) — inspect the HTTPS gateway, private listener and worker health.
 
-- [Application release review](application-releases.md) — manual or automatic three-file verification, qualified master-only Actions dispatch, required integration-lane results and publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
+- [Application release and scan review](application-releases.md) — manual or automatic three-file verification, qualified master-only Actions dispatch, required integration-lane results and publisher/signature evidence, intentional wrong-Checkpoint rejection and remaining acceptance/deployment/custody boundaries.
 
 - [Review and apply an infrastructure plan](infrastructure-plans.md), including [one infrastructure plan per environment](infrastructure-plans.md#one-infrastructure-plan-and-apply-per-environment) — staging infrastructure scope and separate environment setup,
   private inputs, held plan/apply workflows, manual staging-test confirmation and single-attempt
