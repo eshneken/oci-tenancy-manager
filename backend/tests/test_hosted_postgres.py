@@ -25,6 +25,7 @@ from test_local_auth import factors
 from otm import hosted_runtime as runtime
 from otm.auth.http import COOKIE_NAME
 from otm.auth.local import totp_step
+from otm.disposable_images import POSTGRES_IMAGE
 from otm.hosted_database import database_ready, hosted_engine, migrate_database
 from otm.settings import ApplicationSettings, load_settings
 from otm.storage.local_auth import SqlLocalAuth
@@ -32,7 +33,7 @@ from otm.storage.tables import org_workspace
 
 pytestmark = pytest.mark.postgres
 __all__ = ["factors"]
-IMAGE = "postgres:18.7@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a"
+
 HOST = "otm-db.example.test"
 
 
@@ -187,7 +188,7 @@ def tls_database(tmp_path_factory):
                 "POSTGRES_DB=otm_backend_test",
                 "-p",
                 "127.0.0.1::5432",
-                IMAGE,
+                POSTGRES_IMAGE,
             ],
             env=environment,
         )

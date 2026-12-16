@@ -19,6 +19,7 @@ from test_sandbox_runtime_postgres import drain, run_browser_runtime, runtime
 
 from otm.configuration.contracts import PublishBaseline, SaveBaselineDraft
 from otm.configuration.service import BaselineAuthoring
+from otm.disposable_images import verification_image
 from otm.notifications.runtime import compose_notifications
 from otm.operations.sandbox import load_sandbox
 from otm.organization.contracts import Intake
@@ -35,7 +36,7 @@ from otm.tenancies.workflows import OrganizationWorkflows
 
 pytestmark = pytest.mark.postgres
 __all__ = ["runtime"]
-IMAGE = (
+IMAGE = verification_image(
     "axllent/mailpit:v1.32.0@sha256:"
     "0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498"
 )

@@ -74,3 +74,32 @@ def test_responsive_polling_rejects_other_journeys_before_startup(monkeypatch):
     with pytest.raises(ValueError, match="RESPONSIVE_POLLING_REQUIRES_SIMULATION_JOURNEY"):
         run_browser_runtime(Mock(), "e2e/email-delivery.spec.ts", responsive_polling=True)
     startup.assert_not_called()
+
+
+# A failed Docker launch must identify the cause without printing registry or command details.
+@pytest.mark.parametrize(
+    ("message", "reason"),
+    [
+        (b"toomanyrequests", "PULL_LIMIT"),
+        (b"503 Service Unavailable", "REGISTRY_UNAVAILABLE"),
+        (b"unfamiliar failure", "UNCLASSIFIED"),
+    ],
+)
+def test_docker_launch_reports_only_safe_category(monkeypatch, message, reason):
+    result = SimpleNamespace(returncode=125, stderr=message + b" sensitive fixture")
+    monkeypatch.setattr(runner.subprocess, "run", Mock(return_value=result))
+    with pytest.raises(RuntimeError, match=f"^POSTGRES_START_{reason}$"):
+        runner.start_database("test", "label", "owner", {}, "synthetic")
+
+
+# Registry selection must keep both official and namespaced images pinned on every runner.
+@pytest.mark.parametrize("repository", ["postgres", "axllent/mailpit", "aquasec/trivy"])
+def test_verification_image_preserves_digest(monkeypatch, repository):
+    from otm.disposable_images import verification_image
+
+    reference = repository + ":1@sha256:" + "a" * 64
+    monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
+    assert verification_image(reference) == reference
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "github-hosted")
+    prefix = "mirror.gcr.io/library/" if repository == "postgres" else "mirror.gcr.io/"
+    assert verification_image(reference) == prefix + reference
