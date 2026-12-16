@@ -298,7 +298,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 - [Managed ingress and gateway permissions](how-to/managed-ingress.md) and [network boundaries](engineering-design/25-https-ingress-and-certificates.md)
 
 
-- [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — release failure diagnostics, candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
+- [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — SQLite staging eligibility and release failure diagnostics, candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
 
 - [Private infrastructure plan contract](reference/infrastructure-plans.md) and
   [operator procedure](how-to/infrastructure-plans.md) — staging infrastructure scope, security-rule reconciliation and fixed-environment

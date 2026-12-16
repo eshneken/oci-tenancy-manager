@@ -2,11 +2,23 @@
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
 from otm.contracts import Contract
+
+# The scan and staging gates share one exclusive UTC deadline for the SQLite exception.
+SQLITE_EXCEPTION_EXPIRES_AT = datetime(2026, 12, 30, tzinfo=UTC)
+
+# Only the two protected squash commits approved for publication can carry this exception.
+SQLITE_EXCEPTION_SOURCES = frozenset(
+    {
+        "a085ee66df60907d5f929b84f4ba2d84f66a6d34",
+        "7ba9d8b858ef66625695753108d8414cd3c9d8d8",
+    }
+)
 
 # Explicit public source only; never include a workspace directory, private config or test captures.
 BUNDLE_FILES = (
@@ -55,7 +67,7 @@ class ReleaseCandidate(Contract):
     # Canonical application-settings JSON schema from this exact installed source revision.
     settings_schema_sha256: Sha256
 
-    # Omitted for clean builds to preserve prior signed bytes. Staging rejects marked candidates.
+    # Retain the original signed key. Omit it on clean builds and check expiry at staging use.
     publication_only_exception: Literal["CVE-2026-119586"] | None = None
 
     # Prevent image repository substitution at artifact boundaries.
@@ -82,14 +94,20 @@ class ReleaseCandidate(Contract):
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
 
 
-# This is content matching only: callers must first verify GitHub deployment/attestation provenance.
+# Callers must verify provenance first. Recheck eligibility at use, even after earlier acceptance.
 # No API, CLI or deployment workflow accepts a caller-supplied pass flag through this helper.
 def match_staging_acceptance(candidate, *, trusted_repository, accepted_fingerprint):
     candidate = ReleaseCandidate.model_validate(candidate)
-    if candidate.publication_only_exception is not None:
-        raise ValueError("STAGING_PUBLICATION_ONLY")
     if candidate.repository != trusted_repository or candidate.fingerprint != accepted_fingerprint:
         raise ValueError("STAGING_CANDIDATE_MISMATCH")
+    if candidate.publication_only_exception is not None:
+        if (
+            candidate.repository != "eshneken/oci-tenancy-manager"
+            or candidate.source_sha not in SQLITE_EXCEPTION_SOURCES
+        ):
+            raise ValueError("STAGING_EXCEPTION_SCOPE_MISMATCH")
+        if datetime.now(UTC) >= SQLITE_EXCEPTION_EXPIRES_AT:
+            raise ValueError("STAGING_EXCEPTION_EXPIRED")
     return candidate
 
 
