@@ -156,9 +156,28 @@ def trusted_report(run_id, environment, status, values):
     run = planning.decode_json(github(prefix, values))
     attempt = validate_run(run, repository, environment, source, run_id)
     jobs = planning.decode_json(github(f"{prefix}/attempts/{attempt}/jobs?per_page=100", values))
-    if not isinstance(jobs, dict) or jobs.get("total_count") != 1 or len(jobs.get("jobs", [])) != 1:
+    rows = jobs.get("jobs") if isinstance(jobs, dict) else None
+    if (
+        not isinstance(rows, list)
+        or jobs.get("total_count") != len(rows)
+        or not all(isinstance(row, dict) for row in rows)
+    ):
         raise ValueError("INFRASTRUCTURE_JOB_REQUIRED")
-    job = jobs["jobs"][0]
+    # GitHub includes the dormant reusable-workflow caller on staging plans and applies.
+    # Ignore only that exact skipped sibling. It can never supply the producer receipt.
+    if environment == "staging" and len(rows) == 2:
+        rows = [
+            row
+            for row in rows
+            if not (
+                row.get("name") == "ingress"
+                and row.get("status") == "completed"
+                and row.get("conclusion") == "skipped"
+            )
+        ]
+    if len(rows) != 1:
+        raise ValueError("INFRASTRUCTURE_JOB_REQUIRED")
+    job = rows[0]
     if (
         job.get("name") != "Infrastructure"
         or job.get("conclusion") != "success"
