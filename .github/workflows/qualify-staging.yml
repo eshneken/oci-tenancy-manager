@@ -64,7 +64,7 @@ jobs:
 
       # A hard runner loss still requires close-admission from a separate approved run.
       - name: Reconcile interrupted runner access
-        if: always() && inputs.operation != 'close-admission' && (steps.probe.outcome == 'failure' || steps.probe.outcome == 'cancelled')
+        if: always() && steps.probe.outputs.admission_started == 'true' && inputs.operation != 'close-admission' && (steps.probe.outcome == 'failure' || steps.probe.outcome == 'cancelled')
         env:
           GH_TOKEN: ${{ github.token }}
           OTM_PROBE_MODE: close-admission

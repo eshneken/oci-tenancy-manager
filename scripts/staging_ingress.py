@@ -393,11 +393,13 @@ def client_options(credentials):
 # Use the existing protected infrastructure exchange solely for runner admission and readback.
 def clients(directory, inputs, values, binding):
     target = inputs["target"]
+    print("stage=federation", flush=True)
     credentials = infra.federate(directory, target, "staging", values)
     region = target["region"]
     opts = client_options(credentials)
     net = oci.core.VirtualNetworkClient({"region": region}, **opts)
     ce = oci.container_engine.ContainerEngineClient({"region": region}, **opts)
+    print("stage=cluster_read", flush=True)
     cl = retry_refresh_read(
         lambda: ce.get_cluster(binding["cluster"]),
         lambda: require(
@@ -405,6 +407,7 @@ def clients(directory, inputs, values, binding):
             "compartment",
         ),
     ).data
+    print("stage=nsg_read", flush=True)
     group = retry_refresh_read(
         lambda: net.get_network_security_group(binding["deployment_nsg"]),
         lambda: require(binding["deployment_nsg"] in cl.endpoint_config.nsg_ids, "deployment_nsg"),
@@ -451,6 +454,22 @@ def verify_perimeter(host):
     print("runner_gateway=denied", flush=True)
 
 
+# Emit only reviewed setting names. No values, lengths or provider payloads enter diagnostics.
+def validate_settings(values):
+    fields = (
+        "OTM_STAGING_INGRESS",
+        "OTM_HOSTING_COMPARTMENT_OCID",
+        "OTM_INFRASTRUCTURE_INPUTS_JSON",
+        "OTM_INFRA_IDENTITY_DOMAIN_URL",
+        "OTM_INFRA_CLIENT_ID",
+        "OTM_INFRA_CLIENT_SECRET",
+    )
+    missing = [key for key in fields if not values.get(key)]
+    if missing:
+        print("missing_staging_inputs=" + ",".join(missing), flush=True)
+        raise ScopeError("missing_inputs")
+
+
 # Bound every invocation to one protected environment, current workflow and immutable target.
 def run(values):
     require(
@@ -458,12 +477,15 @@ def run(values):
         and values["GITHUB_REPOSITORY_ID"] == "1447218976",
         "repository",
     )
+    print("stage=protected_context", flush=True)
+    validate_settings(values)
     inputs = infra.context(
         "staging",
         "infrastructure",
         values,
         verify_exchange=values["OTM_PROBE_MODE"] == "close-admission",
     )
+    print("stage=service_binding", flush=True)
     binding = infra.decode_json(values["OTM_STAGING_INGRESS"])
     manifest = service(binding, values["OTM_HOSTING_COMPARTMENT_OCID"])
     mode = values["OTM_PROBE_MODE"]
@@ -495,6 +517,9 @@ def run(values):
             return
         ca = folder / "cluster.pem"
         ca.write_bytes(base64.b64decode(binding["ca"], validate=True))
+        # Signal the fallback step before egress, including interruption during the first write.
+        with Path(values["GITHUB_OUTPUT"]).open("a") as output:
+            output.write("admission_started=true\n")
         print("stage=admission", flush=True)
         expected = None
         try:

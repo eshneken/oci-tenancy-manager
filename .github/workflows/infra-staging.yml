@@ -38,6 +38,9 @@ jobs:
       attestations: read
       id-token: write
     uses: ./.github/workflows/qualify-staging.yml
+    # Local reusable job at the same protected SHA. It selects the staging environment
+    # and maps only the required settings into the qualification and cleanup processes.
+    secrets: inherit
     with:
       operation: ${{ inputs.operation }}
       receipt: ${{ inputs.admission_receipt }}

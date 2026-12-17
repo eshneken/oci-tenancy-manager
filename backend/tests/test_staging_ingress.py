@@ -18,7 +18,14 @@ SPEC.loader.exec_module(probe)
 # Restrict delegation to the exact job, a named probe and one retained Service.
 def test_scoped_qualification():
     job = yaml.safe_load((ROOT / ".github/workflows/qualify-staging.yml").read_text())
+    caller = yaml.safe_load((ROOT / ".github/workflows/infra-staging.yml").read_text())["jobs"][
+        "ingress"
+    ]
+    assert caller["uses"] == "./.github/workflows/qualify-staging.yml"
+    assert caller["secrets"] == "inherit"
     assert set(job[True]) == {"workflow_call"}
+    cleanup = job["jobs"]["qualify"]["steps"][-1]
+    assert "steps.probe.outputs.admission_started == 'true'" in cleanup["if"]
     assert job["jobs"]["qualify"]["environment"] == "staging"
     ns, role, binding = yaml.safe_load_all(
         (ROOT / "infra/kubernetes/staging-ingress-bootstrap.yaml").read_text()
@@ -183,10 +190,15 @@ def test_denial(monkeypatch):
 
 
 # Termination after an acknowledged admission must unwind without retrying the deployment.
-def test_interrupted_run_closes_only_own_rule(monkeypatch):
+def test_interrupted_run_closes_only_own_rule(monkeypatch, tmp_path):
     values = {
         "GITHUB_REPOSITORY": probe.REPOSITORY,
         "GITHUB_REPOSITORY_ID": "1447218976",
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "OTM_INFRASTRUCTURE_INPUTS_JSON": "{}",
+        "OTM_INFRA_IDENTITY_DOMAIN_URL": "fixture",
+        "OTM_INFRA_CLIENT_ID": "fixture",
+        "OTM_INFRA_CLIENT_SECRET": "fixture",
         "GITHUB_RUN_ID": "123",
         "GITHUB_RUN_ATTEMPT": "2",
         "OTM_PROBE_MODE": "remove-probe",
@@ -203,6 +215,7 @@ def test_interrupted_run_closes_only_own_rule(monkeypatch):
     monkeypatch.setattr(probe, "cleanup", Mock())
     with pytest.raises(SystemExit):
         probe.run(values)
+    assert (tmp_path / "output").read_text() == "admission_started=true\n"
     probe.deploy.assert_called_once()
     probe.cleanup.assert_called_once_with("net", "sg", "otm-staging-ingress-123-2", "id")
 
@@ -252,3 +265,19 @@ def test_excess_kubernetes_access(monkeypatch):
     client.return_value = {"status": {"allowed": True}}
     with pytest.raises(probe.ScopeError, match="excess_kubernetes_access"):
         probe.verify_role({}, None)
+
+
+# Empty action secrets must fail before decoding configuration or reaching any provider.
+def test_missing_handoff_reports_names_only(capsys):
+    with pytest.raises(probe.ScopeError, match="missing_inputs"):
+        probe.run(
+            {
+                "GITHUB_REPOSITORY": probe.REPOSITORY,
+                "GITHUB_REPOSITORY_ID": "1447218976",
+                "OTM_INFRA_CLIENT_ID": "never-print-this",
+                "OTM_INFRASTRUCTURE_INPUTS_JSON": "",
+            }
+        )
+    message = capsys.readouterr().out
+    assert "OTM_INFRASTRUCTURE_INPUTS_JSON" in message
+    assert "OTM_INFRA_CLIENT_ID" not in message and "never-print-this" not in message
