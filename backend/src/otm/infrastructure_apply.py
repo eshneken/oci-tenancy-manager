@@ -330,7 +330,7 @@ def image_digest(selection):
     if (
         not isinstance(selection, dict)
         or set(selection) != {"image_ocid", "kubernetes_version", "architecture", "os_major"}
-        or selection.get("architecture") != "AARCH64"
+        or selection.get("architecture") != "X86_64"
         or selection.get("os_major") not in {"8", "9"}
         or not isinstance(selection.get("image_ocid"), str)
         or re.fullmatch(r"ocid1[.]image[.]oc1[.]iad[.][a-z0-9]{1,200}", selection["image_ocid"])

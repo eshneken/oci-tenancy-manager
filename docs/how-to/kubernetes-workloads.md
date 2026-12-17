@@ -35,7 +35,7 @@ or unsuspends the Job. Remove the hold as part of the qualified hosted rollout.
 ## Image, settings and credentials
 
 Supply one registry-qualified `repository@sha256:<64 lowercase hex>` reference. Mutable tags are
-rejected. All three roles use that exact image. Registry credentials, image provenance, tested ARM64
+rejected. All three roles use that exact image. Registry credentials, image provenance, tested AMD64
 platform identity, production acceptance and live pull permissions still require delivery integration;
 digest syntax alone proves none of them.
 
@@ -72,7 +72,7 @@ Full Vault service composition and registry pull credentials remain pending.
 Containers run as UID/GID 10001, non-root, with RuntimeDefault seccomp, all capabilities dropped,
 privilege escalation disabled and a read-only root filesystem. Only the pod-local `/run/otm` temporary directory is writable
 through a64Mi emptyDir, with TMPDIR and fsGroup10001 explicitly set. No host networking, privileged pod, hostPath or Docker socket is requested.
-Scheduling selects Linux ARM64 nodes. The workload bundle never launches or changes a VM or IMDS.
+Scheduling selects Linux AMD64 nodes. The workload bundle never launches or changes a VM or IMDS.
 
 | Role | CPU request / limit | Memory request / limit | Termination grace |
 | --- | --- | --- | --- |

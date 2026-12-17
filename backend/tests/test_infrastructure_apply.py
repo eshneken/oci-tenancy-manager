@@ -44,7 +44,7 @@ def selection():
     return {
         "image_ocid": "ocid1.image.oc1.iad.synthetic",
         "kubernetes_version": "v1.37.1",
-        "architecture": "AARCH64",
+        "architecture": "X86_64",
         "os_major": "9",
     }
 
@@ -361,7 +361,7 @@ def test_parity_and_image():
     [
         ("image_ocid", "ocid1.image.oc1.phx.synthetic"),
         ("os_major", "7"),
-        ("architecture", "X86_64"),
+        ("architecture", "AARCH64"),
         ("kubernetes_version", "latest"),
         ("extra", "x"),
     ],

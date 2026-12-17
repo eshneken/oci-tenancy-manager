@@ -1,4 +1,4 @@
-# Immutable ARM64 application release candidates
+# Immutable AMD64 application release candidates
 
 16 November 2026 · Implemented publisher and read-only integrity consumer · Genuine hosted publication/signatures qualified; no OCI deployment
 
@@ -30,7 +30,7 @@ payloads; source commits use exactly 40 lowercase hex characters.
 | `checkpoint_run_id` | Positive integer reference to the independently fetched successful Checkpoint run; not a caller-provided pass flag. |
 | `build_run_id` | Positive integer publishing workflow run ID, independent of the Checkpoint run. |
 | `build_attempt` | Positive integer publishing-run attempt; reruns receive a different candidate identity. |
-| `platform` | Fixed `linux/arm64`; native ARM build, no implicit amd64 or multiarch substitution. |
+| `platform` | New releases require native `linux/amd64`. Old signed `linux/arm64` descriptors remain readable. |
 | `application` | `ReleaseImage` for the common installed app image used by API/worker/migration/maintenance. |
 | `deployment_source_sha256` | Hash of the exact deterministic `deployment-source.tar`; it is public source, not a private rendered environment bundle. |
 | `schema_revision` | Embedded Alembic head, 1–128 alphanumeric/underscore characters. The installed-image probe must agree with the source contract before publication. |
@@ -72,7 +72,7 @@ Their original evidence remains verifiable. Later runs also require the three na
 Skipped, duplicate, renamed, missing or incomplete job evidence fails. A successful event payload
 alone is insufficient. API reads have bounded response/time limits and fail closed.
 
-The source job targets `ubuntu-24.04-arm`, serializes publication by source SHA without cancelling
+The source job targets `ubuntu-24.04`, serializes publication by source SHA without cancelling
 in-flight work, and requests only contents/actions read plus GHCR package and GitHub attestation
 publication permissions. GitHub attestation OIDC is distinct from OCI federation; this workflow has
 no OCI credentials, Terraform/apply, Kubernetes target or staging/production Environment authority.
@@ -85,15 +85,15 @@ working edits are not build inputs. Docker's application-context deny-default fi
 second boundary. The successful Checkpoint's publication scan remains necessary: an archive
 allowlist does not prove accidentally committed content is safe.
 
-Each image is built once with explicit ARM64 and source/revision labels. The app's networkless,
+Each image is built once with explicit AMD64 and source/revision labels. The app's networkless,
 read-only installed-package probe loads its actual Alembic head and settings schema, compares them
 with the host/source contract and starts no database/server or credential resolver. OS/architecture
-inspection must report `linux/arm64`.
+inspection must report `linux/amd64`.
 
 The exact local image bytes are saved to a temporary archive and scanned before that image's push.
 OS and language scan classes must both be present, malformed findings fail, and CycloneDX SBOMs
 must identify their format with a nonempty component inventory.
-High and critical findings block publication except for the single case below.
+Every HIGH or CRITICAL finding blocks AMD64 publication.
 SBOMs are generated from those same saved image bytes. Local scan archives/logs/cache/source context
 are not publication artifacts.
 
@@ -104,16 +104,11 @@ silently rebuild a selected release to make partial publication look complete.
 
 ### SQLite publication exception
 
-Every PR receives the same scanner policy. Only verified protected-master builds in the OTM
-repository may publish with the sole HIGH Alpine OS finding `CVE-2026-119586` on `sqlite-libs` `3.54.1-r0`,
-fixed in `3.54.1-r1`. Both probes reject the SQLite CLI on PATH. The shared scanner rule requires
-ARM64 image metadata and the exact package URL
-`pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4`.
-The publisher verifies the exact Checkpoint source and successful gates. The exception
-expires at 00:00 UTC on 30 December 2026 at the latest. The normal package upgrade takes the
-signed fix as soon as available. The log and signed descriptor record any use. Scan coverage and the signed SBOM
-remain mandatory. The same deadline applies to staging eligibility. No production authorization
-is implied.
+The AMD64 publisher rejects every HIGH or CRITICAL finding, including any result accepted by
+the [legacy local ARM64 SQLite rule](../how-to/container-development.md#temporary-sqlite-exception).
+Existing signed ARM64 descriptors retain their original marker and expiry for the pre-cutover probe.
+They cannot be relabeled as AMD64 or run on E5. Requalify a native build before migration.
+Scan coverage and the signed SBOM remain mandatory.
 
 ## Public artifacts, attestations and custody
 

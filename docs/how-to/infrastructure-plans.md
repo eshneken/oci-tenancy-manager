@@ -41,7 +41,7 @@ during the same infrastructure apply. Record the run IDs, exact plan hash, state
 readback/acceptance evidence. Use the
 [acceptance design](../engineering-design/24-environments-and-promotion.md#staging-infrastructure-acceptance).
 
-Select three approved Ashburn availability domains and three private ARM nodes for both hosted
+Select three approved Ashburn availability domains and three private E5 nodes for both hosted
 profiles. Verify one worker in each AD, IMDSv2 success and IMDSv1 refusal on each, and Falcon
 inventory and health when the custom bootstrap is supplied. The first staging plan enables the
 private database Bastion. Set `gateway_enabled=true` for the [managed ingress](managed-ingress.md).
@@ -129,7 +129,7 @@ compartment and Ashburn region for each view.
 | --- | --- |
 | Identity & Security → Compartments and Vault | Staging is a direct child compartment. Application and database provisioning use separate active Vaults and keys. |
 | Networking → Virtual Cloud Networks | Confirm approved ranges for HTTPS and Kubernetes, no public HTTP, and separate gateway and private load balancer groups. |
-| Developer Services → Kubernetes Clusters | Verify the configured version, three Ready ARM workers in distinct availability domains, private worker addresses, and IMDSv1 disabled on their backing instances. Check Falcon enrollment separately when custom bootstrap is supplied. |
+| Developer Services → Kubernetes Clusters | Verify the configured version, three Ready E5 workers in distinct availability domains, private worker addresses, and IMDSv1 disabled on their backing instances. Check Falcon enrollment separately when custom bootstrap is supplied. |
 | Databases → PostgreSQL | Verify the database subnet, two instances, backup and maintenance windows, first backup and PITR window. Qualify [pgAdmin through Bastion](staging-pgadmin.md). |
 | Developer Services → API Gateway and Networking → Load Balancers | Check the Oracle hostname and private reservation. OKE creates the listener only after Service deployment. |
 

@@ -15,7 +15,7 @@ Both variables are configured separately in the existing staging and production 
 For initial deployment, set `OTM_OKE_KUBERNETES_VERSION=v1.37.1` and
 `OTM_POSTGRESQL_VERSION=18` in both protected GitHub Environments. Oracle
 [announced OKE support for Kubernetes 1.37.1 on 17 November 2026](https://docs.oracle.com/en-us/iaas/releasenotes/conteng/conteng-K8s-1-37-1-support.htm).
-Before the first staging apply, verify the version, ARM64 node image and add-ons in the
+Before the first staging apply, verify the version, x86_64 node image and add-ons in the
 `us-ashburn-1` service catalog. Carry the accepted staging image selection into the separately
 reviewed production plan. Both environments use the same qualified versions and topology.
 Future upgrades use an exact version input and staged qualification. Oracle added support for
@@ -52,12 +52,12 @@ env:
 
 ## How Terraform selects the node image
 
-1. Query OKE options for the exact Kubernetes version and `AARCH64`, matching the selected
-   `VM.Standard.A1.Flex` chipset. Unsupported version/CNI/shape or absence of image sources fails.
+1. Query OKE options for the exact Kubernetes version and `X86_64`, matching the selected
+   `VM.Standard.E5.Flex` chipset. Unsupported version/CNI/shape or absence of image sources fails.
 2. Deduplicate the OKE-returned image IDs, then read those images by OCID in Compute.
    Keep available Oracle Linux images in `oke.node_os_major` (staging defaults to `9`; supported
    choices are `8` and `9`). The generic Compute image list can omit OKE images.
-3. Read the compatible shapes of each remaining exact image and require A1. For a qualified replay,
+3. Read the compatible shapes of each remaining exact image and require E5. For a qualified replay,
    check only the pinned image after confirming OKE still advertises its ID.
 4. Compare actual parsed `time_created` timestamps, including timezones. Select the unique newest
    compatible image regardless of API order. Missing/conflicting timestamps, zero eligible images or
@@ -66,22 +66,22 @@ env:
    can select a newly published image, even for the same Kubernetes version; it needs renewed review
    and staging qualification. Application-only releases do not invoke Terraform/image discovery.
 
-Catalog support does not prove GA status, correct image hardening, sensor health, available A1
+Catalog support does not prove GA status, correct image hardening, sensor health, available E5
 capacity or runtime behavior. These are [live qualification requirements](real-oci-test-manifest.md#platform-version-and-image-promotion).
 
 ## Qualify a staging image when the workflow cannot read the node-pool catalog
 
 Use a staging operator authorized to read the OKE catalog in Ashburn. Query
 `GetNodePoolOptions` with `all`, the staging hosting compartment, the exact reviewed
-Kubernetes patch and the `AARCH64` filter. Verify that the catalog lists `VM.Standard.A1.Flex`
+Kubernetes patch and the `X86_64` filter. Verify that the catalog lists `VM.Standard.E5.Flex`
 and includes the exact Oracle Linux OKE source name and image OCID. The initial staging selection uses Oracle Linux 9.8. Verify that Compute
-returns that image as available and lists the same image as compatible with A1 Flex.
+returns that image as available and lists the same image as compatible with E5 Flex.
 
 In the protected staging GitHub environment, set `OTM_STAGING_QUALIFIED_NODE_IMAGE` as a
 variable containing an object with `image_ocid`, `image_name`, and `kubernetes_version`.
 Use the exact values from the operator qualification. Keep the source response private.
 The workflow binds this record into the reviewed plan inputs. Terraform verifies the exact
-image ID, full name, Oracle Linux major, availability, and A1 compatibility against Compute.
+image ID, full name, Oracle Linux major, availability, and E5 compatibility against Compute.
 It also checks the live regional OKE patch and VCN-native CNI. With the pin present, it skips
 the regional node-pool catalog read that the workflow identity cannot perform.
 
@@ -99,7 +99,7 @@ The cluster output includes `image_selection`, a record with:
 | --- | --- |
 | `image_ocid` | Exact resolved region-local image ID |
 | `kubernetes_version` | Exact selected patch |
-| `architecture` | `AARCH64` for the A1 pool |
+| `architecture` | `X86_64` for the E5 pool |
 | `os_major` | Explicit Oracle Linux major |
 
 After staging acceptance, the deployment pipeline must retain this selection with the trusted
@@ -140,7 +140,7 @@ uv run --project backend python -m otm.image_handoff \
 Use `--os-major 9` only when both the accepted staging deployment and reviewed production target
 explicitly select that family. The command accepts the **single cluster output**, not full Terraform
 state or the all-outputs wrapper. It validates the staging label, matching cluster/selection version,
-A1 architecture, OS and Ashburn image OCID. Input is bounded to 64 KiB; duplicate JSON fields,
+E5 architecture, OS and Ashburn image OCID. Input is bounded to 64 KiB; duplicate JSON fields,
 unexpected selection fields, malformed/mismatched records and existing destination files are rejected.
 The new file is owner-only `0600`, contains only `qualified_node_image`, and the command prints only
 its SHA-256 digest. Private endpoints and other cluster metadata are not copied. The source output

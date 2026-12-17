@@ -14,7 +14,7 @@ exact release in the [OCI qualification manifest](real-oci-test-manifest.md).
 | Area | Evidence and outstanding work |
 | --- | --- |
 | Platform | The 16 December 2026 staging replacement checks recorded three Ready ARM64 workers, IMDSv2, the private FLB subnet as the OKE default, active PostgreSQL, Bastion and API Gateway, and a clean Terraform plan. This historical infrastructure check does not establish current access, controller behavior, application TLS or sensor health. Recheck the replacement cluster ID everywhere. |
-| Delivery | [Publication and verification](application-releases.md) produce and check signed ARM64 artifacts. [Staging preflight](../../.github/workflows/deploy-staging.yml) has no deploy credentials or write step. A successful build does not establish staging eligibility or acceptance. |
+| Delivery | [Publication and verification](application-releases.md) produce and check signed AMD64 artifacts. [Staging preflight](../../.github/workflows/deploy-staging.yml) has no deploy credentials or write step. A successful build does not establish staging eligibility or acceptance. |
 | Workloads | The [renderer](../../backend/src/otm/kubernetes_release.py) holds commands, sets zero replicas and suspends migration. The [image](../../Dockerfile) defaults to laptop startup. Use explicit hosted commands. No activation by simply increasing replicas. |
 | Application | [Hosted startup](../../backend/src/otm/hosted_runtime.py) has migration, API, local authentication, organization, audit, operations and limited parent discovery. Its worker function expects task registration, but the CLI has no worker command. The [pilot worker](../../backend/src/otm/local_oci_worker.py) binds laptop-specific dependencies. Extract shared registration and provider composition. |
 | Identity and configuration | [Workload IAM](oke-workload-identity.md) is reusable source. The [current staging root](../../infra/environments/staging/infrastructure/security.tf) provisions custody and the database administrator secret. It does not attach the workload policy. The [settings template](../../backend/config/staging.application.toml) omits real OCI and recovery bindings. SMTP is disabled. |
@@ -69,7 +69,7 @@ pass. A merge alone must never trigger a staging mutation.
    in the deployment NSG only. Bind cleanup to the exact rule ID, test failure and cancellation,
    and reconcile abandoned rules independently. If runner egress is unstable, use fixed trusted
    egress. Never broaden the human allowlist or admit all hosted runners.
-4. Prove digest-based ARM64 pulls from the registry on fresh nodes. Deploy a non-sensitive
+4. Prove digest-based AMD64 pulls from the registry on fresh nodes. Deploy a non-sensitive
    responder with the API labels, named HTTP port and readiness path. Apply the [internal Service](managed-ingress.md)
    from the reviewed infrastructure output once. Verify the private IP, health checks, backend
    membership and public gateway hostname. Test root, static assets, nested API paths, queries,

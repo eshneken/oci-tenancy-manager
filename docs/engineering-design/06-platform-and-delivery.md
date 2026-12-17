@@ -68,12 +68,12 @@ superseding the private-endpoint/private-runner proposal. Human TCP6443 uses the
 allowlist; job-specific `/32` admission remains a separate deployment control. Node cloud-init is
 required from per-environment GitHub Actions secret `OTM_WORKER_CLOUD_INIT`, never a published script.
 Terraform state/plans and node metadata retain its base64 content; use restricted private custody.
-Falcon ARM64 compatibility is unknown and is a staging/go-live prerequisite. No live resources have
+Falcon x86_64 compatibility is unknown and is a staging/go-live prerequisite. No live resources have
 been created or qualified by this source checkpoint.
 
 The owner confirmed a fully paid OCI tenancy, managed PostgreSQL, an Enhanced OKE cluster and
 multiple Kubernetes nodes. The family-grocery-list project is a reference for delivery patterns,
-not an Always Free capacity, networking or availability template. Prefer appropriately sized A1 ARM
+not an Always Free capacity, networking or availability template. Prefer appropriately sized E5 AMD
 managed nodes, subject to region capacity and compatibility. The hosting compartment can remain in
 a tenancy separate from the managed parent. No cloud resource creation is authorized by this note.
 
@@ -82,20 +82,20 @@ environment input with that default, not a baked-in provider constant. This does
 managed parent's home region or restrict administrators' child-tenancy home-region choices.
 
 Use the newest generally available, region-supported OKE Kubernetes release compatible with the
-selected ARM node image and required add-ons. Pin the exact version through protected Actions inputs.
-The [image resolver](../how-to/platform-versions.md) selects a unique newest compatible version/ARM/OS
+selected x86_64 node image and required add-ons. Pin the exact version through protected Actions inputs.
+The [image resolver](../how-to/platform-versions.md) selects a unique newest compatible version/x86_64/OS
 image during a reviewed infrastructure plan; apply that saved plan and promote the exact staging
 selection. Replanning can change the image and requires renewed qualification; no floating Kubernetes
 version is accepted. Preview releases require a separate explicit decision. Disable IMDSv1 on every node.
-Validate ARM application images, native dependencies and add-ons, including native crypto, TLS and
-Psycopg smoke tests; an amd64 image or an emulated build alone does not qualify the ARM deployment.
+Validate AMD64 application images, native dependencies and add-ons, including native crypto, TLS and
+Psycopg smoke tests; an emulated build alone cannot qualify the AMD64 deployment.
 
 The following numbers are **engineering proposals for qualification, not accepted capacity or
 performance guarantees**:
 
 | Production component | Candidate starting point | Qualification condition |
 | --- | --- | --- |
-| Shared managed node pool | Three `VM.Standard.A1.Flex` nodes, each 2 OCPUs / 8 GB RAM | Spread across availability domains where available, otherwise fault domains; demonstrate remaining-node capacity during one-node loss and rolling updates, including system/add-on reservations |
+| Shared managed node pool | Three `VM.Standard.E5.Flex` nodes, each 1 OCPU / 8 GB RAM | Spread across availability domains where available, otherwise fault domains; demonstrate remaining-node capacity during one-node loss and rolling updates, including system/add-on reservations |
 | API | Two small replicas, spread across nodes | Measure dashboard/feed latency, requests/limits, connection use and graceful drain; no dedicated API node pool initially |
 | Durable workers | Existing accepted target: two pods, one execution slot each | Shared native Procrastinate queue, per-tenancy exclusion, duplicate delivery and interrupted-write controls remain mandatory; extra nodes do not imply extra execution slots |
 | Managed PostgreSQL | Two `PostgreSQL.VM.Standard.E5.Flex` database nodes, each 1 OCPU / 16 GB RAM | Primary plus HA replica; validate target-region shape/configuration support, realistic history/query/queue load and failover; consider 2 OCPUs per node only if measurements justify it |
@@ -104,7 +104,7 @@ performance guarantees**:
 Prefer regional database placement in a multi-AD region. Initially use the primary endpoint for
 application reads and writes; the second node is for availability, not a new read-replica routing
 feature. Database HA and backup/PITR recovery are separate; retain the accepted in-region RPO/RTO
-targets and qualify restore independently. The database CPU architecture need not match ARM clients.
+targets and qualify restore independently. The database CPU architecture need not match worker CPUs.
 
 OCI PostgreSQL automatically scales shared data/WAL storage independently of compute. Do not model
 it as a manually reserved application PVC or invent a large fixed data-disk allocation. Temporary

@@ -55,7 +55,7 @@ variable "worker_cloud_init" {
 
 # Pins are supplied by the environment's reviewed qualification, never selected as floating latest.
 variable "oke" {
-  description = "Pinned OKE release/OS/placements and cost-bounded initial ARM pool configuration."
+  description = "Pinned OKE release/OS/placements and cost-bounded initial x86_64 pool configuration."
   type = object({
     # Exact vMAJOR.MINOR.PATCH, explicitly qualified as GA in the target region before deployment.
     kubernetes_version = string
@@ -65,8 +65,8 @@ variable "oke" {
     availability_domains = list(string)
     # Three to nine managed nodes; initial proposal is three, not a live capacity guarantee.
     node_count = optional(number, 3)
-    # Integer A1 OCPUs per node, 1-8; defaults are provisional until staging load qualification.
-    node_ocpus = optional(number, 2)
+    # Integer E5 OCPUs per node, 1-8; defaults are provisional until staging load qualification.
+    node_ocpus = optional(number, 1)
     # RAM GiB per node, 8-64 and at most 64GiB/OCPU; default8 keeps the initial pool modest.
     node_memory_gib = optional(number, 8)
     # Boot volume GiB per node, integer50-500; contains OS/images only, not PostgreSQL data.
@@ -96,7 +96,7 @@ variable "oke" {
       var.oke.boot_volume_gib == floor(var.oke.boot_volume_gib) && var.oke.boot_volume_gib >= 50 && var.oke.boot_volume_gib <= 500 &&
       var.oke.max_pods_per_node == floor(var.oke.max_pods_per_node) && var.oke.max_pods_per_node >= 1 && var.oke.max_pods_per_node <= 31
     )
-    error_message = "Keep the ARM pool within the documented integer node/CPU/disk/pod and RAM bounds."
+    error_message = "Keep the x86_64 pool within the documented integer node/CPU/disk/pod and RAM bounds."
   }
   validation {
     condition = try(
@@ -126,15 +126,15 @@ variable "qualified_node_image" {
     condition = var.qualified_node_image == null ? true : (
       can(regex("^ocid1[.]image[.][a-z0-9]+[.][a-z0-9-]+[.][a-z0-9]+$", var.qualified_node_image.image_ocid)) &&
       var.qualified_node_image.kubernetes_version == var.oke.kubernetes_version &&
-      var.qualified_node_image.architecture == "AARCH64" && var.qualified_node_image.os_major == var.oke.node_os_major
+      var.qualified_node_image.architecture == "X86_64" && var.qualified_node_image.os_major == var.oke.node_os_major
     )
-    error_message = "The staging image record must match the selected version, A1 architecture and OS major."
+    error_message = "The staging image record must match the selected version, E5 architecture and OS major."
   }
 }
 
-# Staging operator qualification from the Ashburn OKE ARM64 catalog; mutually exclusive with the promotion pin.
+# Staging operator qualification from the Ashburn OKE x86_64 catalog; mutually exclusive with the promotion pin.
 variable "operator_qualified_node_image" {
-  description = "Exact Oracle Linux ARM64 OKE build pinned by the staging operator from Ashburn's catalog."
+  description = "Exact Oracle Linux x86_64 OKE build pinned by the staging operator from Ashburn's catalog."
   type = object({
     image_ocid         = string
     image_name         = string
@@ -148,11 +148,11 @@ variable "operator_qualified_node_image" {
       can(regex("^ocid1[.]image[.]oc1[.]iad[.][a-z0-9]{1,220}$", var.operator_qualified_node_image.image_ocid)) &&
       var.operator_qualified_node_image.kubernetes_version == var.oke.kubernetes_version &&
       can(regex(
-        "^Oracle-Linux-${var.oke.node_os_major}[.][0-9]+-aarch64-[0-9]{4}[.][0-9]{2}[.][0-9]{2}-[0-9]+-OKE-${replace(trimprefix(var.oke.kubernetes_version, "v"), ".", "[.]")}-[0-9]+$",
+        "^Oracle-Linux-${var.oke.node_os_major}[.][0-9]+-[0-9]{4}[.][0-9]{2}[.][0-9]{2}-[0-9]+-OKE-${replace(trimprefix(var.oke.kubernetes_version, "v"), ".", "[.]")}-[0-9]+$",
         var.operator_qualified_node_image.image_name
       ))
     )
-    error_message = "Supply an exact Ashburn Oracle Linux ARM64 operator pin matching the staging OS major and Kubernetes patch, without a promotion pin."
+    error_message = "Supply an exact Ashburn Oracle Linux x86_64 operator pin matching the staging OS major and Kubernetes patch, without a promotion pin."
   }
 }
 

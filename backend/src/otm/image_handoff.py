@@ -42,7 +42,7 @@ def render_image_handoff(source: Path, output: Path, version: str, os_major: str
         not isinstance(selection, dict)
         or set(selection) != {"image_ocid", "kubernetes_version", "architecture", "os_major"}
         or selection.get("kubernetes_version") != version
-        or selection.get("architecture") != "AARCH64"
+        or selection.get("architecture") != "X86_64"
         or selection.get("os_major") != os_major
         or not isinstance(selection.get("image_ocid"), str)
         or len(selection["image_ocid"]) > 255

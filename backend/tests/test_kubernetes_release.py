@@ -74,7 +74,7 @@ def test_bundle_is_disabled_and_isolated(environment):
     for pod in pods(bundle):
         spec = pod["spec"]
         assert spec["automountServiceAccountToken"] is False
-        assert spec["nodeSelector"] == {"kubernetes.io/os": "linux", "kubernetes.io/arch": "arm64"}
+        assert spec["nodeSelector"] == {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"}
         assert spec["securityContext"] == {
             "runAsNonRoot": True,
             "runAsUser": 10001,

@@ -84,10 +84,8 @@ def test_application_scanning_is_fail_closed(tmp_path, monkeypatch, fault):
         with pytest.raises(ValueError, match="RELEASE_(SCAN|IMAGE|SBOM)"):
             MODULE.scan_image("example/image:synthetic", tmp_path, "application")
     else:
-        fingerprint, accepted = MODULE.scan_image(
-            "example/image:synthetic", tmp_path, "application"
-        )
-        assert len(fingerprint) == 64 and accepted == ()
+        fingerprint = MODULE.scan_image("example/image:synthetic", tmp_path, "application")
+        assert len(fingerprint) == 64
         assert not any("--ignore-unfixed" in call.args[0] for call in runner.call_args_list)
 
 
@@ -122,7 +120,7 @@ def test_workflow_trust_permissions_and_allowlisted_artifacts():
     workflow = yaml.safe_load((ROOT / ".github/workflows/build-application.yml").read_text())
     assert set(workflow[True]) == {"workflow_run"}
     job = workflow["jobs"]["release"]
-    assert job["runs-on"] == "ubuntu-24.04-arm"
+    assert job["runs-on"] == "ubuntu-24.04"
     for guard in (
         "conclusion == 'success'",
         "event == 'push'",
@@ -249,7 +247,7 @@ def test_build_once_and_failure_boundaries(tmp_path, monkeypatch, fault):
     def docker(arguments):
         calls.append(arguments)
         if "{{.Os}}/{{.Architecture}}" in arguments:
-            return "linux/amd64" if fault == "architecture" else "linux/arm64"
+            return "linux/arm64" if fault == "architecture" else "linux/amd64"
         if "{{json .RepoDigests}}" in arguments:
             name = arguments[-1].rsplit(":", 1)[0]
             return json.dumps([] if fault == "registry" else [name + "@sha256:" + "b" * 64])
@@ -257,28 +255,27 @@ def test_build_once_and_failure_boundaries(tmp_path, monkeypatch, fault):
 
     # A failed actual-image scan stops before publishing that image.
     def scan(tag, output, role):
-        if fault == "scan":
+        if fault in {"scan", "restricted"}:
             raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
-        return "c" * 64, (("CVE-2026-119586",) if fault == "restricted" else ())
+        return "c" * 64
 
     monkeypatch.setattr(MODULE, "command", docker)
     monkeypatch.setattr(MODULE, "scan_image", scan)
     output = tmp_path / "release"
-    if fault and fault != "restricted":
+    if fault:
         with pytest.raises(ValueError, match="RELEASE_"):
             MODULE.build(output, 1)
         assert not (output / "release.json").exists()
-        if fault in {"architecture", "scan", "contract"}:
+        if fault in {"architecture", "scan", "contract", "restricted"}:
             assert not any(arguments[1] == "push" for arguments in calls)
     else:
         assert MODULE.build(output, 1) == "aaaaaaaaaaaa-2-1"
         assert sum(arguments[1] == "build" for arguments in calls) == 1
         assert sum(arguments[1] == "push" for arguments in calls) == 1
         item = MODULE.ReleaseCandidate.model_validate_json((output / "release.json").read_bytes())
-        assert item.publication_only_exception == (
-            "CVE-2026-119586" if fault == "restricted" else None
-        )
-        assert item.source_sha == "a" * 40 and item.platform == "linux/arm64"
+        assert item.publication_only_exception is None
+        assert item.source_sha == "a" * 40 and item.platform == "linux/amd64"
+        assert "linux/amd64" in next(args for args in calls if args[1] == "build")
         assert item.deployment_source_sha256 == MODULE.digest(
             (output / "deployment-source.tar").read_bytes()
         )
@@ -389,7 +386,7 @@ def test_package_constraint_is_bounded(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == {"docker_failure": "PACKAGE_CONSTRAINT"}
 
 
-# Every merge must satisfy the application role, repository and scanner checks.
+# Even a formerly permitted ARM64 report must block publication on the AMD64 lane.
 @pytest.mark.parametrize(
     "fault",
     [
@@ -406,11 +403,11 @@ def test_package_constraint_is_bounded(monkeypatch, capsys):
         "extra",
     ],
 )
-def test_sqlite_exception_for_any_otm_merge(tmp_path, monkeypatch, capsys, fault):
+def test_no_sqlite_exception_for_amd64_publication(tmp_path, monkeypatch, capsys, fault):
     from datetime import UTC, datetime
 
     role = "other" if fault == "role" else "application"
-    runner = scan_fixture(tmp_path, monkeypatch, role=role)
+    scan_fixture(tmp_path, monkeypatch, role=role)
     path = tmp_path / f"{role}-scan.json"
     report = json.loads(path.read_text())
     report["Metadata"] = {"ImageConfig": {"architecture": "arm64"}}
@@ -436,12 +433,6 @@ def test_sqlite_exception_for_any_otm_merge(tmp_path, monkeypatch, capsys, fault
     clock = Mock(wraps=datetime)
     clock.now.return_value = datetime(2026, 12, 30 if fault == "expired" else 29, tzinfo=UTC)
     monkeypatch.setattr(MODULE, "datetime", clock)
-    if fault:
-        with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
-            MODULE.scan_image("example/image:synthetic", tmp_path, role)
-        assert "publication_only_exception" not in capsys.readouterr().out
-    else:
-        _, accepted = MODULE.scan_image("example/image:synthetic", tmp_path, role)
-        assert all(call.args[0][0] == "docker" for call in runner.call_args_list)
-        assert accepted == ("CVE-2026-119586",)
-        assert "publication_only_exception" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
+        MODULE.scan_image("example/image:synthetic", tmp_path, role)
+    assert "publication_only_exception" not in capsys.readouterr().out

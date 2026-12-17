@@ -85,7 +85,7 @@ Verify that bucket exists independently to qualify isolation. It returns fixed s
 and performs no state writes.
 
 The staging-only `verify-catalog` dispatch uses the same exchange and bucket checks with both
-workflow gates off. It then reads the verified tenancy and compartment, the scoped ARM node
+workflow gates off. It then reads the verified tenancy and compartment, the scoped E5 node
 pool catalog, and the exact PostgreSQL shape with and without its optional compartment argument.
 The probe signs each read once with the verified token and disables SDK retries. The report contains
 HTTP statuses, allowlisted error codes
@@ -125,7 +125,7 @@ All settings below are documented configuration, not actual configured values.
 | `OTM_POSTGRESQL_VERSION` | Variable; reviewed two-digit managed major; platform only |
 | `OTM_PUBLIC_HOSTNAME` | Only required for the existing production callback check. Staging uses the generated gateway hostname. |
 | `OTM_WORKER_CLOUD_INIT` | Optional hosted Environment variable; Bash syntax checked without execution and base64-encoded only for OCI node metadata |
-| `OTM_STAGING_QUALIFIED_NODE_IMAGE` | Optional staging-only Environment variable read privately; JSON of at most 1,024 bytes with string fields `image_ocid`, `image_name`, and `kubernetes_version`. The exact Ashburn Oracle Linux ARM64 pin excludes the promotion pin and changes the reviewed input digest. |
+| `OTM_STAGING_QUALIFIED_NODE_IMAGE` | Optional staging-only Environment variable read privately; JSON of at most 1,024 bytes with string fields `image_ocid`, `image_name`, and `kubernetes_version`. The exact Ashburn Oracle Linux x86_64 pin excludes the promotion pin and changes the reviewed input digest. |
 | `OTM_HOSTED_INPUT_READER_TOKEN` | Hosted Environment secret; fine-grained token bound to this repository with Environments read access, used only for the allowlisted Environment variable GETs |
 
 Staging infrastructure uses the dedicated GitHub exchange endpoint for authentication.
@@ -258,7 +258,7 @@ part of this automatic parity check; review environment-specific security and de
 separately.
 
 Production also requires the canonical four-field staging image selection:
-`image_ocid`, `kubernetes_version`, `architecture=AARCH64` and `os_major` (8 or 9). Its hash must match
+`image_ocid`, `kubernetes_version`, `architecture=X86_64` and `os_major` (8 or 9). Its hash must match
 production's `qualified_node_image` plan value; the cluster output after apply is checked against the
 staging image hash again. A recorded image selection plus manual tests does not prove every live
 compatibility or capacity property. No private image OCID is printed in the public report.

@@ -7,13 +7,13 @@ mock_provider "oci" {
     defaults = { kubernetes_versions = ["v1.37.1"], cluster_pod_network_options = [{ cni_type = "OCI_VCN_IP_NATIVE" }] }
   }
   mock_data "oci_containerengine_node_pool_option" {
-    defaults = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic ARM image", source_type = "IMAGE" }] }
+    defaults = { shapes = ["VM.Standard.E5.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticx86image", source_name = "Synthetic x86_64 image", source_type = "IMAGE" }] }
   }
   mock_data "oci_core_image" {
-    defaults = { id = "ocid1.image.oc1.iad.syntheticarmimage", operating_system = "Oracle Linux", operating_system_version = "8", state = "AVAILABLE", time_created = "2026-11-13T10:00:00Z" }
+    defaults = { id = "ocid1.image.oc1.iad.syntheticx86image", operating_system = "Oracle Linux", operating_system_version = "8", state = "AVAILABLE", time_created = "2026-11-13T10:00:00Z" }
   }
   mock_data "oci_core_image_shapes" {
-    defaults = { image_shape_compatibilities = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", shape = "VM.Standard.A1.Flex" }] }
+    defaults = { image_shape_compatibilities = [{ image_id = "ocid1.image.oc1.iad.syntheticx86image", shape = "VM.Standard.E5.Flex" }] }
   }
   mock_data "oci_identity_availability_domains" {
     defaults = {
@@ -44,7 +44,7 @@ variables {
   }
 }
 
-run "enhanced_public_api_and_private_arm_attachments" {
+run "enhanced_public_api_and_private_e5_attachments" {
   command = plan
   assert {
     condition = (
@@ -71,7 +71,7 @@ run "enhanced_public_api_and_private_arm_attachments" {
   }
   assert {
     condition = (
-      oci_containerengine_node_pool.workers.node_shape == "VM.Standard.A1.Flex" &&
+      oci_containerengine_node_pool.workers.node_shape == "VM.Standard.E5.Flex" &&
       oci_containerengine_node_pool.workers.node_config_details[0].size == 3 &&
       toset(oci_containerengine_node_pool.workers.node_config_details[0].nsg_ids) == toset(["nsg-nodes"]) &&
       alltrue([for placement in oci_containerengine_node_pool.workers.node_config_details[0].placement_configs : placement.subnet_id == "subnet-nodes" && toset(placement.fault_domains) == toset(["FAULT-DOMAIN-1", "FAULT-DOMAIN-2", "FAULT-DOMAIN-3"])]) &&
@@ -93,19 +93,19 @@ run "launch_security_and_reviewed_pins" {
       oci_containerengine_node_pool.workers.ssh_public_key == "" &&
       oci_containerengine_node_pool.workers.node_config_details[0].is_pv_encryption_in_transit_enabled &&
       oci_containerengine_cluster.app.kubernetes_version == "v1.37.1" && oci_containerengine_node_pool.workers.kubernetes_version == "v1.37.1" &&
-      oci_containerengine_node_pool.workers.node_source_details[0].image_id == "ocid1.image.oc1.iad.syntheticarmimage" &&
-      data.oci_containerengine_node_pool_option.supported[0].node_pool_os_arch == "AARCH64" &&
+      oci_containerengine_node_pool.workers.node_source_details[0].image_id == "ocid1.image.oc1.iad.syntheticx86image" &&
+      data.oci_containerengine_node_pool_option.supported[0].node_pool_os_arch == "X86_64" &&
       data.oci_containerengine_node_pool_option.supported[0].node_pool_k8s_version == "v1.37.1"
     )
-    error_message = "Disable IMDSv1 at launch, omit human SSH keys, encrypt attachments and use only the exact ARM/version pins."
+    error_message = "Disable IMDSv1 at launch, omit human SSH keys, encrypt attachments and use only the exact x86_64/version pins."
   }
   assert {
     condition = (
       oci_containerengine_node_pool.workers.node_config_details[0].size == 3 &&
-      oci_containerengine_node_pool.workers.node_shape_config[0].ocpus == 2 && oci_containerengine_node_pool.workers.node_shape_config[0].memory_in_gbs == 8 &&
+      oci_containerengine_node_pool.workers.node_shape_config[0].ocpus == 1 && oci_containerengine_node_pool.workers.node_shape_config[0].memory_in_gbs == 8 &&
       oci_containerengine_node_pool.workers.node_source_details[0].boot_volume_size_in_gbs == "50" &&
       oci_containerengine_node_pool.workers.node_pool_cycling_details[0].maximum_surge == "1" &&
-      oci_containerengine_node_pool.workers.node_pool_cycling_details[0].maximum_unavailable == "0" &&
+      oci_containerengine_node_pool.workers.node_pool_cycling_details[0].maximum_unavailable == "0%" &&
       toset(oci_containerengine_node_pool.workers.node_pool_cycling_details[0].cycle_modes) == toset(["INSTANCE_REPLACE"]) &&
       !oci_containerengine_node_pool.workers.node_eviction_node_pool_settings[0].is_force_delete_after_grace_duration &&
       !oci_containerengine_node_pool.workers.node_eviction_node_pool_settings[0].is_force_action_after_grace_duration
@@ -165,22 +165,22 @@ run "reject_unavailable_native_cni" {
   }
   expect_failures = [data.oci_containerengine_cluster_option.supported]
 }
-run "reject_unavailable_a1_shape" {
+run "reject_unavailable_e5_shape" {
   command = plan
   override_data {
     target = data.oci_containerengine_node_pool_option.supported[0]
-    values = { shapes = ["VM.Standard.E5.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic ARM", source_type = "IMAGE" }] }
+    values = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic ARM", source_type = "IMAGE" }] }
   }
   expect_failures = [data.oci_containerengine_node_pool_option.supported[0]]
 }
 run "reject_image_outside_qualified_options" {
   command = plan
   variables {
-    qualified_node_image = { image_ocid = "ocid1.image.oc1.iad.syntheticarmimage", kubernetes_version = "v1.37.1", architecture = "AARCH64", os_major = "8" }
+    qualified_node_image = { image_ocid = "ocid1.image.oc1.iad.syntheticx86image", kubernetes_version = "v1.37.1", architecture = "X86_64", os_major = "8" }
   }
   override_data {
     target = data.oci_containerengine_node_pool_option.supported[0]
-    values = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.anotherimage", source_name = "Another image", source_type = "IMAGE" }] }
+    values = { shapes = ["VM.Standard.E5.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.anotherimage", source_name = "Another image", source_type = "IMAGE" }] }
   }
   expect_failures = [oci_containerengine_cluster.app]
 }

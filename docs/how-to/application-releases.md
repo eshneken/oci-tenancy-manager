@@ -1,4 +1,4 @@
-# Verify an immutable ARM64 application release
+# Verify an immutable AMD64 application release
 
 16 November 2026 · Native ARM publication and genuine signatures verified · OCI qualification separate
 
@@ -15,7 +15,7 @@ head SHA must equal the publishing workflow SHA, and the helper independently ch
 Checkpoint run and all five protected gates and their three integration lanes. A delayed Checkpoint for older master may
 be skipped; do not remove that source check to force publication.
 
-The native ARM runner builds the application once from the committed Git archive. It checks
+The native AMD64 runner builds the application once from the committed Git archive. It checks
 the architecture and migration/settings contract, scans the saved image,
 generates a CycloneDX inventory and publishes an immutable GHCR digest.
 The job publishes provenance and SBOM attestations and three public files. It has no OCI/Kubernetes
@@ -29,18 +29,18 @@ In the **Build application release** log, find the last `release_stage` before
 scanner reports and exception messages stay private.
 
 - At `build-image`, use `docker_failure` as a hint. For `PACKAGE_CONSTRAINT`, check that Alpine's
-  signed **aarch64** repository offers the versions required by the runtime Dockerfile.
+  signed **x86_64** repository offers the versions required by the runtime Dockerfile.
   A passing x86 Checkpoint alone cannot confirm this. Wait for the signed package to become
   available before retrying. Keep signature checks intact.
 - At `vulnerability-scan`, `blocked_findings` counts all high and critical findings. The log lists
-  up to 20 distinct CVE or GHSA identifiers. Reproduce the scan on ARM64 to identify the affected
+  up to 20 distinct CVE or GHSA identifiers. Reproduce the scan on AMD64 to identify the affected
   packages. Fix and rescan the image before publication.
 - At or after `push-ghcr`, a tag may exist without a complete release. Check the exact run and
   attempt, digest, signed artifacts and source revision before selecting a release.
 
 ### Staging eligibility for the SQLite exception
 
-The signed `release.json` keeps its original `publication_only_exception` field. A verified
+New AMD64 publications require zero HIGH or CRITICAL findings. Only historical ARM64 artifacts can carry this marker. The signed `release.json` keeps its original `publication_only_exception` field. A verified
 OTM image published from any protected `master` merge with the exact
 [SQLite finding](../reference/artifact-releases.md#sqlite-publication-exception) remains eligible
 for staging **before 00:00 UTC on December 30, 2026**. Use the existing digest and signed files
@@ -197,7 +197,7 @@ OCI pulls/deployment or authenticated staging acceptance; those remain Pending.
 ## Before staging or production
 
 Integrity verification is one prerequisite. Staging target/credentials, private settings/render
-provenance, OCI ARM pulls/readiness/migrations and authenticated acceptance still need implementation
+provenance, OCI AMD64 pulls/readiness/migrations and authenticated acceptance still need implementation
 or qualification. Production must select exactly the staging-accepted bytes and recheck current
 security policy; this command does not re-scan images or grant production approval.
 
