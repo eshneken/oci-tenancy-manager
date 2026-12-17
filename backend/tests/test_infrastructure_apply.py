@@ -1269,3 +1269,41 @@ def test_onboarding_iam_opt_in_is_bound_to_hosted_parity():
         plan["variables"]["application_tenancy_onboarding"] = {"value": value}
         with pytest.raises(ValueError):
             module.parity(plan, "staging")
+
+
+# GitHub lists both job entries even when the reusable staging probe was skipped.
+@pytest.mark.parametrize("status", ["planned", "applied"])
+def test_staging_skipped_ingress(monkeypatch, status):
+    receipt = report() if status == "planned" else applied_report()
+    rows = [
+        {"id": 87, "name": "ingress", "status": "completed", "conclusion": "skipped"},
+        {"id": 88, "name": "Infrastructure", "conclusion": "success"},
+    ]
+    evidence = install_evidence(monkeypatch, receipt, jobs={"total_count": 2, "jobs": rows})
+    assert (
+        module.trusted_report(receipt["run_id"], "staging", status, environment_values()) == receipt
+    )
+    assert evidence.call_args_list[2].args[0].endswith("/jobs/88/logs")
+
+
+# Active, unknown and duplicate siblings must never be filtered out of release evidence.
+@pytest.mark.parametrize("fault", ["active", "unknown", "extra", "duplicate", "malformed"])
+def test_reject_extra_producer_jobs(monkeypatch, fault):
+    sibling = {"id": 87, "name": "ingress", "status": "completed", "conclusion": "skipped"}
+    rows = [sibling, {"id": 88, "name": "Infrastructure", "conclusion": "success"}]
+    if fault == "active":
+        sibling["conclusion"] = "success"
+    elif fault == "unknown":
+        sibling["name"] = "other"
+    elif fault == "extra":
+        rows.append(sibling)
+    elif fault == "duplicate":
+        rows[1] = sibling
+    else:
+        rows[1] = None
+    evidence = install_evidence(
+        monkeypatch, report(), jobs={"total_count": len(rows), "jobs": rows}
+    )
+    with pytest.raises(ValueError, match="INFRASTRUCTURE_JOB_REQUIRED"):
+        module.trusted_report("123", "staging", "planned", environment_values())
+    assert evidence.call_count == 2

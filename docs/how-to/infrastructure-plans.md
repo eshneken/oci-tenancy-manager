@@ -86,7 +86,9 @@ source requirement without echoing private values. Unknown failures remain redac
 1. After live plan approval, open **Actions → Staging infrastructure** or
    **Production infrastructure**, choose protected `master` and select `operation=plan`.
    Each workflow fixes its root, environment and backend. There is no component selector.
-2. The environment reviewer approves before the runner exchanges identity. On success, record
+2. The environment reviewer approves before the runner exchanges identity. GitHub also lists
+   the skipped `ingress` job on staging infrastructure runs. Only the successful `Infrastructure`
+   job supplies the receipt. An active sibling or any other additional job blocks apply. On success, record
    source/run/attempt, counts, private-input digest, binary-plan digest and private object key.
 3. Retrieve only that exact plan bundle into an owner-only operator directory. Confirm its two
    expected files and reviewed hash before inspecting it. Use the pinned Terraform version and
