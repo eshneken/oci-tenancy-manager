@@ -66,6 +66,8 @@ Staging explicitly enables PostgreSQL Query Insights for seven days. This is sep
 from backup retention. Production keeps its existing service settings pending a retention
 decision; development has no managed database. Restrict access to query diagnostics.
 
+The staging bootstrap milestone includes [current and future object inspection](staging-pgadmin.md#database-bootstrap-checklist) for the existing provisioning administrator. No production grant is implied.
+
 ## Discovery and version upgrades
 
 Terraform reads the exact `PostgreSQL.VM.Standard.E5.Flex` shape ID and active default

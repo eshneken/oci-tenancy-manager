@@ -28,9 +28,9 @@ mock_provider "oci" {
 
 # Distinct plan-time IDs make an accidental cross-group binding fail the assertions.
 override_resource {
-  target          = oci_core_network_security_group.app["edge"]
+  target          = oci_core_network_security_group.app["gateway"]
   override_during = plan
-  values          = { id = "nsg-edge-synthetic" }
+  values          = { id = "nsg-gateway-synthetic" }
 }
 override_resource {
   target          = oci_core_network_security_group.app["api"]
@@ -80,26 +80,30 @@ variables {
   app_ingress_allowed_cidrs = ["198.51.100.0/24", "203.0.113.7/32", "203.0.113.8/32"]
 }
 
-run "restricted_edge_and_private_service_bindings" {
+run "restricted_gateway_and_private_service_bindings" {
+  assert {
+    condition     = length(oci_core_subnet.frontend) == 1 && oci_core_subnet.frontend["flb"].prohibit_public_ip_on_vnic && oci_core_subnet.frontend["flb"].prohibit_internet_ingress
+    error_message = "Without API Gateway, retain only the private FLB frontend for OKE."
+  }
   command = plan
   assert {
     condition = (
       alltrue([for rule in oci_core_network_security_group_security_rule.https :
         rule.direction == "INGRESS" && rule.protocol == "6" && rule.source_type == "CIDR_BLOCK" &&
         rule.tcp_options[0].destination_port_range[0].min == 443 && rule.tcp_options[0].destination_port_range[0].max == 443 &&
-        rule.network_security_group_id == oci_core_network_security_group.app["edge"].id && !rule.stateless
+        rule.network_security_group_id == oci_core_network_security_group.app["gateway"].id && !rule.stateless
       ]) && toset([for rule in oci_core_network_security_group_security_rule.https : rule.source]) == var.app_ingress_allowed_cidrs
     )
-    error_message = "Render exactly the approved HTTPS union, including each individual host, on the edge NSG only."
+    error_message = "Render exactly the approved HTTPS union, including each individual host, on the gateway NSG only."
   }
   assert {
     condition = (
       alltrue([for name, subnet in oci_core_subnet.app :
-        subnet.prohibit_public_ip_on_vnic == (!contains(["edge", "api"], name)) && subnet.prohibit_internet_ingress == (!contains(["edge", "api"], name)) &&
+        subnet.prohibit_public_ip_on_vnic == (name != "api") && subnet.prohibit_internet_ingress == (name != "api") &&
         subnet.security_list_ids == toset([oci_core_security_list.closed.id])
       ]) && !oci_core_vcn.app.is_ipv6enabled
     )
-    error_message = "All five subnets must explicitly select the deny-all list; only regional edge/API are public, with IPv6 disabled."
+    error_message = "All core subnets must explicitly select the deny-all list; only the Kubernetes API is public among them, with IPv6 disabled."
   }
   assert {
     condition = (
@@ -111,7 +115,7 @@ run "restricted_edge_and_private_service_bindings" {
   assert {
     condition = (
       { for name, subnet in oci_core_subnet.app : name => subnet.cidr_block } == {
-        edge = "10.80.0.0/24", api = "10.80.1.0/24", database = "10.80.2.0/24", nodes = "10.80.4.0/22", pods = "10.80.16.0/20"
+        api = "10.80.1.0/24", database = "10.80.2.0/24", nodes = "10.80.4.0/22", pods = "10.80.16.0/20"
       }
     )
     error_message = "Subnet allocation must remain deterministic and disjoint within the /16."
@@ -156,7 +160,7 @@ run "smallest_supported_network" {
   assert {
     condition = (
       { for name, subnet in oci_core_subnet.app : name => subnet.cidr_block } == {
-        edge = "10.90.0.0/28", api = "10.90.0.16/28", database = "10.90.0.32/28", nodes = "10.90.0.64/26", pods = "10.90.1.0/24"
+        api = "10.90.0.16/28", database = "10.90.0.32/28", nodes = "10.90.0.64/26", pods = "10.90.1.0/24"
       }
     )
     error_message = "The /20 boundary must keep all regional subnets disjoint and within the VCN."
@@ -445,7 +449,10 @@ run "gateway_private_backend" {
   assert {
     condition = (
       oci_apigateway_gateway.app[0].endpoint_type == "PUBLIC" &&
-      one(oci_apigateway_gateway.app[0].network_security_group_ids) == "nsg-edge-synthetic" &&
+      output.network.subnets.flb.id == "private-flb-subnet" &&
+      !contains(keys(output.network.subnets), "edge") &&
+      oci_core_network_security_group.app["gateway"].display_name == "${local.name}-gateway" &&
+      one(oci_apigateway_gateway.app[0].network_security_group_ids) == "nsg-gateway-synthetic" &&
       oci_core_subnet.frontend["gateway"].cidr_block == "10.80.0.128/26" &&
       oci_core_subnet.frontend["flb"].cidr_block == "10.80.0.192/28" &&
       oci_core_subnet.frontend["flb"].prohibit_internet_ingress &&
@@ -466,7 +473,7 @@ run "gateway_private_backend" {
       alltrue([for k, rule in oci_core_network_security_group_security_rule.frontend_in :
         rule.direction == "INGRESS" && rule.protocol == "6" && !rule.stateless &&
         rule.source_type == "NETWORK_SECURITY_GROUP" &&
-        rule.source == (k == "gateway" ? "nsg-edge-synthetic" : "flb-synthetic") &&
+        rule.source == (k == "gateway" ? "nsg-gateway-synthetic" : "flb-synthetic") &&
         rule.network_security_group_id == (k == "gateway" ? "flb-synthetic" : "nsg-nodes-synthetic") &&
         rule.tcp_options[0].destination_port_range[0].min == { gateway = 8080, workers = 31080, health = 10256 }[k] &&
         rule.tcp_options[0].destination_port_range[0].max == rule.tcp_options[0].destination_port_range[0].min &&

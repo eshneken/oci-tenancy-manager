@@ -46,7 +46,7 @@ variables {
     environment = "staging", vcn_id = "vcn-synthetic", vcn_cidr = "10.80.0.0/16"
     subnets = {
       api  = { id = "subnet-api", cidr = "10.80.1.0/24" }, nodes = { id = "subnet-nodes", cidr = "10.80.4.0/22" },
-      pods = { id = "subnet-pods", cidr = "10.80.16.0/20" }, edge = { id = "subnet-edge", cidr = "10.80.0.0/24" }
+      pods = { id = "subnet-pods", cidr = "10.80.16.0/20" }, flb = { id = "subnet-flb", cidr = "10.80.12.0/24" }
     }
     nsg_ids = { api = "nsg-api", nodes = "nsg-nodes", pods = "nsg-pods", deployment = "nsg-deployment" }
   }

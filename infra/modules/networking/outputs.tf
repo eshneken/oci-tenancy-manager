@@ -7,7 +7,7 @@ output "network" {
     compartment_ocid = oci_core_vcn.app.compartment_id
     vcn_id           = oci_core_vcn.app.id
     vcn_cidr         = var.vcn_cidr
-    subnets          = { for key, subnet in oci_core_subnet.app : key => { id = subnet.id, cidr = subnet.cidr_block } }
+    subnets          = { for key, subnet in merge(oci_core_subnet.app, oci_core_subnet.frontend) : key => { id = subnet.id, cidr = subnet.cidr_block } }
     nsg_ids          = { for key, group in oci_core_network_security_group.app : key => group.id }
   }
   # OKE must not start bootstrapping against half-installed ingress/egress rules.

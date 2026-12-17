@@ -77,6 +77,8 @@ application table-owner role. Effective grants still need staging validation. AP
 requires its narrowly scoped row-lock/update grants as well as reads; workers need queue access.
 The migration role must own the application schema without being a superuser or role/database creator.
 
+Staging database bootstrap requires the [inspection grants and administrator read checks](staging-pgadmin.md#database-bootstrap-checklist) after initial migration. Keep these separate from runtime startup.
+
 The migration entry point is:
 
 ```sh

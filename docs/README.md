@@ -68,10 +68,11 @@ Earlier dated preservation receipts remain historical evidence.
 | Paid OCI platform and candidate capacity | [Enhanced OKE, ARM nodes and managed PostgreSQL](engineering-design/06-platform-and-delivery.md#paid-tenancy-platform-direction-and-candidate-sizing--13-november-2026) |
 | Ashburn backups and restore qualification | [V1 backup policy, sizing and regional boundary](engineering-design/06-platform-and-delivery.md#ashburn-v1-backup-policy-proposal--13-november-2026) |
 | Staging, production and release promotion | [Common Terraform layout](engineering-design/24-environments-and-promotion.md#terraform-layout-for-each-environment), [isolated environments and build-once delivery](engineering-design/24-environments-and-promotion.md) |
+| Operate staging infrastructure and manage tenancies | [Operator runbook](how-to/operator-runbook.md) |
 | Hosted administrator updates, backup and restore | [Human-readable operating runbooks](how-to/hosted-administration.md) — design-stage procedures, pending staging qualification |
 | Atlas corporate sign-in and onboarding | [8445 pilot](reference/corporate-sso.md), [local milestone and hosted handoff](engineering-design/26-administrator-sso.md#local-milestone-and-hosted-handoff), [manual acceptance](how-to/real-oci-test-manifest.md#atlas-administrator-sso-and-onboarding) |
 | Terraform state foundation | [Implemented layout and mock-only tests](../infra/README.md), [operator bootstrap procedure](how-to/terraform-state-bootstrap.md), [named development workflow subject](how-to/terraform-state-bootstrap.md#named-development-workflow-subject) — live qualification pending |
-| Network foundation | [Subnets, routing, protected source allowlist and private-input renderer](how-to/network-foundation.md) — OKE and managed PostgreSQL source attached; optional [held managed ingress](how-to/managed-ingress.md) and live qualification documented separately |
+| Network foundation | [Subnets, private OKE load balancer default, routing, protected source allowlist and private-input renderer](how-to/network-foundation.md) — OKE and managed PostgreSQL source attached; optional [held managed ingress](how-to/managed-ingress.md) and live qualification documented separately |
 | Enhanced OKE, worker initialization and sensor | [Cluster/pool fields and private cloud-init procedure](how-to/oke-foundation.md), [NSG traffic matrix](how-to/oke-network-traffic.md) — live ARM64 sensor, deployment and connectivity qualification pending |
 | Hosting compartment | [Protected environment input and single-compartment placement](how-to/hosting-compartment.md) — required reference in all infrastructure roots; live tenancy value pending |
 | Vault custody foundation | [Single-compartment Vaults, software-protected keys and scoped database-reader IAM](how-to/vault-foundation.md) — source implemented; ingestion/effective permissions and live qualification pending |
@@ -300,6 +301,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 
 - [Immutable ARM64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — staging deployment preflight, SQLite eligibility and release failure diagnostics, candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
 
+- [Staging pgAdmin access](how-to/staging-pgadmin.md) — Bastion, TLS and [database bootstrap inspection grants](how-to/staging-pgadmin.md#database-bootstrap-checklist).
 - [Private infrastructure plan contract](reference/infrastructure-plans.md) and
   [operator procedure](how-to/infrastructure-plans.md) — staging infrastructure scope, security-rule reconciliation and fixed-environment
   plan/review/apply workflows, short-lived federation, private plan custody and permanent single-attempt

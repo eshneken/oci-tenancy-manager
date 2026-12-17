@@ -25,7 +25,7 @@ and private OCI backend. Operator bootstrap state remains separate and local.
 
 | Subnet | Relative allocation in an example `/16` | Intended attachment and routing |
 | --- | --- | --- |
-| Edge | `.0.0/24` | Original public subnet retained for existing bindings |
+| Database Bastion (optional) | `.3.0/24` | Private endpoint with egress only to PostgreSQL |
 | Gateway | `.8.0/22` | Restricted public HTTPS |
 | Private FLB | `.12.0/24` | Internal listener |
 | API | `.1.0/24` | Restricted public OKE API; internet-gateway route, human TCP6443 admission |
@@ -36,7 +36,7 @@ and private OCI backend. Operator bootstrap state remains separate and local.
 The VCN input accepts canonical RFC1918 IPv4 `/16`–`/20` networks with no default; subnet sizes
 scale with that prefix, remaining disjoint. Live deployment must check enterprise/peered routes,
 pod-IP limits and expansion needs before accepting an address plan. Subnets are regional, IPv6 is
-disabled, and all but Edge/Gateway/API prohibit public IPs and internet ingress.
+disabled, and all but Gateway/API prohibit public IPs and internet ingress.
 
 The module manages an empty VCN default security list and explicitly attaches a separate empty
 security list to every subnet. This prevents additive default SSH/egress rules from bypassing NSGs.
@@ -44,8 +44,14 @@ Provider 9.13.0 represents empty rules by **omitting the rule blocks**; its secu
 initialize rule arrays empty. Live readback must still verify both lists. Never add a broad security
 list rule to compensate for missing service NSG wiring.
 
-The edge NSG permits TCP 443 from the approved source ranges. The database NSG
-permits TCP5432 only from the pod NSG, with matching pod egress. OCI-managed service requirements,
+The gateway NSG permits TCP 443 from the approved source ranges. The private FLB accepts
+TCP 8080 only from that gateway NSG. OKE defaults to the same private FLB subnet selected
+by the internal Service, even when API Gateway is disabled. Changing that default requires
+cluster replacement. Before migrating an existing cluster, review the cluster and worker pool
+replacement and verify the former subnet is empty. Keep destroy protection in the normal
+configuration. After replacement, refresh kubeconfig and check all cluster-specific IAM
+bindings and worker readiness before deploying workloads. The database NSG permits TCP 5432 from the pod NSG and, when enabled,
+the exact database Bastion endpoint. OCI-managed service requirements,
 actual source VNIC/NSG attachments and PostgreSQL TLS remain live qualification work.
 The OKE follow-up now installs the [explicit CNI/control/DNS/egress matrix](oke-network-traffic.md)
 and attaches API/deployment, node and pod NSGs to the corresponding OKE VNICs. Deployment admission

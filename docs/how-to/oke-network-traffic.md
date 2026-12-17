@@ -21,7 +21,7 @@ VNICs by the OKE module. Empty attached/default security lists add no permissive
 | Nodes/Pods NSG | Internet through NAT | TCP443 | HTTPS image registries, APIs and approved installer retrieval |
 | API/Nodes/Pods NSG | `169.254.169.254/32` | TCP53 and UDP53 | OCI resolver requests |
 | Any source ↔ API/Nodes/Pods NSG | Scoped group | ICMP type3/code4 only | Path-MTU discovery; no general ICMP/TCP admission |
-| Approved app CIDR union | Edge NSG | TCP443 | Atlas UI/API HTTPS; same human input, separate service |
+| Approved app CIDR union | Gateway NSG | TCP443 | Atlas UI/API HTTPS; same human input, separate service |
 | Pods NSG | Database NSG | TCP5432 | Managed PostgreSQL, pending actual database attachment/TLS qualification |
 | Owned deployment job `/32` | Deployment NSG on API endpoint | TCP6443 only | **Future admission workflow; no rule created by this slice** |
 
@@ -30,7 +30,7 @@ provide Kubernetes namespace/role isolation. V1 intentionally uses no pod policy
 do not filter link-local traffic, so resolver rule entries do not block metadata HTTP. Least-privilege
 workload/instance identity, IMDSv1 disabled and live metadata/network checks remain required.
 
-Only Edge, Gateway and API subnets allow public IPs and use an internet gateway. Nodes/Pods use NAT and a
+Only Gateway and API subnets allow public IPs and use an internet gateway. Nodes/Pods use NAT and a
 regional service gateway. Database has only the service route. No IPv6, inbound SSH or external
 TCP12250/TCP10250 is configured. The globally addressed ICMP exception is restricted to the precise
 fragmentation-needed message. No unrestricted public TCP/UDP ingress exists.
