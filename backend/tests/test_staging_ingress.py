@@ -206,6 +206,7 @@ def test_interrupted_run_closes_only_own_rule(monkeypatch, tmp_path):
         "OTM_HOSTING_COMPARTMENT_OCID": "fixture",
     }
     monkeypatch.setattr(probe.infra, "context", Mock(return_value={}))
+    monkeypatch.setattr(probe.infra, "request_json", Mock(return_value={"keys": []}))
     monkeypatch.setattr(probe, "service", Mock(return_value={}))
     monkeypatch.setattr(probe, "clients", Mock(return_value="net"))
     monkeypatch.setattr(probe, "admit", Mock(return_value="id"))
@@ -281,3 +282,59 @@ def test_missing_handoff_reports_names_only(capsys):
     message = capsys.readouterr().out
     assert "OTM_INFRASTRUCTURE_INPUTS_JSON" in message
     assert "OTM_INFRA_CLIENT_ID" not in message and "never-print-this" not in message
+
+
+# Prove the actual JWT signature, protected ref and audience checks with disposable signing keys.
+def test_runner_oidc_evidence(monkeypatch):
+    import json
+    import time
+
+    from cryptography.hazmat.primitives import serialization
+
+    key = serialization.load_pem_private_key(probe.infra.signing_pair()[0], password=None)
+    keys = [
+        dict(json.loads(probe.jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key())), kid="fixture")
+    ]
+    prefix = probe.REPOSITORY + "/.github/workflows/"
+    claims = {
+        "iat": int(time.time()),
+        "exp": int(time.time()) + 120,
+        "iss": probe.ISSUER,
+        "aud": probe.AUDIENCE,
+        "sub": "fixture",
+        "repository_id": "1447218976",
+        "environment": "staging",
+        "event_name": "workflow_dispatch",
+        "ref": "refs/heads/master",
+        "workflow_ref": prefix + "infra-staging.yml@refs/heads/master",
+        "job_workflow_ref": prefix + "qualify-staging.yml@refs/heads/master",
+    }
+    token = probe.jwt.encode(claims, key, algorithm="RS256", headers={"kid": "fixture"})
+    probe.validate_token(token, keys)
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    with pytest.raises(probe.ScopeError, match="job_workflow_ref_pinned_sha"):
+        probe.verify_claims(
+            dict(claims, job_workflow_ref=prefix + "qualify-staging.yml@" + "a" * 40)
+        )
+    with pytest.raises(probe.ScopeError, match="environment_mismatch"):
+        probe.verify_claims(dict(claims, environment="other"))
+    with pytest.raises(probe.jwt.InvalidAudienceError):
+        probe.validate_token(
+            probe.jwt.encode(
+                dict(claims, aud="other"), key, algorithm="RS256", headers={"kid": "fixture"}
+            ),
+            keys,
+        )
+
+
+# A rejected Kubernetes review must report its status without exposing the server body.
+def test_rejected_review_code(monkeypatch):
+    monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://example.invalid")
+    monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "fixture")
+    monkeypatch.setattr(probe.infra, "request_json", Mock(return_value={"value": "fixture"}))
+    monkeypatch.setattr(probe, "validate_token", Mock())
+    monkeypatch.setattr(
+        probe.requests, "request", Mock(return_value=SimpleNamespace(status_code=401))
+    )
+    with pytest.raises(probe.ScopeError, match="kubernetes_post_401"):
+        probe.verify_role({"issuer_keys": [], "endpoint": "https://example.invalid"}, None)

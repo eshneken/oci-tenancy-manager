@@ -96,3 +96,12 @@ Inspect the target and UID before resuming. After runner loss inspect the run ma
 rule independently. Use `close-admission` with `admission_receipt` set to the interrupted run
 ID and attempt joined by a hyphen. Verify absence even after cancellation. Never broaden
 ingress to work around changing runner addresses. Record any unconfirmed cleanup as an incident.
+
+## Authentication diagnostics
+
+The runner verifies the GitHub signature and required claims before each Kubernetes request.
+A claim mismatch reports only the field and mismatch category. If `kubernetes_post_401`
+follows successful local token verification, inspect the cluster issuer, signing key reachability
+and OKE authentication logs. Do not grant additional Kubernetes roles for an authentication failure.
+A failed runner admission reports the OCI HTTP status. Reconcile any ambiguous write against
+the deployment NSG before a new dispatch. The job never retries an admission write.
