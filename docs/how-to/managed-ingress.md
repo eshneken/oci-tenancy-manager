@@ -69,7 +69,11 @@ Use **Staging infrastructure** on master with the staging environment approval f
 Enable `OTM_INFRASTRUCTURE_ENABLED` in staging only for the rehearsal and removal. Leave
 Terraform apply disabled. Restore the switch after each session. The cleanup-only dispatch
 remains available with the switch off. The [qualification job](../../.github/workflows/qualify-staging.yml) shares the environment lock.
-It verifies the signed ARM64 release and reviewed fingerprint pinned in the
+The same-commit reusable job inherits secrets from its caller, selects staging and maps
+only the six staging inputs and job token into the runner. If `missing_staging_inputs`
+appears, check the environment, caller handoff and listed setting names. No runner admission
+was attempted. Only an admission that started can trigger the fallback cleanup step.
+The rollout verifies the signed ARM64 release and reviewed fingerprint pinned in the
 [runner](../../scripts/staging_ingress.py) before each rollout. Replace the pin through review if
 the artifact or the staging exception expires. The responder overrides the application command,
 has no mounted credentials and makes no database calls.
