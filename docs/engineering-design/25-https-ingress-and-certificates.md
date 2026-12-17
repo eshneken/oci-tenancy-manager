@@ -13,7 +13,7 @@ uses the same opt-in topology and retains its separate approved SSO callback che
 | Hop | Network boundary |
 | --- | --- |
 | Browser to gateway | HTTPS 443 from the same approved IPv4 ranges used for console access |
-| Gateway to private FLB | HTTP 8080 from the edge group to the FLB group |
+| Gateway to private FLB | HTTP 8080 from the gateway group to the FLB group |
 | FLB to private workers | TCP 31080 for requests and TCP 10256 for kube-proxy health, only from the FLB group |
 
 The public subnet has an internet gateway route. The private FLB subnet has no internet route.

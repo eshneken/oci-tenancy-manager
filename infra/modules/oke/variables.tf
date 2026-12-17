@@ -33,10 +33,10 @@ variable "network" {
     error_message = "Network bindings must belong to this environment."
   }
   validation {
-    condition = alltrue([for key in ["api", "nodes", "pods", "edge"] : contains(keys(var.network.subnets), key)]) && alltrue([
+    condition = alltrue([for key in ["api", "nodes", "pods", "flb"] : contains(keys(var.network.subnets), key)]) && alltrue([
       for key in ["api", "nodes", "pods", "deployment"] : contains(keys(var.network.nsg_ids), key)
     ])
-    error_message = "Provide the required API/node/pod/edge subnets and API/node/pod/deployment NSGs."
+    error_message = "Provide the required API/node/pod/private FLB subnets and API/node/pod/deployment NSGs."
   }
 }
 

@@ -34,7 +34,7 @@ variables {
     environment = "staging", vcn_id = "vcn-synthetic", vcn_cidr = "10.80.0.0/16"
     subnets = {
       api  = { id = "subnet-api", cidr = "10.80.1.0/24" }, nodes = { id = "subnet-nodes", cidr = "10.80.4.0/22" },
-      pods = { id = "subnet-pods", cidr = "10.80.16.0/20" }, edge = { id = "subnet-edge", cidr = "10.80.0.0/24" }
+      pods = { id = "subnet-pods", cidr = "10.80.16.0/20" }, flb = { id = "subnet-flb", cidr = "10.80.12.0/24" }
     }
     nsg_ids = { api = "nsg-api", nodes = "nsg-nodes", pods = "nsg-pods", deployment = "nsg-deployment" }
   }
@@ -65,9 +65,9 @@ run "enhanced_public_api_and_private_arm_attachments" {
       toset(oci_containerengine_cluster.app.endpoint_config[0].nsg_ids) == toset(["nsg-api", "nsg-deployment"]) &&
       oci_containerengine_cluster.app.cluster_pod_network_options[0].cni_type == "OCI_VCN_IP_NATIVE" &&
       toset(oci_containerengine_cluster.app.options[0].ip_families) == toset(["IPv4"]) &&
-      toset(oci_containerengine_cluster.app.options[0].service_lb_subnet_ids) == toset(["subnet-edge"])
+      toset(oci_containerengine_cluster.app.options[0].service_lb_subnet_ids) == toset(["subnet-flb"])
     )
-    error_message = "Attach only the reviewed public control endpoint and native IPv4 CNI; keep management and app edge distinct."
+    error_message = "Attach only the reviewed public control endpoint and native IPv4 CNI; default load balancers to the private FLB subnet."
   }
   assert {
     condition = (

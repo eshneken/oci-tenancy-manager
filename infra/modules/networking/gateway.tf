@@ -11,10 +11,10 @@ resource "oci_core_public_ip" "ingress" {
   }
 }
 
-# The existing regional edge subnet can be too small for Gateway on a /20 VCN.
+# OKE needs its private load balancer subnet even before API Gateway is enabled.
 # Index 2 of 64 and index 12 of 256 are disjoint from worker, pod and database ranges.
 resource "oci_core_subnet" "frontend" {
-  for_each                   = var.gateway_enabled ? toset(["gateway", "flb"]) : toset([])
+  for_each                   = var.gateway_enabled ? toset(["gateway", "flb"]) : toset(["flb"])
   compartment_id             = var.compartment_ocid
   vcn_id                     = oci_core_vcn.app.id
   display_name               = "${local.name}-${each.key}"
@@ -36,7 +36,7 @@ resource "oci_core_network_security_group" "flb" {
 
 locals {
   ingress_links = {
-    gateway = { from = oci_core_network_security_group.app["edge"].id, to = one(oci_core_network_security_group.flb[*].id), port = 8080 }
+    gateway = { from = oci_core_network_security_group.app["gateway"].id, to = one(oci_core_network_security_group.flb[*].id), port = 8080 }
     # Cluster traffic policy checks kube-proxy separately from application readiness.
     health  = { from = one(oci_core_network_security_group.flb[*].id), to = oci_core_network_security_group.app["nodes"].id, port = 10256 }
     workers = { from = one(oci_core_network_security_group.flb[*].id), to = oci_core_network_security_group.app["nodes"].id, port = 31080 }
@@ -98,7 +98,7 @@ resource "oci_apigateway_gateway" "app" {
   ipv4address_configuration {
     reserved_ip_ids = [oci_core_public_ip.ingress[0].id]
   }
-  network_security_group_ids = [oci_core_network_security_group.app["edge"].id]
+  network_security_group_ids = [oci_core_network_security_group.app["gateway"].id]
   freeform_tags              = local.tags
   # Install the client allowlist before creating the managed HTTPS endpoint.
   depends_on = [oci_core_network_security_group_security_rule.https]

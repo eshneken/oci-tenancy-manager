@@ -1,5 +1,7 @@
 # How-to and review procedures
 
+Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.
+
 - [External OCI tenancy import operator handoff](external-tenancy-import-operator.md) — invitation verification, bootstrap handoff and individual or shared owner mapping.
 
 - [OCI recovery repair qualification](real-oci-test-manifest.md#full-oci-recovery-replacement-qualification) — account replacement, canonical Console names and detached Console cleanup and recovery write backoff.
@@ -47,9 +49,10 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Employee offboarding with OCI associations](real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — reviewed child actions, partial completion and operator recovery.
 - [Hosted administrator runbooks](hosted-administration.md) — design-stage application, infrastructure, combined/settings updates and backup/restore procedures; implementation and staging walkthrough required before live use
 - [Terraform state bootstrap](terraform-state-bootstrap.md) — operator setup, [exchange rollover](terraform-state-bootstrap.md#github-exchange-client-rollout), [GitHub identity policy ownership](terraform-state-bootstrap.md#domain-owned-github-identity-policy), [named development workflow subject](terraform-state-bootstrap.md#named-development-workflow-subject), [runtime application policy delegation](terraform-state-bootstrap.md#runtime-application-policy-delegation), and [hosted reader-policy permissions](terraform-state-bootstrap.md#hosted-reader-policy-writes)
+- [Staging pgAdmin access](staging-pgadmin.md) — Bastion, TLS and [database bootstrap inspection grants](staging-pgadmin.md#database-bootstrap-checklist).
 - [Network foundation](network-foundation.md) — subnet/routing/NSG source, private shared-input rendering and platform initialization; OKE/managed PostgreSQL and optional [held managed ingress](managed-ingress.md) source; live qualification pending
 - [Enhanced OKE and worker bootstrap](oke-foundation.md) — source-restricted public API, private ARM node/pod bindings, optional cloud-init via protected Environment variables and pending Falcon ARM64 qualification
-- [OKE traffic matrix](oke-network-traffic.md) — explicit control/CNI/DNS/egress rules, optional private FLB backend/health rules and pending job-specific admission
+- [OKE traffic matrix](oke-network-traffic.md) — explicit control/CNI/DNS/egress rules, private FLB default and optional backend/health rules and pending job-specific admission
 - [Platform versions and image selection](platform-versions.md) — OKE `v1.37.1` and PostgreSQL `18` pins, automatic image resolution, staging operator pins and private staging-to-production image handoff
 - [Pending credential-security qualification](real-oci-test-manifest.md#credential-security-lifecycles) — recovery-console CIDR boundary and 30-day automation-key retirement
 - [Local review: Required users and manual Check now](required-users-runbook.md) — fresh simulated create/import, result provenance and historical unqualified records; [inventory summary follow-up](required-users-runbook.md#inventory-summary-source-checkpoint) is ready in the upgraded main preview

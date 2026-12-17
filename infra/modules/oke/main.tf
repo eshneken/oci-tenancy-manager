@@ -60,7 +60,7 @@ resource "oci_containerengine_cluster" "app" {
   }
   options {
     ip_families           = ["IPv4"]
-    service_lb_subnet_ids = [var.network.subnets.edge.id]
+    service_lb_subnet_ids = [var.network.subnets.flb.id]
     kubernetes_network_config { services_cidr = var.oke.services_cidr }
     add_ons {
       is_kubernetes_dashboard_enabled = false

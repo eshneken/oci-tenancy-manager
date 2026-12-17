@@ -6,6 +6,7 @@ OCI Tenancy Manager helps administrators run a fleet of OCI child tenancies with
 of who owns them, where they sit in the organization, or which configuration they should have.
 **Atlas** is the display branding of this instance; the application name and artwork are configurable.
 
+[Operator runbook](docs/how-to/operator-runbook.md) · [Staging pgAdmin access](docs/how-to/staging-pgadmin.md) ·
 [Documentation](docs/README.md) · [Local setup](docs/reference/local-application.md) ·
 [Architecture](docs/architecture/README.md) · [Engineering design](docs/engineering-design/README.md)
 

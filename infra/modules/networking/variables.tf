@@ -97,7 +97,7 @@ variable "smtp_egress" {
   }
 }
 
-# Opt in to the regional public HTTPS gateway and isolated private load balancer.
+# Opt in to the regional public HTTPS gateway and reserved backend. OKE always retains its private FLB subnet.
 variable "gateway_enabled" {
   type        = bool
   default     = false

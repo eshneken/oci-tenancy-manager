@@ -3,7 +3,6 @@ locals {
   name = "otm-${var.environment}"
   tags = { "otm-environment" = var.environment, "otm-component" = "networking" }
   subnets = {
-    edge     = { cidr = cidrsubnet(var.vcn_cidr, 8, 0), route = "edge" }
     api      = { cidr = cidrsubnet(var.vcn_cidr, 8, 1), route = "edge" }
     nodes    = { cidr = cidrsubnet(var.vcn_cidr, 6, 1), route = "private" }
     pods     = { cidr = cidrsubnet(var.vcn_cidr, 4, 1), route = "private" }
@@ -39,7 +38,7 @@ resource "oci_core_security_list" "closed" {
 resource "oci_core_internet_gateway" "edge" {
   compartment_id = var.compartment_ocid
   vcn_id         = oci_core_vcn.app.id
-  display_name   = "${local.name}-edge"
+  display_name   = "${local.name}-internet-gateway"
   enabled        = true
   freeform_tags  = local.tags
 }
@@ -79,13 +78,13 @@ resource "oci_core_service_gateway" "regional" {
   services { service_id = local.service.id }
 }
 
-# Edge and the restricted public API use IGW only; no service route on public subnets.
+# API Gateway and the restricted Kubernetes API use IGW only; no service route on public subnets.
 # Database has no NAT/default internet route; only private nodes/pods use NAT.
 resource "oci_core_route_table" "app" {
   for_each       = toset(["edge", "private", "database"])
   compartment_id = var.compartment_ocid
   vcn_id         = oci_core_vcn.app.id
-  display_name   = "${local.name}-${each.key}"
+  display_name   = "${local.name}-${each.key == "edge" ? "public" : each.key}"
   freeform_tags  = local.tags
   dynamic "route_rules" {
     for_each = each.key == "database" ? [] : [each.key]
@@ -114,15 +113,21 @@ resource "oci_core_subnet" "app" {
   dns_label                  = each.key
   route_table_id             = oci_core_route_table.app[each.value.route].id
   security_list_ids          = [oci_core_security_list.closed.id]
-  prohibit_public_ip_on_vnic = !contains(["edge", "api"], each.key)
-  prohibit_internet_ingress  = !contains(["edge", "api"], each.key)
+  prohibit_public_ip_on_vnic = each.key != "api"
+  prohibit_internet_ingress  = each.key != "api"
   freeform_tags              = local.tags
+}
+
+# Keep the existing gateway NSG and its attached rules under the new Terraform address.
+moved {
+  from = oci_core_network_security_group.app["edge"]
+  to   = oci_core_network_security_group.app["gateway"]
 }
 
 # OKE attaches API/deployment, node and pod groups to their exact service VNICs. Deployment
 # remains empty until an owned CI admission flow adds only its temporary /32 and TCP6443.
 resource "oci_core_network_security_group" "app" {
-  for_each       = toset(["edge", "api", "nodes", "pods", "database", "deployment"])
+  for_each       = toset(["gateway", "api", "nodes", "pods", "database", "deployment"])
   compartment_id = var.compartment_ocid
   vcn_id         = oci_core_vcn.app.id
   display_name   = "${local.name}-${each.key}"
@@ -131,7 +136,7 @@ resource "oci_core_network_security_group" "app" {
 
 resource "oci_core_network_security_group_security_rule" "https" {
   for_each                  = var.app_ingress_allowed_cidrs
-  network_security_group_id = oci_core_network_security_group.app["edge"].id
+  network_security_group_id = oci_core_network_security_group.app["gateway"].id
   direction                 = "INGRESS"
   protocol                  = "6"
   source                    = each.value
