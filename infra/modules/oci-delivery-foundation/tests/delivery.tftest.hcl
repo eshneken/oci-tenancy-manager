@@ -110,25 +110,22 @@ run "development_binds_exact_workflow_claims" {
   assert {
     condition = (
       length(oci_identity_policy.github_identity) == 1 &&
-      oci_identity_policy.github_identity[0].name == "otm-github-identity" &&
+      oci_identity_policy.github_identity[0].name == "otm-development-github-identity" &&
       oci_identity_policy.github_identity[0].compartment_id == var.tenancy_ocid &&
-      length(oci_identity_policy.github_identity[0].statements) == 4 &&
-      alltrue([for idx, statement in oci_identity_policy.github_identity[0].statements :
+      length(oci_identity_policy.github_identity[0].statements) == 2 &&
+      alltrue([for statement in oci_identity_policy.github_identity[0].statements :
         strcontains(statement, "request.principal.domain.id = 'ocid1.domain.oc1..synthetic'") &&
         strcontains(statement, "target.resource.domain.name = 'Default'") &&
-        strcontains(statement, "request.principal.ext_environment = '${idx < 2 ? "development" : "staging"}'") &&
-        strcontains(statement, "request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-${idx < 2 ? "development" : "staging"}.yml@refs/heads/master'") &&
+        strcontains(statement, "request.principal.ext_environment = 'development'") &&
+        strcontains(statement, "request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master'") &&
         !strcontains(statement, "manage domains") &&
         !strcontains(statement, "DeleteGroup")
       ]) &&
       strcontains(oci_identity_policy.github_identity[0].statements[0], "target.resource.domain.name = 'Default', target.group.name = 'otm-development-users'") &&
       !strcontains(oci_identity_policy.github_identity[0].statements[0], "otm-staging") &&
-      !strcontains(oci_identity_policy.github_identity[0].statements[1], "target.group.name") &&
-      strcontains(oci_identity_policy.github_identity[0].statements[2], "any {target.group.name = 'otm-staging-users', target.group.name = 'otm-staging-database-provisioners'}") &&
-      !strcontains(oci_identity_policy.github_identity[0].statements[2], "otm-development") &&
-      !strcontains(oci_identity_policy.github_identity[0].statements[3], "target.group.name")
+      !strcontains(oci_identity_policy.github_identity[0].statements[1], "target.group.name")
     )
-    error_message = "One non-production identity policy must bind each workflow to its own native groups and keep domain management disabled."
+    error_message = "Development's root policy must bind only its workflow and groups, with domain management disabled by default."
   }
 
   assert {
@@ -357,20 +354,10 @@ run "refuse_unqualified_fresh_app" {
   expect_failures = [var.exchange_write_response_qualified]
 }
 
-run "nonproduction_domain_management_requires_exact_opt_in" {
+run "development_cannot_grant_legacy_staging_domain_management" {
   command = plan
-
-  variables {
-    identity_app_management_environments = ["staging"]
-  }
-
-  assert {
-    condition = one([
-      for statement in oci_identity_policy.github_identity[0].statements :
-      statement if strcontains(statement, "manage domains")
-    ]) == "Allow any-user to manage domains in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.domain.id = 'ocid1.domain.oc1..synthetic', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-staging.yml@refs/heads/master', request.principal.ext_environment = 'staging', target.domain.name = 'Default', target.domain.id = 'ocid1.domain.oc1..synthetic'}"
-    error_message = "Explicit staging approval must add exactly one domain management statement with the staging workflow and shared domain ID."
-  }
+  variables { identity_app_management_environments = ["staging"] }
+  expect_failures = [var.identity_app_management_environments]
 }
 
 run "production_domain_management_uses_its_own_domain" {
@@ -467,12 +454,12 @@ run "development_adoption_adds_exact_native_read" {
 
   variables {
     development_group_adoption_ocid      = "ocid1.group.oc1..syntheticatlas"
-    identity_app_management_environments = ["development", "staging"]
+    identity_app_management_environments = ["development"]
   }
 
   assert {
     condition = (
-      length(oci_identity_policy.github_identity[0].statements) == 6 &&
+      length(oci_identity_policy.github_identity[0].statements) == 3 &&
       oci_identity_policy.github_identity[0].statements[1] ==
       "Allow any-user to inspect groups in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.domain.id = 'ocid1.domain.oc1..synthetic', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master', request.principal.ext_environment = 'development', any {all {target.resource.domain.name = 'Default', request.operation = 'ListGroups'}, all {target.group.name = 'otm-development-users', target.group.id = 'ocid1.group.oc1..syntheticatlas', request.operation = 'GetGroup'}}}" &&
       alltrue([for idx, statement in oci_identity_policy.github_identity[0].statements :
@@ -506,7 +493,7 @@ run "verified_dynamic_group_changes_development_subject_only" {
       }
     }
     development_group_adoption_ocid                    = "ocid1.group.oc1..syntheticatlas"
-    identity_app_management_environments               = ["development", "staging"]
+    identity_app_management_environments               = ["development"]
     runtime_application_policy_management_environments = ["development"]
     storage_policy = {
       compartment_ocid = "ocid1.compartment.oc1..syntheticdevelopment"
@@ -529,23 +516,17 @@ run "verified_dynamic_group_changes_development_subject_only" {
 
   assert {
     condition = (
-      length(oci_identity_policy.github_identity[0].statements) == 8 &&
-      alltrue([for idx, statement in slice(oci_identity_policy.github_identity[0].statements, 0, 6) :
-        contains([0, 1, 4], idx) ? (
-          startswith(statement, "Allow dynamic-group Default/otm-development-github-identity to ") &&
-          !strcontains(statement, "request.principal.domain.id") &&
-          strcontains(statement, "request.principal.type = 'identityfederateddomainapp'") &&
-          strcontains(statement, "request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master'") &&
-          strcontains(statement, "request.principal.ext_environment = 'development'")
-          ) : (
-          startswith(statement, "Allow any-user to ") &&
-          strcontains(statement, "request.principal.domain.id = 'ocid1.domain.oc1..synthetic'") &&
-          strcontains(statement, "request.principal.ext_environment = 'staging'")
-        )
+      length(oci_identity_policy.github_identity[0].statements) == 5 &&
+      alltrue([for statement in oci_identity_policy.github_identity[0].statements :
+        startswith(statement, "Allow dynamic-group Default/otm-development-github-identity to ") &&
+        !strcontains(statement, "request.principal.domain.id") &&
+        strcontains(statement, "request.principal.type = 'identityfederateddomainapp'") &&
+        strcontains(statement, "request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master'") &&
+        strcontains(statement, "request.principal.ext_environment = 'development'")
       ]) &&
       strcontains(oci_identity_policy.github_identity[0].statements[1], "target.group.name = 'otm-development-users', target.group.id = 'ocid1.group.oc1..syntheticatlas', request.operation = 'GetGroup'") &&
-      strcontains(oci_identity_policy.github_identity[0].statements[4], "target.domain.name = 'Default', target.domain.id = 'ocid1.domain.oc1..synthetic'") &&
-      slice(oci_identity_policy.github_identity[0].statements, 6, 8) == tolist([
+      strcontains(oci_identity_policy.github_identity[0].statements[2], "target.domain.name = 'Default', target.domain.id = 'ocid1.domain.oc1..synthetic'") &&
+      slice(oci_identity_policy.github_identity[0].statements, 3, 5) == tolist([
         "Allow dynamic-group Default/otm-development-github-identity to inspect policies in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master', request.principal.ext_environment = 'development', target.compartment.id = 'ocid1.tenancy.oc1..synthetic', target.policy.name = 'otm-development-localapp', request.operation = 'GetPolicy', request.permission = 'POLICY_READ'}",
         "Allow dynamic-group Default/otm-development-github-identity to manage policies in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master', request.principal.ext_environment = 'development', target.compartment.id = 'ocid1.tenancy.oc1..synthetic', target.policy.name = 'otm-development-localapp', any {all {request.operation = 'CreatePolicy', request.permission = 'POLICY_CREATE'}, all {request.operation = 'UpdatePolicy', request.permission = 'POLICY_UPDATE'}}}",
       ]) &&
@@ -564,26 +545,10 @@ run "verified_dynamic_group_changes_development_subject_only" {
   }
 }
 
-run "domain_owner_can_delegate_staging_discovery_policy_only" {
+run "development_cannot_delegate_legacy_staging_discovery_policy" {
   command = plan
   variables { runtime_application_policy_management_environments = ["staging"] }
-
-  assert {
-    condition = (
-      length(oci_identity_policy.github_identity[0].statements) == 6 &&
-      alltrue([for statement in slice(oci_identity_policy.github_identity[0].statements, 4, 6) :
-        startswith(statement, "Allow any-user to ") &&
-        strcontains(statement, "request.principal.domain.id = 'ocid1.domain.oc1..synthetic'") &&
-        strcontains(statement, "request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-staging.yml@refs/heads/master'") &&
-        strcontains(statement, "request.principal.ext_environment = 'staging'") &&
-        strcontains(statement, "target.compartment.id = 'ocid1.tenancy.oc1..synthetic'") &&
-        strcontains(statement, "target.policy.name = 'otm-staging-application'") &&
-        !strcontains(statement, "ListPolicies") &&
-        !strcontains(statement, "DeletePolicy")
-      ])
-    )
-    error_message = "The shared domain owner must delegate only the staging workflow's exact root runtime application policy when opted in."
-  }
+  expect_failures = [var.runtime_application_policy_management_environments]
 }
 
 run "production_discovery_policy_binding_is_independent" {

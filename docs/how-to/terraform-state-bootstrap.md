@@ -86,7 +86,7 @@ condition below. A group list request has no target group name.
 ### Domain-owned GitHub identity policy
 
 Attach native group permissions at the tenancy root because those groups live there.
-Development retains its deployed `otm-github-identity` policy. The staging bootstrap owns
+Development bootstrap owns the deployed `otm-development-github-identity` policy. The staging bootstrap owns
 `otm-staging-github-identity` and scopes its group metadata read to the staging operator group in Default and the dedicated staging workflow.
 Production bootstrap owns its own `otm-github-identity` policy in the production tenancy.
 Environment compartment policies continue to own the respective state and infrastructure access.
@@ -117,10 +117,8 @@ workflow and environment bindings. The target is pinned by both its `Default` na
 its OCID. OCI omits the target OCID for `CreateDomain`, so this condition also excludes domain
 creation. [OCI domain policy variables](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/iampolicyreference.htm)
 
-The complete non-production proposal sets `["development", "staging"]` in the development
-bootstrap. This prepares both workflow grants in one policy. Staging dispatch and token
-exchange remain held until its client-bound federation is qualified. Production controls
-its own opt-in independently.
+The development bootstrap may select only `development`. The dedicated staging exchange
+uses its own root policy. Production controls its own opt-in independently.
 
 Oracle documents application management for members of a group granted `manage domains`.
 That documentation does not establish equivalent authorization for an exchanged Resource Principal
@@ -141,11 +139,9 @@ Each infrastructure root owns one application runtime policy. Development uses
 `otm-production-application`. To let a protected workflow refresh, create, or update its
 exact policy, set `runtime_application_policy_management_environments` in the responsible
 operator bootstrap.
-The setting defaults to empty. The development bootstrap covers the shared non-production
-tenancy and may independently select development and staging. The separate production
-bootstrap may select production only.
+The setting defaults to empty. Development and production each own their own opt-in.
 
-The root `otm-github-identity` policy binds each selected workflow to its exact protected
+The corresponding root identity policy binds each selected workflow to its exact protected
 workflow ref, environment, root compartment OCID, and runtime policy name. It permits the
 three operations `GetPolicy`, `CreatePolicy`, and `UpdatePolicy`. OCI restricts the policy
 object and API operation. It cannot constrain the policy's statement bodies, which can
@@ -186,7 +182,7 @@ operator state reconciliation and separately approved retirement after verifying
 ### Named development workflow subject
 
 Development can opt in to the readable `dynamic-group Default/otm-development-github-identity`
-subject on both `otm-github-identity` and `otm-development-github-infrastructure`.
+subject on both `otm-development-github-identity` and `otm-development-github-infrastructure`.
 The operator bootstrap owns that group and its Application Administrator assignment when enabled.
 Its input defaults to the existing principal-domain OCID policy form.
 [OCI IAM subjects](https://docs.oracle.com/en-us/iaas/Content/Identity/policysyntax/subject.htm)

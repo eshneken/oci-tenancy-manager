@@ -23,9 +23,9 @@ github_environment = {
 }
 
 # Set only with separate approval for domain-wide application management.
-# identity_app_management_environments = ["development", "staging"]
+# identity_app_management_environments = ["development"]
 
-# Enable only separately approved environments. The shared non-production owner handles staging.
+# Enable only with separate approval for the Development runtime policy. Staging owns a separate policy.
 # runtime_application_policy_management_environments = ["development"]
 
 # Optional named GitHub policy subject and Application Administrator assignment. Use
