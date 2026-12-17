@@ -61,6 +61,33 @@ resource "oci_containerengine_cluster" "app" {
   options {
     ip_families           = ["IPv4"]
     service_lb_subnet_ids = [var.network.subnets.flb.id]
+    # Require both the dispatching workflow and the reusable protected qualification job.
+    dynamic "open_id_connect_token_authentication_config" {
+      for_each = var.staging_ingress_oidc[*]
+      iterator = trust
+      content {
+        is_open_id_connect_auth_enabled = true
+        issuer_url                      = "https://token.actions.githubusercontent.com"
+        client_id                       = "otm-staging-ingress"
+        username_claim                  = "repository_id"
+        username_prefix                 = "otm-staging-ingress:"
+        signing_algorithms              = ["RS256"]
+        dynamic "required_claims" {
+          for_each = {
+            repository_id    = trust.value.repository_id
+            environment      = "staging"
+            ref              = "refs/heads/master"
+            event_name       = "workflow_dispatch"
+            workflow_ref     = "${trust.value.repository}/.github/workflows/infra-staging.yml@refs/heads/master"
+            job_workflow_ref = "${trust.value.repository}/.github/workflows/qualify-staging.yml@refs/heads/master"
+          }
+          content {
+            key   = required_claims.key
+            value = required_claims.value
+          }
+        }
+      }
+    }
     kubernetes_network_config { services_cidr = var.oke.services_cidr }
     add_ons {
       is_kubernetes_dashboard_enabled = false

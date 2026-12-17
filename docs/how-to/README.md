@@ -2,6 +2,8 @@
 
 Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.
 
+- [Staging application rollout plan](staging-rollout.md) — recommended order and acceptance criteria for hosted deployment and scheduling.
+
 - [External OCI tenancy import operator handoff](external-tenancy-import-operator.md) — invitation verification, bootstrap handoff and individual or shared owner mapping.
 
 - [OCI recovery repair qualification](real-oci-test-manifest.md#full-oci-recovery-replacement-qualification) — account replacement, canonical Console names and detached Console cleanup and recovery write backoff.

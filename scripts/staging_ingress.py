@@ -1,0 +1,524 @@
+"""Run a fixed, credential-free ingress probe from the approved staging infrastructure job."""
+
+import base64
+import ipaddress
+import os
+import re
+import signal
+import socket
+import tempfile
+import time
+from pathlib import Path
+
+import oci
+import requests
+
+from otm import infrastructure_plan as infra
+from otm.providers.read_backoff_oci import retry_refresh_read
+from otm.release_verification import verify_run
+
+NAMESPACE = "otm-staging"
+NAME = "otm-ingress-probe"
+SERVICE = f"/api/v1/namespaces/{NAMESPACE}/services/otm-edge"
+DEPLOYMENT = f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments/{NAME}"
+LABELS = {"app.kubernetes.io/name": "otm", "app.kubernetes.io/component": "api"}
+OWNER = "otm.io/qualification"
+REPOSITORY = "eshneken/oci-tenancy-manager"
+AUDIENCE = "otm-staging-ingress"
+# Bind the test to one reviewed artifact, including its time-limited eligibility policy.
+BUILD = 49963918309
+FINGERPRINT = "75a36bf58cd919290ea735d895734e95b34c8275d371b8a084b2155eccc072b0"
+
+
+# Separate fixed diagnostic codes from arbitrary exception messages.
+class ScopeError(ValueError):
+    pass
+
+
+# Honor runner termination while unwinding the admission cleanup block.
+def interrupted(signum, frame):
+    raise SystemExit(128 + signum)
+
+
+# Reject unexpected scope before submitting any mutation, including when Python optimizes asserts.
+def require(valid, reason):
+    if not valid:
+        raise ScopeError(reason)
+
+
+# Build only a non-root static responder. It never reflects headers, request bodies or identifiers.
+def workload(image, marker):
+    labels = {**LABELS, OWNER: NAME}
+    server = Path(__file__).with_name("staging_responder.py").read_text()
+    container = {
+        "name": NAME,
+        "image": image,
+        "imagePullPolicy": "Always",
+        "command": ["python", "-I", "-S", "-B", "-c", server, marker],
+        "ports": [{"name": "http", "containerPort": 8080}],
+        "readinessProbe": {"httpGet": {"path": "/health/ready", "port": "http"}},
+        "securityContext": {
+            "allowPrivilegeEscalation": False,
+            "readOnlyRootFilesystem": True,
+            "capabilities": {"drop": ["ALL"]},
+        },
+        "resources": {
+            "requests": {"cpu": "25m", "memory": "32Mi"},
+            "limits": {"cpu": "250m", "memory": "96Mi"},
+        },
+    }
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {"name": NAME, "namespace": NAMESPACE, "labels": labels},
+        "spec": {
+            "replicas": 2,
+            "revisionHistoryLimit": 1,
+            "selector": {"matchLabels": {OWNER: NAME}},
+            "template": {
+                "metadata": {"labels": labels},
+                "spec": {
+                    "automountServiceAccountToken": False,
+                    "enableServiceLinks": False,
+                    "securityContext": {
+                        "runAsNonRoot": True,
+                        "runAsUser": 10001,
+                        "seccompProfile": {"type": "RuntimeDefault"},
+                    },
+                    "containers": [container],
+                },
+            },
+        },
+    }
+
+
+# Accept only the Terraform handoff for this exact private Service and no extra forwarding ports.
+def service(binding, compartment):
+    obj = binding["service"]
+    meta, spec = obj["metadata"], obj["spec"]
+    annotations = meta["annotations"]
+    prefix = "service.beta.kubernetes.io/oci-load-balancer-"
+    require(
+        obj["kind"] == "Service"
+        and obj["apiVersion"] == "v1"
+        and meta["name"] == "otm-edge"
+        and meta["namespace"] == NAMESPACE
+        and binding["compartment"]
+        == compartment
+        == annotations["oci.oraclecloud.com/compartment-id"]
+        and annotations[prefix + "internal"] == "true"
+        and annotations[prefix + "subnet1"] == binding["subnet"]
+        and annotations["oci.oraclecloud.com/oci-network-security-groups"] == binding["flb_nsg"]
+        and annotations["oci.oraclecloud.com/reserved-private-ips"] == binding["private_ip"]
+        and ipaddress.IPv4Address(binding["private_ip"]).is_private
+        and annotations["oci.oraclecloud.com/load-balancer-type"] == "lb"
+        and annotations["oci.oraclecloud.com/security-rule-management-mode"] == "None"
+        and annotations[prefix + "security-list-management-mode"] == "None"
+        and annotations[prefix + "shape"] == "flexible"
+        and annotations[prefix + "shape-flex-min"] == "10"
+        and annotations[prefix + "shape-flex-max"] == "100"
+        and len(annotations) == 11
+        and set(obj) == {"apiVersion", "kind", "metadata", "spec"}
+        and set(meta) == {"name", "namespace", "annotations"}
+        and spec
+        == {
+            "type": "LoadBalancer",
+            "externalTrafficPolicy": "Cluster",
+            "selector": LABELS,
+            "ports": [
+                {
+                    "name": "http",
+                    "port": 8080,
+                    "targetPort": "http",
+                    "nodePort": 31080,
+                    "protocol": "TCP",
+                }
+            ],
+        },
+        "service_scope",
+    )
+    return obj
+
+
+# Use a fresh GitHub JWT for each short Kubernetes exchange. No persistent kubeconfig is needed.
+def kube(binding, ca, path, method="GET", body=None):
+    url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
+    token = infra.request_json(
+        url + ("&" if "?" in url else "?") + "audience=" + AUDIENCE,
+        {"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]},
+    )["value"]
+    headers = {"Authorization": "Bearer " + token}
+    if method == "PATCH":
+        headers["Content-Type"] = "application/apply-patch+yaml"
+        path += "?fieldManager=otm-staging-qualification"
+    response = requests.request(
+        method,
+        binding["endpoint"] + path,
+        headers=headers,
+        json=body,
+        verify=str(ca),
+        allow_redirects=False,
+        timeout=(5, 15),
+    )
+    if method == "GET" and response.status_code == 404:
+        return None
+    require(
+        200 <= response.status_code < 300,
+        "kubernetes_" + method + "_" + str(response.status_code),
+    )
+    return response.json()
+
+
+# Prove the live identity cannot read credentials, grant roles or deploy outside its namespace.
+def verify_role(binding, ca):
+    for ns, group, resource, name, verb in [
+        (NAMESPACE, "", "secrets", NAME, "get"),
+        (NAMESPACE, "rbac.authorization.k8s.io", "rolebindings", NAME, "create"),
+        ("default", "apps", "deployments", NAME, "patch"),
+        (NAMESPACE, "apps", "deployments", "unrelated", "patch"),
+        (NAMESPACE, "", "services", "otm-edge", "delete"),
+    ]:
+        result = kube(
+            binding,
+            ca,
+            "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews",
+            "POST",
+            {
+                "apiVersion": "authorization.k8s.io/v1",
+                "kind": "SelfSubjectAccessReview",
+                "spec": {
+                    "resourceAttributes": {
+                        "namespace": ns,
+                        "group": group,
+                        "resource": resource,
+                        "name": name,
+                        "verb": verb,
+                    }
+                },
+            },
+        )
+        status = result["status"]
+        require(
+            status["allowed"] is False and not status.get("evaluationError"),
+            "excess_kubernetes_access",
+        )
+
+
+# Use only observation retries after a write. A failed or ambiguous write is never reissued.
+def observe(read, ready, reason):
+    for delay in [2, 4, 8] + [15] * 36:
+        value = read()
+        if value and ready(value):
+            return value
+        time.sleep(delay)
+    raise ScopeError(reason)
+
+
+# Verify controller assignment and rollout status independently; retain the Service across cleanup.
+def deploy(binding, ca, manifest, mode, image):
+    current = kube(binding, ca, DEPLOYMENT)
+    if current:
+        require(current["metadata"]["labels"].get(OWNER) == NAME, "foreign_workload")
+    if mode == "remove-probe":
+        if current:
+            kube(
+                binding,
+                ca,
+                DEPLOYMENT,
+                "DELETE",
+                {
+                    "apiVersion": "v1",
+                    "kind": "DeleteOptions",
+                    "propagationPolicy": "Foreground",
+                    "preconditions": {"uid": current["metadata"]["uid"]},
+                },
+            )
+            observe(
+                lambda: {"absent": kube(binding, ca, DEPLOYMENT) is None},
+                lambda v: v["absent"],
+                "cleanup_timeout",
+            )
+        return
+    existing = kube(binding, ca, SERVICE)
+    if existing is None:
+        existing = kube(binding, ca, SERVICE, "PATCH", manifest)
+    require(
+        existing["spec"]["selector"] == LABELS
+        and existing["spec"]["type"] == "LoadBalancer"
+        and existing["spec"]["externalTrafficPolicy"] == "Cluster"
+        and not existing["spec"].get("externalIPs")
+        and all(
+            existing["metadata"]["annotations"].get(k) == v
+            for k, v in manifest["metadata"]["annotations"].items()
+        )
+        and len(existing["spec"]["ports"]) == 1
+        and all(
+            existing["spec"]["ports"][0].get(k) == v
+            for k, v in manifest["spec"]["ports"][0].items()
+        ),
+        "service_changed",
+    )
+    obj = workload(image, "v2" if mode == "upgrade-probe" else "v1")
+    if current:
+        obj["metadata"]["resourceVersion"] = current["metadata"]["resourceVersion"]
+    applied = kube(binding, ca, DEPLOYMENT, "PATCH", obj)
+    observe(
+        lambda: kube(binding, ca, DEPLOYMENT),
+        lambda v: (
+            v["metadata"]["uid"] == applied["metadata"]["uid"]
+            and v.get("status", {}).get("observedGeneration") == applied["metadata"]["generation"]
+            and all(
+                v["status"].get(k) == 2
+                for k in ["updatedReplicas", "availableReplicas", "replicas"]
+            )
+        ),
+        "rollout_timeout",
+    )
+    observe(
+        lambda: kube(binding, ca, SERVICE),
+        lambda v: (
+            v["metadata"]["uid"] == existing["metadata"]["uid"]
+            and v["spec"] == existing["spec"]
+            and [
+                r.get("ip") for r in v.get("status", {}).get("loadBalancer", {}).get("ingress", [])
+            ]
+            == [binding["private_ip"]]
+        ),
+        "flb_timeout",
+    )
+
+
+# Identify only this run's ingress receipt. A cleanup dispatch may reconcile an interrupted run.
+def owned_rules(net, nsg, marker):
+    items = []
+    page = None
+    for _ in range(20):
+        response = retry_refresh_read(
+            lambda page=page: net.list_network_security_group_security_rules(
+                nsg,
+                direction="INGRESS",
+                page=page,
+                retry_strategy=oci.retry.NoneRetryStrategy(),
+            ),
+            lambda: require(bool(nsg and marker), "missing_target"),
+        )
+        items.extend(response.data)
+        page = response.next_page
+        if not page:
+            break
+    else:
+        raise ScopeError("admission_page_limit")
+    owned = []
+    for rule in items:
+        if rule.description != marker:
+            continue
+        port = rule.tcp_options.destination_port_range
+        require(
+            rule.protocol == "6"
+            and port.min == port.max == 6443
+            and ipaddress.IPv4Network(rule.source).prefixlen == 32
+            and rule.source_type == "CIDR_BLOCK"
+            and not rule.is_stateless,
+            "admission_drift",
+        )
+        owned.append(rule.id)
+    require(len(owned) <= 1, "ambiguous_admission")
+    return owned
+
+
+# Delete only a verified one-run admission. Never remove a foreign or changed rule.
+def cleanup(net, nsg, marker, expected=None):
+    ids = owned_rules(net, nsg, marker)
+    if expected:
+        require(ids == [expected], "admission_changed")
+    if ids:
+        net.remove_network_security_group_security_rules(
+            nsg,
+            oci.core.models.RemoveNetworkSecurityGroupSecurityRulesDetails(security_rule_ids=ids),
+        )
+        observe(
+            lambda: {"ids": owned_rules(net, nsg, marker)},
+            lambda v: not v["ids"],
+            "cleanup_unverified",
+        )
+    print("runner_admission=closed", flush=True)
+
+
+# Use a bounded HTTPS lookup from the runner itself. Do not put its address into logs.
+def runner_ip():
+    r = requests.get("https://checkip.amazonaws.com", timeout=8, allow_redirects=False)
+    addr = ipaddress.IPv4Address(r.text.strip())
+    require(r.status_code == 200 and addr.is_global, "runner_address")
+    return str(addr) + "/32"
+
+
+# Refuse admission outside the verified staging cluster's dedicated deployment group.
+def admit(net, nsg, marker):
+    require(not owned_rules(net, nsg, marker), "admission_exists")
+    m = oci.core.models
+    port = m.PortRange(min=6443, max=6443)
+    rule = m.AddSecurityRuleDetails(
+        direction="INGRESS",
+        description=marker,
+        source=runner_ip(),
+        source_type="CIDR_BLOCK",
+        protocol="6",
+        is_stateless=False,
+        tcp_options=m.TcpOptions(destination_port_range=port),
+    )
+    added = net.add_network_security_group_security_rules(
+        nsg, m.AddNetworkSecurityGroupSecurityRulesDetails(security_rules=[rule])
+    ).data.security_rules
+    require(len(added) == 1, "admission_receipt")
+    observe(
+        lambda: owned_rules(net, nsg, marker),
+        lambda ids: ids == [added[0].id],
+        "admission_unverified",
+    )
+    return added[0].id
+
+
+# Freeze the RPST so the SDK cannot transparently refresh and resend a 401 mutation.
+def client_options(credentials):
+    token = Path(credentials["OCI_RESOURCE_PRINCIPAL_RPST"]).read_text()
+    key = oci.signer.load_private_key_from_file(credentials["OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM"])
+    return {
+        "signer": oci.auth.signers.SecurityTokenSigner(token, key),
+        "log_requests": False,
+        "timeout": (3, 10),
+        "retry_strategy": oci.retry.NoneRetryStrategy(),
+    }
+
+
+# Use the existing protected infrastructure exchange solely for runner admission and readback.
+def clients(directory, inputs, values, binding):
+    target = inputs["target"]
+    credentials = infra.federate(directory, target, "staging", values)
+    region = target["region"]
+    opts = client_options(credentials)
+    net = oci.core.VirtualNetworkClient({"region": region}, **opts)
+    ce = oci.container_engine.ContainerEngineClient({"region": region}, **opts)
+    cl = retry_refresh_read(
+        lambda: ce.get_cluster(binding["cluster"]),
+        lambda: require(
+            binding["compartment"] == values["OTM_HOSTING_COMPARTMENT_OCID"],
+            "compartment",
+        ),
+    ).data
+    group = retry_refresh_read(
+        lambda: net.get_network_security_group(binding["deployment_nsg"]),
+        lambda: require(binding["deployment_nsg"] in cl.endpoint_config.nsg_ids, "deployment_nsg"),
+    ).data
+    require(
+        cl.name == "otm-staging"
+        and cl.lifecycle_state == "ACTIVE"
+        and cl.compartment_id == group.compartment_id == binding["compartment"]
+        and group.display_name == "otm-staging-deployment"
+        and group.vcn_id == cl.vcn_id
+        and group.id in cl.endpoint_config.nsg_ids
+        and binding["endpoint"] == "https://" + cl.endpoints.public_endpoint
+        and cl.options.service_lb_subnet_ids == [binding["subnet"]],
+        "cluster_binding",
+    )
+    return net
+
+
+# Check the API server from this runner after the network change without retrying any writes.
+def connected(endpoint):
+    try:
+        with socket.create_connection(
+            (endpoint.removeprefix("https://").split(":")[0], 6443), timeout=4
+        ):
+            return True
+    except OSError:
+        return False
+
+
+# Require the independent hosted runner to be denied before sending any HTTP requests.
+def verify_perimeter(host):
+    require(
+        re.fullmatch(r"[a-z0-9-]+\.apigateway\.us-ashburn-1\.oci\.customer-oci\.com", host),
+        "gateway_hostname",
+    )
+    address = socket.gethostbyname(host)
+    require(ipaddress.IPv4Address(address).is_global, "gateway_address")
+    for port in (80, 443):
+        try:
+            with socket.create_connection((address, port), timeout=5):
+                raise ScopeError("unexpected_gateway_access")
+        except (TimeoutError, ConnectionRefusedError):
+            continue
+    print("runner_gateway=denied", flush=True)
+
+
+# Bound every invocation to one protected environment, current workflow and immutable target.
+def run(values):
+    require(
+        values["GITHUB_REPOSITORY"] == REPOSITORY
+        and values["GITHUB_REPOSITORY_ID"] == "1447218976",
+        "repository",
+    )
+    inputs = infra.context(
+        "staging",
+        "infrastructure",
+        values,
+        verify_exchange=values["OTM_PROBE_MODE"] == "close-admission",
+    )
+    binding = infra.decode_json(values["OTM_STAGING_INGRESS"])
+    manifest = service(binding, values["OTM_HOSTING_COMPARTMENT_OCID"])
+    mode = values["OTM_PROBE_MODE"]
+    require(
+        mode in {"deploy-probe", "upgrade-probe", "remove-probe", "close-admission"},
+        "mode",
+    )
+    receipt = (
+        values["OTM_ADMISSION_RECEIPT"]
+        if mode == "close-admission"
+        else values["GITHUB_RUN_ID"] + "-" + values["GITHUB_RUN_ATTEMPT"]
+    )
+    require(re.fullmatch(r"[1-9][0-9]{0,19}-[1-9][0-9]{0,5}", receipt), "receipt")
+    marker = "otm-staging-ingress-" + receipt
+    nsg = binding["deployment_nsg"]
+    image = None
+    if mode in {"deploy-probe", "upgrade-probe"}:
+        verify_perimeter(binding["hostname"])
+        print("stage=verify_release", flush=True)
+        report = verify_run(repository=REPOSITORY, run_id=BUILD, staging_fingerprint=FINGERPRINT)
+        require(report["staging_eligibility"] == "eligible", "eligibility")
+        image = "ghcr.io/" + REPOSITORY + "@" + report["image_digest"]
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        print("stage=cluster_binding", flush=True)
+        net = clients(folder, inputs, values, binding)
+        if mode == "close-admission":
+            cleanup(net, nsg, marker)
+            return
+        ca = folder / "cluster.pem"
+        ca.write_bytes(base64.b64decode(binding["ca"], validate=True))
+        print("stage=admission", flush=True)
+        expected = None
+        try:
+            expected = admit(net, nsg, marker)
+            observe(lambda: connected(binding["endpoint"]), bool, "runner_unreachable")
+            print("stage=rbac", flush=True)
+            verify_role(binding, ca)
+            print("stage=workload", flush=True)
+            deploy(binding, ca, manifest, mode, image)
+        finally:
+            cleanup(net, nsg, marker, expected)
+    print("staging_probe=complete", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        signal.signal(signal.SIGTERM, interrupted)
+        run(os.environ)
+    except Exception as exc:
+        # Never echo provider bodies, private settings, headers or an arbitrary exception string.
+        reason = (
+            str(exc)
+            if isinstance(exc, ScopeError) and re.fullmatch("[a-z_0-9]{1,45}", str(exc))
+            else type(exc).__name__
+        )
+        print("staging_probe=failed code=" + reason)
+        raise SystemExit(1) from None

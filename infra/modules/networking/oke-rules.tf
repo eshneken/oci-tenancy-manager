@@ -174,3 +174,21 @@ resource "oci_core_network_security_group_security_rule" "smtp_egress" {
     }
   }
 }
+
+# GitHub issuer discovery and JWKS use the same hostname. Review the GitHub Meta web
+# range on issuer address changes. Never admit inbound runner ranges through this rule.
+resource "oci_core_network_security_group_security_rule" "staging_oidc" {
+  count                     = var.environment == "staging" ? 1 : 0
+  network_security_group_id = oci_core_network_security_group.app["api"].id
+  direction                 = "EGRESS"
+  protocol                  = "6"
+  destination_type          = "CIDR_BLOCK"
+  destination               = "140.82.112.0/20"
+  stateless                 = false
+  tcp_options {
+    destination_port_range {
+      min = 443
+      max = 443
+    }
+  }
+}

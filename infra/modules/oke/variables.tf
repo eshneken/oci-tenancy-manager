@@ -155,3 +155,18 @@ variable "operator_qualified_node_image" {
     error_message = "Supply an exact Ashburn Oracle Linux ARM64 operator pin matching the staging OS major and Kubernetes patch, without a promotion pin."
   }
 }
+
+# Omitted outside the staging qualification. Bind the issuer to one immutable repository ID.
+variable "staging_ingress_oidc" {
+  description = "Staging repository name and numeric ID for the approved ingress qualification job only."
+  type        = object({ repository = string, repository_id = string })
+  default     = null
+  validation {
+    condition = var.staging_ingress_oidc == null ? true : (
+      var.environment == "staging" &&
+      can(regex("^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$", var.staging_ingress_oidc.repository)) &&
+      can(regex("^[1-9][0-9]+$", var.staging_ingress_oidc.repository_id))
+    )
+    error_message = "The staging ingress identity must match a repository and immutable ID on staging."
+  }
+}

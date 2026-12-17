@@ -1,5 +1,7 @@
 # Documentation
 
+- [Staging application rollout plan](how-to/staging-rollout.md) — proposed Actions deployment, operator parity, recovery checks and recurring jobs.
+
 - [OCI employee offboarding](how-to/real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — existing OCI tenancy actions and partial-failure operator qualification.
 
 - [OCI assigned baseline check](reference/configuration-drift.md#oci-assigned-baseline-check) — the read-only tenancy details check and its call budget.

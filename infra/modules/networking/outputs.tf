@@ -13,6 +13,7 @@ output "network" {
   # OKE must not start bootstrapping against half-installed ingress/egress rules.
   depends_on = [
     oci_core_network_security_group_security_rule.https,
+    oci_core_network_security_group_security_rule.staging_oidc,
     oci_core_network_security_group_security_rule.kubernetes_clients,
     oci_core_network_security_group_security_rule.oke_ingress,
     oci_core_network_security_group_security_rule.oke_egress,

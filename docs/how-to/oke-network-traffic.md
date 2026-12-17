@@ -16,6 +16,7 @@ VNICs by the OKE module. Empty attached/default security lists add no permissive
 | Nodes NSG | Nodes NSG | All protocols/ports | Internal worker communication |
 | Nodes NSG ↔ Pods NSG | Peer NSG | All protocols/ports | VCN-native node/pod communication |
 | Pods NSG | Pods NSG | All protocols/ports | Pod networking, including in-cluster DNS |
+| Staging API NSG | Reviewed GitHub issuer network | TCP443 | External OIDC discovery and signing keys |
 | API NSG | Regional Oracle service prefix | TCP443 | Managed OKE service access |
 | Nodes/Pods NSG | Regional Oracle service prefix | TCP, all ports | OKE/OCI service requirements |
 | Nodes/Pods NSG | Internet through NAT | TCP443 | HTTPS image registries, APIs and approved installer retrieval |
@@ -23,7 +24,7 @@ VNICs by the OKE module. Empty attached/default security lists add no permissive
 | Any source ↔ API/Nodes/Pods NSG | Scoped group | ICMP type3/code4 only | Path-MTU discovery; no general ICMP/TCP admission |
 | Approved app CIDR union | Gateway NSG | TCP443 | Atlas UI/API HTTPS; same human input, separate service |
 | Pods NSG | Database NSG | TCP5432 | Managed PostgreSQL, pending actual database attachment/TLS qualification |
-| Owned deployment job `/32` | Deployment NSG on API endpoint | TCP6443 only | **Future admission workflow; no rule created by this slice** |
+| Owned deployment job `/32` | Deployment NSG on API endpoint | TCP6443 only | [Temporary staging runner admission](managed-ingress.md#protected-rehearsal) |
 
 The broad internal CNI rules use peer NSG identities, not public or whole-VCN sources. They do not
 provide Kubernetes namespace/role isolation. V1 intentionally uses no pod policy engine. OCI NSGs

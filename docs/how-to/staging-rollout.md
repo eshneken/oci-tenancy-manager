@@ -1,0 +1,213 @@
+# Staging application rollout
+
+**Proposed 17 December 2026.** Deliver the operator capabilities of the 8445 OCI pilot through
+GitHub Actions, then add recurring automation. Use one application image and the same domain
+workflows. Keep the pilot available throughout. This plan does not authorize a deployment.
+
+The first useful checkpoint is an authenticated application that can safely read the parent.
+The first operational release adds the worker and completes a controlled child lifecycle.
+Declare parity only after the capability matrix below passes. Record each result against the
+exact release in the [OCI qualification manifest](real-oci-test-manifest.md).
+
+## Starting point
+
+| Area | Evidence and outstanding work |
+| --- | --- |
+| Platform | The 16 December 2026 staging replacement checks recorded three Ready ARM64 workers, IMDSv2, the private FLB subnet as the OKE default, active PostgreSQL, Bastion and API Gateway, and a clean Terraform plan. This historical infrastructure check does not establish current access, controller behavior, application TLS or sensor health. Recheck the replacement cluster ID everywhere. |
+| Delivery | [Publication and verification](application-releases.md) produce and check signed ARM64 artifacts. [Staging preflight](../../.github/workflows/deploy-staging.yml) has no deploy credentials or write step. A successful build does not establish staging eligibility or acceptance. |
+| Workloads | The [renderer](../../backend/src/otm/kubernetes_release.py) holds commands, sets zero replicas and suspends migration. The [image](../../Dockerfile) defaults to laptop startup. Use explicit hosted commands. No activation by simply increasing replicas. |
+| Application | [Hosted startup](../../backend/src/otm/hosted_runtime.py) has migration, API, local authentication, organization, audit, operations and limited parent discovery. Its worker function expects task registration, but the CLI has no worker command. The [pilot worker](../../backend/src/otm/local_oci_worker.py) binds laptop-specific dependencies. Extract shared registration and provider composition. |
+| Identity and configuration | [Workload IAM](oke-workload-identity.md) is reusable source. The [current staging root](../../infra/environments/staging/infrastructure/security.tf) provisions custody and the database administrator secret. It does not attach the workload policy. The [settings template](../../backend/config/staging.application.toml) omits real OCI and recovery bindings. SMTP is disabled. |
+
+## Ownership and operating model
+
+- **Protected master** builds once. An operator selects a successful run and reviewed fingerprint.
+  Verify the candidate before approval and again after staging approval. Bind the digest,
+  provenance, SBOM, settings hash, schema target, target environment and approved cluster.
+  Reject stale inputs, altered artifacts and expired exceptions. The [SQLite exception](application-releases.md#staging-deployment-preflight)
+  expires at 00:00 UTC on 30 December 2026. Prefer a patched candidate. Never extend it implicitly.
+- **Terraform through Actions** owns durable IAM, federation, network, database, Vault, gateway
+  and address reservations. Keep runtime grants separate from deployment and infrastructure
+  grants. Use the exchange domain only for GitHub federation and Default for staging SSO.
+  Expand the existing environment policy as capabilities are qualified.
+- **Deployment Actions** own namespace bootstrap, workload manifests, migrations, verification
+  and rollback. Keep privileged provisioning separate from routine releases. Serialize staging
+  changes across deploy, migration and settings workflows. Do not cancel a migration in progress.
+  No operator laptop, long-lived kubeconfig, manual SQL or hand-edited manifest in the normal path.
+- **OKE** manages the private FLB and worker registrations through one retained Service.
+  **PostgreSQL** owns durable work and scheduled deadlines. **Vault** owns secrets.
+  Keep credentials, CIDRs, private endpoints, cloud-init, rendered private configuration, identity
+  records and raw provider output out of logs and artifacts. Publish safe stage, error class,
+  retry guidance and release evidence. Never give the build job runtime credentials.
+
+## Delivery order
+
+Treat each row as an operator checkpoint. Land implementation through protected PRs, then
+run the staging workflow from master. Keep the next capability disabled until its prerequisites
+pass. A merge alone must never trigger a staging mutation.
+
+| Checkpoint | What the operator should see |
+| --- | --- |
+| Delivery | A reviewed run creates a private FLB, serves a harmless response and rolls it back |
+| Data | A second bootstrap is safe and pgAdmin can inspect a newly created table |
+| Sign-in | The real UI opens at the gateway hostname, survives a restart and shows parent inventory |
+| First operation | A disposable child becomes Active with permanent access, a verified baseline and one routed notice |
+| Parity | The same capability checklist passes on staging without any dependency on the laptop |
+| Scheduling | A scheduled occurrence runs once, reports failures and can be paused without losing queued work |
+
+### 1. Prove Actions can deploy and withdraw a harmless workload
+
+1. Revalidate the intended non-production tenancy, region, compartment, OKE version, three
+   Ready nodes, agent health and database backups. Check Falcon installation and registration
+   on all workers using approved evidence. Verify the new cluster ID against Terraform outputs,
+   deployment grants and workload policies. Refresh stale references before granting access.
+2. Establish the staging deploy workflow's own short-lived federation trust bound to the
+   repository, master workflow and environment. Check that PR, wrong-environment and
+   infrastructure identities cannot use it. Bootstrap the restricted namespace and scoped RBAC.
+   Prove the deployer cannot write other namespaces or grant itself cluster administration.
+3. Qualify [runner admission](oke-foundation.md) with a temporary runner /32 on TCP 6443
+   in the deployment NSG only. Bind cleanup to the exact rule ID, test failure and cancellation,
+   and reconcile abandoned rules independently. If runner egress is unstable, use fixed trusted
+   egress. Never broaden the human allowlist or admit all hosted runners.
+4. Prove digest-based ARM64 pulls from the registry on fresh nodes. Deploy a non-sensitive
+   responder with the API labels, named HTTP port and readiness path. Apply the [internal Service](managed-ingress.md)
+   from the reviewed infrastructure output once. Verify the private IP, health checks, backend
+   membership and public gateway hostname. Test root, static assets, nested API paths, queries,
+   methods, request limits and timeouts. Verify denied HTTPS from an independent unapproved source,
+   closed public HTTP and no alternate public Service. Test runner cleanup and rollback.
+5. Remove the responder before attaching the real API. Retain the Service. Replan for drift.
+   Verify the Service selects no unrelated pods. Prove sensitive transport before real sign-in.
+   The [current internal hops](../engineering-design/25-https-ingress-and-certificates.md)
+   use HTTP. Prefer authenticated TLS for sensitive traffic. Resolve the internal transport
+   decision before sending credentials, cookies or recovery data.
+
+**Exit** — Actions alone can deploy, verify, roll back and clean up. A denied release leaves
+no changed workloads or open runner access. No real identities or business data are needed.
+
+### 2. Establish database, secrets and hosted configuration
+
+Start this implementation in parallel with connectivity once identity ownership is agreed.
+Run the first privileged Job only after the deployment boundary is verified.
+
+- Render reviewed settings from the staging template and environment inputs. Include the exact
+  gateway origin, trusted proxy sources, OCI mode, region, parent, workspace, recovery policy,
+  test administrator mailbox and organization source. Reuse OTM_ALLOWED_CIDRS for console and
+  human ingress. Proxy trust is a separate setting. Reject laptop paths and simulator fallbacks.
+- Provision dedicated workload bindings to the verified cluster, namespace and service accounts.
+  Test allowed reads and denial across roles and environments. Prefer in-cluster Vault retrieval.
+  Specify how the migration credential reaches its Job before enabling it. Today migration lacks
+  projected OCI identity. Keep the provisioning password outside API, worker and ordinary migration
+  access. Restrict who can launch privileged Jobs or impersonate their service accounts.
+- Use a separately approved, idempotent bootstrap Job for the application database, owner,
+  restricted API and worker roles, credentials and CA. Run the image's Alembic migration Job
+  with one owner, no automatic replay and verified TLS. Reconcile uncertain completion against
+  the actual schema. Apply runtime grants and [administrator inspection grants](staging-pgadmin.md#database-bootstrap-checklist)
+  after migration. Check Procrastinate access and future object ownership. Test a second run.
+- Prove API and worker cannot perform DDL, require the correct CA and host, and reject wrong
+  roles and schema. Verify pgAdmin reads current and future tables through Bastion. Budget
+  connections for replicas, rolling updates, jobs and operator access.
+
+**Exit** — A blank database reaches the exact bundled schema through Actions. Repeating the
+workflow preserves existing data. No application process needs provisioning privileges.
+
+### 3. Deliver the first usable web application
+
+- Keep review rendering held by default. Add an explicit protected activation path for the
+  approved roles. Start one API replica, then two across nodes. Serve the packaged UI and
+  trusted origin. Test readiness, drain, static assets, session persistence and replica loss.
+- Bootstrap the independent recovery administrator, pinned Vault MFA seed and audited access
+  through a restricted procedure. Configure the separate staging SSO client, assignment group,
+  callback, issuer, subject binding and session handling via the [SSO design](../engineering-design/26-administrator-sso.md).
+  Test cross-replica callbacks, logout, revocation, CSRF, forged proxy headers, secure cookies,
+  wrong-environment denial and recovery sign-in. Keep secrets and personal data out of CI.
+- Verify real read-only OCI parent discovery, audit and operations. Expose no write that a
+  qualified worker cannot finish. Use synthetic organization data first. Keep census authority,
+  real outbound contacts and automatic fleet activity disabled.
+
+**Exit** — An operator can open the gateway URL, sign in, see live parent inventory, inspect
+audit history and sign out after a pod replacement. Recovery works without corporate SSO.
+
+### 4. Bring up the worker and exercise one complete workflow
+
+- Add explicit hosted worker startup. Share the pilot's task registration and OCI workflows
+  without its laptop signer, demo setup, local database or Mailpit. Validate the registered
+  task set against the queue before starting. Begin with one worker and controlled concurrency.
+- Prove OCI Email Delivery through the staging SMTP route, approved sender, Vault credentials
+  and [test routing](../engineering-design/21-environment-email-policy.md). Use the verified
+  initiating administrator where supported and the designated test administrator otherwise.
+  Scheduled mail and provider contacts use the controlled destination. Fail closed on missing
+  routing. Verify one captured delivery and its operation record before email-capable mutations.
+- Publish an administrator-reviewed baseline. Use a disposable, approved staging child and
+  test identities. Exercise create or import, handoff, setup, finalization, permanent access,
+  baseline application and bootstrap retirement. Confirm operator and audit evidence.
+  Kill a worker at an acknowledged step. Resume from durable receipts without duplicate writes
+  or duplicate email. Verify pending operations survive an API and worker rollout.
+
+**Exit** — A real browser operation completes through PostgreSQL, the worker and OCI using
+staging identity alone. A second release and a deliberate failure recover predictably.
+
+### 5. Close parity with 8445
+
+Qualify each group through the existing screens. Keep separate status for deployed, exercised
+and passed. Do not assume a shared Python handler proves hosted permissions.
+
+| Order | Coverage | Required evidence |
+| --- | --- | --- |
+| 1 | Organization mapping, CSV import, directory and admin grants | Controlled accounts, stale feed refusal, two-admin responsibility transfer and revocation |
+| 2 | Individual and shared create/import, ownership and membership | Adopt existing accounts, preserve shared resources, remove temporary credentials, verify replacement access first |
+| 3 | Baseline publication, fleet and individual rollout, overrides, drift and repair | Correct effective configuration, missing-object recovery, partial-failure resume |
+| 4 | Dashboard, user health, manual refresh, actual cost, forecast and budget | Real OCI results, timestamps, unavailable versus zero, consistent badges and clean rechecks |
+| 5 | Automation replacement, key rotation, recovery access and notices | Vault CURRENT, old key retirement, deprecated version cleanup, delayed password closure across restarts |
+| 6 | Offboarding and termination on disposable children only | Preserve unrelated access, resume partial work, verify retained identities and queued secret cleanup |
+
+Use staging-owned children only. Development and staging share a parent, so distinguish visible
+inventory from staging authority. Prove staging cannot adopt, mutate or schedule work against
+development children. Never copy the pilot database, keys, sessions or operation queue.
+Track long-duration checks separately. Simulated time tests do not prove live expiry.
+
+### 6. Add recurring automation in small releases
+
+Keep the migration Job, resident worker and per-operation deadlines in earlier milestones.
+Existing key-rotation successors, four-hour recovery closure, retries and delayed Vault cleanup
+must work as soon as the corresponding feature is enabled. Do not add a second timer for them.
+
+1. Start with bounded session cleanup from the validated UTC settings.
+2. Add daily configuration drift admission using the existing read-only checks.
+3. Add the approved recurring inventory, required-user and cost collection schedules. Qualify
+   source freshness, unavailable data, overlapping manual refreshes and alert deduplication.
+4. Qualify the organization feed connector and any approved absence review schedules separately.
+   Keep ingestion private and census authority off until the feed is accepted. Never automate
+   destructive offboarding or drift repair merely because a scheduled check detects a change.
+
+Use the deployed image digest. Start suspended, trigger one controlled occurrence, then enable
+one schedule at a time. Use explicit UTC slots, bounded fan-out, deadlines, concurrency controls,
+durable occurrence keys and missed-run handling. Reuse the existing operation admission
+and queue receipts. Let workers execute provider operations.
+Test duplicate delivery, failure mid-run, overlapping triggers, pod loss and suspension. Monitor
+queue age, last successful occurrence, stale data, failed tasks and undelivered notices.
+
+## Release and recovery acceptance
+
+For every milestone preserve sanitized run links, image digest, source revision, settings hash,
+schema revision, approval, test results and outstanding gaps. Record environment acceptance
+only after checks pass. Never equate eligibility with acceptance.
+
+For a compatible release roll API replicas and drain the worker before replacement. Revert
+to the previous compatible digest and settings on failure. For schema changes use the approved
+[maintenance sequence](hosted-administration.md#schema-changing-application-release). Suspend
+schedules, stop new work, drain active work, verify backup and recovery point, migrate once,
+check readiness, then reopen traffic and schedules. A mismatched prior image cannot pass
+exact-head readiness. Use a forward fix or a rehearsed isolated restore and reconciliation.
+Never replay external effects after restoring a queue. Prove backup restore, alert delivery,
+rollback and a second deployment without laptop assistance before considering production.
+
+## Decisions before activation
+
+- Confirm the internal TLS design before credential-bearing traffic. Keep the public gateway
+  name and service-managed certificate for the first staging release.
+- Select the staging test administrator mailbox and approve the first disposable child and
+  synthetic identities before provider mutations. Decide when to import the real directory.
+- Confirm how to isolate child ownership across the shared non-production parent before
+  permitting discovery-to-import or cleanup. Record the chosen enforcement and negative tests.
+- Review recurring cadences and missed-run policy after interactive parity. Production promotion,
+  custom DNS, corporate certificates and broad unattended changes remain separate decisions.

@@ -5,6 +5,8 @@ database instructions are for desktop pgAdmin, not production or the local simul
 
 ## Staging infrastructure
 
+Review the [staging application rollout plan](staging-rollout.md) for the proposed deployment sequence and acceptance checks.
+
 | Task | Procedure |
 | --- | --- |
 | Connect to PostgreSQL, verify TLS or troubleshoot a refused connection | [Staging pgAdmin access through OCI Bastion](staging-pgadmin.md) |

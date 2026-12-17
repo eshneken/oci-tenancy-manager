@@ -17,11 +17,10 @@ OCI's documented asymmetric-routing problem on public subnets. Nodes and pods at
 private subnets/NSGs; the database subnet remains private. IPv6 is disabled throughout.
 
 `OTM_ALLOWED_CIDRS` supplies the same approved human sources for app HTTPS, recovery-console
-policy and Kubernetes TCP6443. The deployment NSG has no Terraform-managed admission rule. A later
-owned workflow may add only its temporary runner `/32` on TCP6443 and must clean it up on completion,
+policy and Kubernetes TCP6443. The deployment NSG has no Terraform-managed admission rule. The [staging qualification job](managed-ingress.md)
+may add only its temporary runner `/32` on TCP6443 and must clean it up on completion,
 failure and interruption. It must not modify the human rule, app/recovery variable or authorize the
-whole published GitHub runner range. Static dedicated runner egress is an alternative. Neither path
-is implemented/qualified yet. OCI IAM, Kubernetes RBAC and valid credentials remain required.
+whole published GitHub runner range. Static dedicated runner egress is an alternative. Live evidence belongs in the qualification manifest. OCI IAM, Kubernetes RBAC and valid credentials remain required.
 
 The platform root takes `oke_kubernetes_version` from the protected Actions variable. It injects
 that into the module's `oke.kubernetes_version`; do not maintain a second nested root version.

@@ -792,6 +792,9 @@ Pending staging: verify effective union of attached NSGs/security lists/routes; 
 ## Managed ingress
 
 Pending. Follow the [gateway qualification](managed-ingress.md), including independent denied-source checks before application launch.
+Record approved dispatches, restricted role checks, temporary admission and cancellation cleanup,
+three healthy backends, v1 → v2 → v1, retained private Service, probe removal and drift check.
+Keep live endpoint details private.
 
 ## Immutable ARM64 release artifacts
 

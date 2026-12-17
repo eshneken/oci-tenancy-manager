@@ -1,0 +1,254 @@
+"""Synthetic staging-only runner and ingress safety checks."""
+
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import oci
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("probe", ROOT / "scripts/staging_ingress.py")
+probe = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(probe)
+
+
+# Restrict delegation to the exact job, a named probe and one retained Service.
+def test_scoped_qualification():
+    job = yaml.safe_load((ROOT / ".github/workflows/qualify-staging.yml").read_text())
+    assert set(job[True]) == {"workflow_call"}
+    assert job["jobs"]["qualify"]["environment"] == "staging"
+    ns, role, binding = yaml.safe_load_all(
+        (ROOT / "infra/kubernetes/staging-ingress-bootstrap.yaml").read_text()
+    )
+    assert ns["metadata"]["labels"]["pod-security.kubernetes.io/enforce"] == "restricted"
+    assert [r["resourceNames"] for r in role["rules"]] == [[probe.NAME], ["otm-edge"]]
+    assert "delete" not in role["rules"][1]["verbs"]
+    assert binding["subjects"][0]["name"] == "otm-staging-ingress:1447218976"
+    obj = probe.workload("fixture", "v1")
+    pod = obj["spec"]["template"]["spec"]
+    assert not pod["automountServiceAccountToken"]
+    (container,) = pod["containers"]
+    assert container["securityContext"]["readOnlyRootFilesystem"]
+    assert "env" not in container and "volumes" not in pod
+
+
+# A throttled list retries the same read only. Verify both the add and revoke receipts.
+def test_scoped_admission(monkeypatch):
+    net = Mock()
+    monkeypatch.setattr(probe, "runner_ip", lambda: "192.0.2.1/32")
+    monkeypatch.setattr(probe.time, "sleep", lambda _: None)
+    monkeypatch.setattr("otm.providers.read_backoff_oci.read_sleep", lambda _: None)
+    empty = SimpleNamespace(data=[], next_page=None)
+    rule = oci.core.models.SecurityRule(
+        id="rule",
+        description="owner",
+        source_type="CIDR_BLOCK",
+        protocol="6",
+        source="192.0.2.1/32",
+        is_stateless=False,
+        tcp_options=oci.core.models.TcpOptions(
+            destination_port_range=oci.core.models.PortRange(min=6443, max=6443)
+        ),
+    )
+    found = SimpleNamespace(data=[rule], next_page=None)
+    net.list_network_security_group_security_rules.side_effect = [
+        empty,
+        oci.exceptions.ServiceError(429, "TooManyRequests", {}, "slow"),
+        empty,
+        found,
+        found,
+        empty,
+    ]
+    net.add_network_security_group_security_rules.return_value.data.security_rules = [rule]
+    probe.admit(net, "nsg", "owner")
+    probe.cleanup(net, "nsg", "owner")
+    net.add_network_security_group_security_rules.assert_called_once()
+    net.remove_network_security_group_security_rules.assert_called_once()
+    assert net.remove_network_security_group_security_rules.call_args.args[1].security_rule_ids == [
+        "rule"
+    ]
+
+
+# Refuse an existing public service or a service bound to another compartment.
+def test_public_service_rejected():
+    meta = {
+        "name": "otm-edge",
+        "namespace": "otm-staging",
+        "annotations": {
+            "oci.oraclecloud.com/compartment-id": "fixture",
+            "service.beta.kubernetes.io/oci-load-balancer-internal": "false",
+        },
+    }
+    binding = {
+        "compartment": "fixture",
+        "service": {"kind": "Service", "apiVersion": "v1", "metadata": meta, "spec": {}},
+    }
+    for compartment in ["fixture", "elsewhere"]:
+        with pytest.raises(ValueError, match="service_scope"):
+            probe.service(binding, compartment)
+
+
+# Verify a missing deployment is harmless and no cleanup operation can delete the Service.
+def test_cleanup_is_exact(monkeypatch):
+    current = {"metadata": {"uid": "test", "labels": {probe.OWNER: probe.NAME}}}
+    client = Mock(side_effect=[current, {}, None])
+    monkeypatch.setattr(probe, "kube", client)
+    probe.deploy({}, None, None, "remove-probe", None)
+    call = client.call_args_list[1]
+    assert call.args[2:4] == (probe.DEPLOYMENT, "DELETE")
+    assert call.args[-1]["preconditions"]["uid"] == "test"
+    assert all(c.args[2] == probe.DEPLOYMENT for c in client.call_args_list)
+    current["metadata"]["labels"] = {}
+    client.side_effect = [current]
+    with pytest.raises(ValueError, match="foreign_workload"):
+        probe.deploy({}, None, None, "remove-probe", None)
+
+
+# Simulate rollout, delayed replica readiness and the reserved load balancer address.
+def test_probe_rollout(monkeypatch):
+    monkeypatch.setattr(probe.time, "sleep", lambda _: None)
+    applied = {"metadata": {"uid": "probe", "generation": 1}}
+    ready = {
+        **applied,
+        "status": {
+            "observedGeneration": 1,
+            "updatedReplicas": 2,
+            "availableReplicas": 2,
+            "replicas": 2,
+        },
+    }
+    service = {
+        "metadata": {"uid": "svc", "annotations": {}},
+        "spec": {
+            "ports": [{"port": 8080}],
+            "type": "LoadBalancer",
+            "externalTrafficPolicy": "Cluster",
+            "selector": probe.LABELS,
+        },
+    }
+    lb = {**service, "status": {"loadBalancer": {"ingress": [{"ip": "10.0.0.9"}]}}}
+    client = Mock(side_effect=[None, None, service, applied, applied, ready, lb])
+    monkeypatch.setattr(probe, "kube", client)
+    probe.deploy({"private_ip": "10.0.0.9"}, None, service, "deploy-probe", "fixture")
+    assert [c.args[2] for c in client.call_args_list if len(c.args) > 3] == [
+        probe.SERVICE,
+        probe.DEPLOYMENT,
+    ]
+
+
+# Exercise the pinned SDK dispatch layer and forbid hidden refresh of a rejected write.
+def test_mutation_auth_failure_is_single_send(monkeypatch, tmp_path):
+    token, key = tmp_path / "token", tmp_path / "key"
+    token.write_text("synthetic-token")
+    key.write_bytes(probe.infra.signing_pair()[0])
+    options = probe.client_options(
+        {"OCI_RESOURCE_PRINCIPAL_RPST": str(token), "OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM": str(key)}
+    )
+    client = oci.core.VirtualNetworkClient({"region": "us-ashburn-1"}, **options)
+    send = Mock(side_effect=oci.exceptions.ServiceError(401, "NotAuthenticated", {}, "private"))
+    monkeypatch.setattr(client.base_client, "request", send)
+    monkeypatch.setattr(probe, "owned_rules", lambda *a: [])
+    monkeypatch.setattr(probe, "runner_ip", lambda: "192.0.2.1/32")
+    with pytest.raises(oci.exceptions.ServiceError):
+        probe.admit(client, "nsg", "owner")
+    assert send.call_count == 1
+    monkeypatch.setattr(probe, "owned_rules", lambda *a: ["id"])
+    with pytest.raises(oci.exceptions.ServiceError):
+        probe.cleanup(client, "nsg", "owner", "id")
+    assert send.call_count == 2
+
+
+# A replacement with a copied description must never be revoked by the normal job.
+def test_reject_changed_receipt(monkeypatch):
+    net = Mock()
+    monkeypatch.setattr(probe, "owned_rules", lambda *a: ["other"])
+    with pytest.raises(probe.ScopeError, match="admission_changed"):
+        probe.cleanup(net, "nsg", "owner", "expected")
+    net.remove_network_security_group_security_rules.assert_not_called()
+
+
+# Independent denial requires successful DNS resolution before either port can count as blocked.
+def test_denial(monkeypatch):
+    host = "fixture.apigateway.us-ashburn-1.oci.customer-oci.com"
+    monkeypatch.setattr(probe.socket, "gethostbyname", lambda _: "1.1.1.1")
+    connect = Mock(side_effect=TimeoutError)
+    monkeypatch.setattr(probe.socket, "create_connection", connect)
+    probe.verify_perimeter(host)
+    assert [call.args[0][1] for call in connect.call_args_list] == [80, 443]
+    with pytest.raises(probe.ScopeError, match="gateway_hostname"):
+        probe.verify_perimeter("another.example")
+
+
+# Termination after an acknowledged admission must unwind without retrying the deployment.
+def test_interrupted_run_closes_only_own_rule(monkeypatch):
+    values = {
+        "GITHUB_REPOSITORY": probe.REPOSITORY,
+        "GITHUB_REPOSITORY_ID": "1447218976",
+        "GITHUB_RUN_ID": "123",
+        "GITHUB_RUN_ATTEMPT": "2",
+        "OTM_PROBE_MODE": "remove-probe",
+        "OTM_STAGING_INGRESS": '{"deployment_nsg":"sg","endpoint":"endpoint","ca":"Y2E="}',
+        "OTM_HOSTING_COMPARTMENT_OCID": "fixture",
+    }
+    monkeypatch.setattr(probe.infra, "context", Mock(return_value={}))
+    monkeypatch.setattr(probe, "service", Mock(return_value={}))
+    monkeypatch.setattr(probe, "clients", Mock(return_value="net"))
+    monkeypatch.setattr(probe, "admit", Mock(return_value="id"))
+    monkeypatch.setattr(probe, "connected", Mock(return_value=True))
+    monkeypatch.setattr(probe, "verify_role", Mock())
+    monkeypatch.setattr(probe, "deploy", Mock(side_effect=SystemExit(143)))
+    monkeypatch.setattr(probe, "cleanup", Mock())
+    with pytest.raises(SystemExit):
+        probe.run(values)
+    probe.deploy.assert_called_once()
+    probe.cleanup.assert_called_once_with("net", "sg", "otm-staging-ingress-123-2", "id")
+
+
+# Exercise the responder on loopback with the real paths without binding an external listener.
+def test_disposable_routes(monkeypatch):
+    import http.client
+    import sys
+    import threading
+
+    spec = importlib.util.spec_from_file_location(
+        "responder", ROOT / "scripts/staging_responder.py"
+    )
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    monkeypatch.setattr(sys, "argv", ["probe", "v2"])
+    with server.HTTPServer(("127.0.0.1", 0), server.Probe) as listener:
+        thread = threading.Thread(target=listener.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for path in [
+                "/",
+                "/assets/probe.txt",
+                "/health/ready",
+                "/api/probe?check=1",
+                "/api/probe?check=2",
+                "/unknown",
+            ]:
+                client = http.client.HTTPConnection(*listener.server_address, timeout=3)
+                client.request("GET", path)
+                r = client.getresponse()
+                expected = path not in {"/api/probe?check=2", "/unknown"}
+                assert r.status == (200 if expected else 404)
+                assert r.read() == (b"OTM staging ingress v2\n" if expected else b"")
+                client.close()
+        finally:
+            listener.shutdown()
+            thread.join(timeout=2)
+
+
+# Refuse deployment when an unrelated role provides even one unintended privilege.
+def test_excess_kubernetes_access(monkeypatch):
+    client = Mock(return_value={"status": {"allowed": False}})
+    monkeypatch.setattr(probe, "kube", client)
+    probe.verify_role({}, None)
+    assert client.call_count == 5
+    client.return_value = {"status": {"allowed": True}}
+    with pytest.raises(probe.ScopeError, match="excess_kubernetes_access"):
+        probe.verify_role({}, None)
