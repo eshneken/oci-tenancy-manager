@@ -38,9 +38,11 @@ staging profile, region, compartment and cluster context. Do not publish live in
 Review a staging-only in-place cluster update for [external OIDC](https://docs.oracle.com/en-us/iaas/Content/ContEng/Tasks/contengOpenIDConnect-Authentication.htm)
 and the API NSG's outbound HTTPS rule for GitHub discovery and signing keys. Recheck the issuer
 and JWKS addresses against the reviewed GitHub web range if discovery fails. Stop on replacement,
-unexpected plan changes or an existing external issuer. Keep the regular OCI administrator path.
+unexpected plan changes or an unexpected external issuer. Keep the regular OCI administrator path.
 The Kubernetes issuer trust binds the repository ID, staging, master, dispatch, caller and
-reusable workflow. The staging infrastructure exchange separately authenticates OCI network access.
+reusable workflow. Verify the decoded AuthenticationConfiguration contains six separate claim
+rules. OKE combined the legacy required claims into one literal environment value and rejected
+valid jobs with HTTP 401. The runner independently requires RS256. The staging infrastructure exchange separately authenticates OCI network access.
 
 With approved operator access, match the current Terraform cluster ID, endpoint and CA. Check
 the three nodes, worker security evidence, unused NodePort and empty namespace before applying

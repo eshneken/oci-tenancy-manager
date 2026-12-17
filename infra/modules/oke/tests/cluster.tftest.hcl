@@ -238,18 +238,23 @@ run "staging_ingress_oidc" {
   assert {
     condition = (
       one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).is_open_id_connect_auth_enabled &&
-      one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).issuer_url == "https://token.actions.githubusercontent.com" &&
-      one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).username_claim == "repository_id" &&
-      one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).username_prefix == "otm-staging-ingress:" &&
-      toset(one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).signing_algorithms) == toset(["RS256"]) &&
-      one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).client_id == "otm-staging-ingress" &&
-      { for r in one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).required_claims : r.key => r.value } == {
-        repository_id    = "12345"
-        environment      = "staging"
-        ref              = "refs/heads/master"
-        event_name       = "workflow_dispatch"
-        workflow_ref     = "fixture/example/.github/workflows/infra-staging.yml@refs/heads/master"
-        job_workflow_ref = "fixture/example/.github/workflows/qualify-staging.yml@refs/heads/master"
+      one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).issuer_url == null &&
+      length(one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).required_claims) == 0 &&
+      yamldecode(base64decode(one(oci_containerengine_cluster.app.options[0].open_id_connect_token_authentication_config).configuration_file)) == {
+        apiVersion = "apiserver.config.k8s.io/v1"
+        kind       = "AuthenticationConfiguration"
+        jwt = [{
+          issuer        = { url = "https://token.actions.githubusercontent.com", audiences = ["otm-staging-ingress"] }
+          claimMappings = { username = { claim = "repository_id", prefix = "otm-staging-ingress:" } }
+          claimValidationRules = [
+            { claim = "environment", requiredValue = "staging" },
+            { claim = "event_name", requiredValue = "workflow_dispatch" },
+            { claim = "job_workflow_ref", requiredValue = "fixture/example/.github/workflows/qualify-staging.yml@refs/heads/master" },
+            { claim = "ref", requiredValue = "refs/heads/master" },
+            { claim = "repository_id", requiredValue = "12345" },
+            { claim = "workflow_ref", requiredValue = "fixture/example/.github/workflows/infra-staging.yml@refs/heads/master" }
+          ]
+        }]
       }
     )
     error_message = "Only the staging master qualification job may authenticate with this audience."
