@@ -1,0 +1,37 @@
+# Platform bootstrap only. Do not grant the probe access to runtime credentials or other workloads.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: otm-staging
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: otm-ingress-qualification
+  namespace: otm-staging
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["otm-ingress-probe"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services"]
+    resourceNames: ["otm-edge"]
+    verbs: ["get", "create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: otm-ingress-qualification
+  namespace: otm-staging
+subjects:
+  - kind: User
+    name: "otm-staging-ingress:1447218976"
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: otm-ingress-qualification
+  apiGroup: rbac.authorization.k8s.io

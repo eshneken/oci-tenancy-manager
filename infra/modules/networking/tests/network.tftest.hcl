@@ -567,3 +567,27 @@ run "bastion_fits_smallest_supported_vcn" {
     error_message = "Bastion and database subnets must remain distinct in the smallest supported VCN."
   }
 }
+
+run "issuer_https_only" {
+  command = plan
+  variables { environment = "staging" }
+  assert {
+    condition = (
+      one(oci_core_network_security_group_security_rule.staging_oidc).network_security_group_id == oci_core_network_security_group.app["api"].id &&
+      one(oci_core_network_security_group_security_rule.staging_oidc).direction == "EGRESS" &&
+      one(oci_core_network_security_group_security_rule.staging_oidc).destination == "140.82.112.0/20" &&
+      one(oci_core_network_security_group_security_rule.staging_oidc).tcp_options[0].destination_port_range[0].min == 443 &&
+      one(oci_core_network_security_group_security_rule.staging_oidc).tcp_options[0].destination_port_range[0].max == 443
+    )
+    error_message = "Allow staging control plane access only to the reviewed issuer network on HTTPS."
+  }
+}
+
+run "production_without_staging_issuer" {
+  command = plan
+  variables { environment = "production" }
+  assert {
+    condition     = length(oci_core_network_security_group_security_rule.staging_oidc) == 0
+    error_message = "Production must not inherit staging deployment access."
+  }
+}

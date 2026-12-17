@@ -1197,7 +1197,18 @@ def test_workflow_contract(environment):
         "cancel-in-progress": False,
     }
     job = workflow["jobs"]["infrastructure"]
-    assert job["environment"] == environment and job["if"] == "github.ref == 'refs/heads/master'"
+    expected = "github.ref == 'refs/heads/master'"
+    if environment == "staging":
+        expected += (
+            " && !endsWith(inputs.operation, '-probe') && inputs.operation != 'close-admission'"
+        )
+        ingress = workflow["jobs"]["ingress"]
+        assert ingress["uses"] == "./.github/workflows/qualify-staging.yml"
+        assert ingress["if"] == (
+            "github.ref == 'refs/heads/master' && (endsWith(inputs.operation, '-probe')"
+            " || inputs.operation == 'close-admission')"
+        )
+    assert job["environment"] == environment and job["if"] == expected
     assert (
         job["permissions"] == {"contents": "read", "actions": "read", "id-token": "write"}
         and job["timeout-minutes"] == "${{ inputs.operation == 'apply' && 90 || 30 }}"
@@ -1226,7 +1237,16 @@ def test_workflow_contract(environment):
     )
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
     assert inputs["operation"]["options"] == (
-        ["plan", "verify-exchange", "verify-catalog", "apply"]
+        [
+            "plan",
+            "verify-exchange",
+            "verify-catalog",
+            "apply",
+            "deploy-probe",
+            "upgrade-probe",
+            "remove-probe",
+            "close-admission",
+        ]
         if environment == "staging"
         else ["plan", "apply"]
     )

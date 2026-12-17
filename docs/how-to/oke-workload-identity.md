@@ -21,9 +21,11 @@ inventory inspection. The third limits `TENANCY_INSPECT` to `GetTenancy` and
 `ListRegionSubscriptions`. These grants also apply when onboarding is disabled. Live hosted
 discovery and enrollment qualification remain pending. See the [API launcher](hosted-startup.md#api-and-worker-composition).
 
-Each composed infrastructure root passes its exact application-secrets Vault OCID from
-`module.secrets.custody` and the OKE cluster ID from `module.oke.cluster`. Terraform can then
-create the workload policy without a remote-state lookup or secret content.
+The production infrastructure source passes the exact application-secrets Vault OCID from
+`module.secrets.custody` and the OKE cluster ID from `module.oke.cluster`. The staging
+infrastructure-only root defers this binding to the [application rollout](staging-rollout.md).
+Verify the replacement cluster ID before granting staging access. No secret content is needed
+to create the policy.
 
 The module fixes the namespace and service account names. The sensitive `workload_vault_access`
 output preserves the existing API and worker fields and points both policy references to the

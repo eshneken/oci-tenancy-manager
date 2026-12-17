@@ -38,7 +38,12 @@ output "network" {
 
 # Exact version comes from Actions; image is resolved in staging or bound to its qualified record.
 module "oke" {
-  source                        = "../../../modules/oke"
+  source = "../../../modules/oke"
+  # Only this public source repository can request the staging qualification identity.
+  staging_ingress_oidc = {
+    repository    = "eshneken/oci-tenancy-manager"
+    repository_id = "1447218976"
+  }
   environment                   = "staging"
   compartment_ocid              = var.hosting_compartment_ocid
   network                       = module.network.network
