@@ -100,10 +100,8 @@ locals {
   workflow_grantee = local.workflow_grantees[var.environment]
   workflow_subject = local.workflow_subjects[var.environment]
 
-  # Preserve the deployed Default-domain policy. The staging exchange owns a separate root policy.
-  identity_policy_environments = (
-    var.environment == "development" ? ["development", "staging"] : [var.environment]
-  )
+  # Each bootstrap owns only its verified workflow's root grants.
+  identity_policy_environments = [var.environment]
   runtime_application_policy_scopes = {
     for environment in local.identity_policy_environments :
     environment => "${local.workflow_subjects[environment]}, target.compartment.id = '${var.tenancy_ocid}', target.policy.name = '${environment == "development" ? "otm-development-localapp" : "otm-${environment}-application"}'"
@@ -135,7 +133,7 @@ locals {
 resource "oci_identity_policy" "github_identity" {
   count          = length(local.identity_policy_environments) == 0 ? 0 : 1
   compartment_id = var.tenancy_ocid
-  name           = var.environment == "staging" ? "otm-staging-github-identity" : "otm-github-identity"
+  name           = var.environment == "production" ? "otm-github-identity" : "otm-${var.environment}-github-identity"
   description    = "Manage environment groups and provide optional domain administration for integrated applications"
   statements = concat(
     flatten([

@@ -266,11 +266,10 @@ though a projected OCI read returned them. An apparent policy update in such an 
 insufficient evidence of drift. Keep the pilot policies in place during the cutover.
 
 The compartment policy `otm-development-github-infrastructure` covers the Vault, key, state
-and reviewed plan objects. Development bootstrap owns the shared non-production
+and reviewed plan objects. Development bootstrap owns the development
 [tenancy-root identity policy](terraform-state-bootstrap.md#domain-owned-github-identity-policy)
-`otm-github-identity`. Use the same protected `atlas_sso.adopt_group_ocid` for the operator
-metadata check and workflow import. The read qualification left create/update and staging grants
-unchanged. Staging trust activation and dispatch remain held. Fresh-group reads before an
+`otm-development-github-identity`. Use the same protected `atlas_sso.adopt_group_ocid` for the operator
+metadata check and workflow import. The read qualification left development create and update grants intact. Fresh-group reads before an
 operator can pin the OCID remain unqualified. The
 [bounded client activation](#development-atlas-browser-client-activation) uses a separately
 authorized temporary domain role. Broad or durable SCIM write access remains unqualified.
