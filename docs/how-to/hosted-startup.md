@@ -77,7 +77,7 @@ application table-owner role. Effective grants still need staging validation. AP
 requires its narrowly scoped row-lock/update grants as well as reads; workers need queue access.
 The migration role must own the application schema without being a superuser or role/database creator.
 
-Staging database bootstrap requires the [inspection grants and administrator read checks](staging-pgadmin.md#database-bootstrap-checklist) after initial migration. Keep these separate from runtime startup.
+Bootstrap establishes [inspection grants](staging-pgadmin.md#database-bootstrap-checklist) before any tables exist. Each application deployment runs Alembic and verifies the grants before starting the application.
 
 The migration entry point is:
 

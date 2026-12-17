@@ -2,6 +2,7 @@
 
 Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.
 
+- [One-time database bootstrap](database-bootstrap.md) — staging procedure and production prerequisites.
 - [Staging application rollout plan](staging-rollout.md) — recommended order and acceptance criteria for hosted deployment and scheduling.
 
 - [External OCI tenancy import operator handoff](external-tenancy-import-operator.md) — invitation verification, bootstrap handoff and individual or shared owner mapping.
@@ -51,7 +52,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Employee offboarding with OCI associations](real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — reviewed child actions, partial completion and operator recovery.
 - [Hosted administrator runbooks](hosted-administration.md) — design-stage application, infrastructure, combined/settings updates and backup/restore procedures; implementation and staging walkthrough required before live use
 - [Terraform state bootstrap](terraform-state-bootstrap.md) — operator setup, [exchange rollover](terraform-state-bootstrap.md#github-exchange-client-rollout), [GitHub identity policy ownership](terraform-state-bootstrap.md#domain-owned-github-identity-policy), [named development workflow subject](terraform-state-bootstrap.md#named-development-workflow-subject), [runtime application policy delegation](terraform-state-bootstrap.md#runtime-application-policy-delegation), and [hosted reader-policy permissions](terraform-state-bootstrap.md#hosted-reader-policy-writes)
-- [Staging pgAdmin access](staging-pgadmin.md) — Bastion, TLS and [database bootstrap inspection grants](staging-pgadmin.md#database-bootstrap-checklist).
+- [Staging pgAdmin access](staging-pgadmin.md) — Bastion, TLS and [pre-migration inspection grants](staging-pgadmin.md#database-bootstrap-checklist).
 - [Network foundation](network-foundation.md) — subnet/routing/NSG source, private shared-input rendering and platform initialization; OKE/managed PostgreSQL and optional [held managed ingress](managed-ingress.md) source; live qualification pending
 - [Enhanced OKE and worker bootstrap](oke-foundation.md) — source-restricted public API, private E5 node/pod bindings, optional cloud-init via protected Environment variables and pending Falcon AMD64 qualification
 - [OKE traffic matrix](oke-network-traffic.md) — explicit control/CNI/DNS/egress rules, private FLB default and optional backend/health rules and pending job-specific admission

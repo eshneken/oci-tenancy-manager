@@ -34,7 +34,7 @@ resource "oci_identity_policy" "database_reader" {
   name           = "otm-staging-database-provisioning-read"
   description    = "Read initial database provisioning secrets only in the designated Vault"
   statements = [
-    "Allow group Default/${oci_identity_group.database_provisioners.name} to read secret-family in compartment otm-staging where target.vault.id = '${data.oci_kms_vault.database_provisioning[0].id}'",
+    var.database_workloads == null ? "Allow group Default/${oci_identity_group.database_provisioners.name} to read secret-family in compartment otm-staging where target.vault.id = '${data.oci_kms_vault.database_provisioning[0].id}'" : "Allow group Default/${oci_identity_group.database_provisioners.name} to read secret-family in compartment otm-staging where target.secret.id = '${data.oci_vault_secret.database_administrator[0].id}'",
     "Allow group Default/${oci_identity_group.database_provisioners.name} to read vaults in compartment otm-staging where target.vault.id = '${data.oci_kms_vault.database_provisioning[0].id}'",
   ]
   lifecycle { prevent_destroy = true }

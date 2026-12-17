@@ -1,0 +1,40 @@
+# Operator installs this temporary delegation only while provisioning the staging database.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: otm-staging-bootstrap
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: otm-staging-bootstrap
+  name: otm-database-bootstrap
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: otm-staging-bootstrap
+  name: otm-database-bootstrap
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    resourceNames: ["otm-database-bootstrap"]
+    verbs: ["get", "create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: otm-staging-bootstrap
+  name: otm-database-bootstrap
+subjects:
+  - kind: User
+    name: "otm-staging-ingress:1447218976"
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: otm-database-bootstrap
+  apiGroup: rbac.authorization.k8s.io

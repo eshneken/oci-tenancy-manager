@@ -1,14 +1,14 @@
 # Operator runbook
 
-Choose the task below and confirm the target environment before starting. The staging
-database instructions are for desktop pgAdmin, not production or the local simulator.
+Choose the task below and confirm the target environment before starting. The database bootstrap procedure covers staging and production readiness. Desktop pgAdmin instructions apply to staging.
 
-## Staging infrastructure
+## Hosted infrastructure
 
 Review the [staging application rollout plan](staging-rollout.md) for the proposed deployment sequence and acceptance checks.
 
 | Task | Procedure |
 | --- | --- |
+| Initialize an empty application database before the first release | [One-time database bootstrap](database-bootstrap.md) |
 | Connect to PostgreSQL, verify TLS or troubleshoot a refused connection | [Staging pgAdmin access through OCI Bastion](staging-pgadmin.md) |
 | Review an infrastructure change or reconcile an interrupted apply | [Infrastructure plans and applies](infrastructure-plans.md) |
 | Inspect current and future application tables with the existing administrator | [pgAdmin checks](staging-pgadmin.md#inspect-the-application-database) and [bootstrap checklist](staging-pgadmin.md#database-bootstrap-checklist) |

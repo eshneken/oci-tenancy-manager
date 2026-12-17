@@ -286,3 +286,147 @@ run "reject_database_vault_state" {
   }
   expect_failures = [data.oci_kms_vault.database_provisioning[0]]
 }
+
+run "database_routine" {
+  command = plan
+  variables {
+    database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding"
+    database_workloads = {
+      cluster_id        = "ocid1.cluster.oc1.iad.synthetic"
+      key_id            = "ocid1.key.oc1.iad.synthetic"
+      administrator_id  = "ocid1.vaultsecret.oc1.iad.synthetic"
+      bootstrap_enabled = false
+    }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_kms_vault.database_provisioning[0]
+    values          = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-database-provisioning", state = "ACTIVE" }
+  }
+
+  override_data {
+    override_during = plan
+    target          = data.oci_vault_secret.database_administrator[0]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.synthetic", secret_name = "otm-staging-database-admin", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging", vault_id = "ocid1.vault.oc1.iad.synthetic.binding", key_id = "ocid1.key.oc1.iad.synthetic" }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_containerengine_cluster.database_target[0]
+    values          = { name = "otm-staging", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["api"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.api" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["worker"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.worker" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["migration"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.migration" }
+  }
+
+  assert {
+    condition     = length(oci_identity_policy.database_workloads[0].statements) == 3 && alltrue([for role in ["api", "worker", "migration"] : length([for stmt in oci_identity_policy.database_workloads[0].statements : stmt if strcontains(stmt, "request.principal.namespace = 'otm-staging', request.principal.service_account = 'otm-${role}', target.secret.id = 'ocid1.vaultsecret.oc1.iad.${role}'")]) == 1]) && length([for stmt in oci_identity_policy.database_workloads[0].statements : stmt if strcontains(stmt, "request.principal.namespace = 'otm-staging-bootstrap'")]) == 0
+    error_message = "Each login belongs to one workload. Only the temporary bootstrap may read all four."
+  }
+}
+
+run "database_temporary" {
+  command = plan
+  variables {
+    database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding"
+    database_workloads = {
+      cluster_id        = "ocid1.cluster.oc1.iad.synthetic"
+      key_id            = "ocid1.key.oc1.iad.synthetic"
+      administrator_id  = "ocid1.vaultsecret.oc1.iad.synthetic"
+      bootstrap_enabled = true
+    }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_kms_vault.database_provisioning[0]
+    values          = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-database-provisioning", state = "ACTIVE" }
+  }
+
+  override_data {
+    override_during = plan
+    target          = data.oci_vault_secret.database_administrator[0]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.synthetic", secret_name = "otm-staging-database-admin", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging", vault_id = "ocid1.vault.oc1.iad.synthetic.binding", key_id = "ocid1.key.oc1.iad.synthetic" }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_containerengine_cluster.database_target[0]
+    values          = { name = "otm-staging", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["api"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.api" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["worker"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.worker" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["migration"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.migration" }
+  }
+
+  assert {
+    condition     = length(oci_identity_policy.database_workloads[0].statements) == 7 && alltrue([for role in ["api", "worker", "migration"] : length([for stmt in oci_identity_policy.database_workloads[0].statements : stmt if strcontains(stmt, "request.principal.namespace = 'otm-staging', request.principal.service_account = 'otm-${role}', target.secret.id = 'ocid1.vaultsecret.oc1.iad.${role}'")]) == 1]) && length([for stmt in oci_identity_policy.database_workloads[0].statements : stmt if strcontains(stmt, "request.principal.namespace = 'otm-staging-bootstrap'")]) == 4
+    error_message = "Each login belongs to one workload. Only the temporary bootstrap may read all four."
+  }
+}
+
+run "reject_foreign_database_admin" {
+  command = plan
+  variables {
+    database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding"
+    database_workloads = {
+      cluster_id        = "ocid1.cluster.oc1.iad.synthetic"
+      key_id            = "ocid1.key.oc1.iad.synthetic"
+      administrator_id  = "ocid1.vaultsecret.oc1.iad.synthetic"
+      bootstrap_enabled = true
+    }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_kms_vault.database_provisioning[0]
+    values          = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-database-provisioning", state = "ACTIVE" }
+  }
+
+  override_data {
+    override_during = plan
+    target          = data.oci_vault_secret.database_administrator[0]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.synthetic", secret_name = "foreign", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging", vault_id = "ocid1.vault.oc1.iad.synthetic.binding", key_id = "ocid1.key.oc1.iad.synthetic" }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_containerengine_cluster.database_target[0]
+    values          = { name = "otm-staging", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["api"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.api" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["worker"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.worker" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["migration"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.migration" }
+  }
+
+  expect_failures = [data.oci_vault_secret.database_administrator]
+}
