@@ -67,25 +67,28 @@ resource "oci_containerengine_cluster" "app" {
       iterator = trust
       content {
         is_open_id_connect_auth_enabled = true
-        issuer_url                      = "https://token.actions.githubusercontent.com"
-        client_id                       = "otm-staging-ingress"
-        username_claim                  = "repository_id"
-        username_prefix                 = "otm-staging-ingress:"
-        signing_algorithms              = ["RS256"]
-        dynamic "required_claims" {
-          for_each = {
-            repository_id    = trust.value.repository_id
-            environment      = "staging"
-            ref              = "refs/heads/master"
-            event_name       = "workflow_dispatch"
-            workflow_ref     = "${trust.value.repository}/.github/workflows/infra-staging.yml@refs/heads/master"
-            job_workflow_ref = "${trust.value.repository}/.github/workflows/qualify-staging.yml@refs/heads/master"
-          }
-          content {
-            key   = required_claims.key
-            value = required_claims.value
-          }
-        }
+        # OKE combines legacy required_claims into one literal value. Keep one rule per claim.
+        configuration_file = base64encode(yamlencode({
+          apiVersion = "apiserver.config.k8s.io/v1"
+          kind       = "AuthenticationConfiguration"
+          jwt = [{
+            issuer = {
+              url       = "https://token.actions.githubusercontent.com"
+              audiences = ["otm-staging-ingress"]
+            }
+            claimMappings = {
+              username = { claim = "repository_id", prefix = "otm-staging-ingress:" }
+            }
+            claimValidationRules = [for key, value in {
+              repository_id    = trust.value.repository_id
+              environment      = "staging"
+              ref              = "refs/heads/master"
+              event_name       = "workflow_dispatch"
+              workflow_ref     = "${trust.value.repository}/.github/workflows/infra-staging.yml@refs/heads/master"
+              job_workflow_ref = "${trust.value.repository}/.github/workflows/qualify-staging.yml@refs/heads/master"
+            } : { claim = key, requiredValue = value }]
+          }]
+        }))
       }
     }
     kubernetes_network_config { services_cidr = var.oke.services_cidr }
