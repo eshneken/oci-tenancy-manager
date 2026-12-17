@@ -126,7 +126,7 @@ def test_candidate_contract_rejections(fault):
     if fault == "repository":
         raw["repository"] = "other/atlas"
     elif fault == "platform":
-        raw["platform"] = "linux/amd64"
+        raw["platform"] = "linux/386"
     elif fault == "tag":
         raw["application"]["digest"] = "latest"
     elif fault == "image":
@@ -209,6 +209,7 @@ def marked_candidate(source):
     data.update(
         repository="eshneken/oci-tenancy-manager",
         source_sha=source,
+        platform="linux/arm64",
         publication_only_exception="CVE-2026-119586",
     )
     data["application"]["repository"] = "ghcr.io/" + data["repository"]
@@ -263,6 +264,7 @@ def test_sqlite_marker_preserves_staging_identity_checks():
         other = candidate().model_copy(
             update={
                 "source_sha": marked.source_sha,
+                "platform": marked.platform,
                 "publication_only_exception": marked.publication_only_exception,
             }
         )
@@ -282,3 +284,11 @@ def test_sqlite_marker_preserves_staging_identity_checks():
                 trusted_repository=marked.repository,
                 accepted_fingerprint=marked.fingerprint,
             )
+
+
+# Signed ARM64 exception evidence cannot be transferred to an AMD64 image.
+def test_reject_amd64_exception():
+    data = marked_candidate(SHA).model_dump()
+    data["platform"] = "linux/amd64"
+    with pytest.raises(ValidationError, match="RELEASE_EXCEPTION_PLATFORM_MISMATCH"):
+        ReleaseCandidate.model_validate(data)

@@ -1,4 +1,4 @@
-"""Build/scan/publish one native ARM64 candidate; no OCI access or deployment authority."""
+"""Build/scan/publish one native AMD64 candidate; no OCI access or deployment authority."""
 
 import argparse
 import hashlib
@@ -20,7 +20,6 @@ from run_container_smoke import SCANNER, reviewed_findings
 
 from otm.artifact_release import (
     BUNDLE_FILES,
-    SQLITE_EXCEPTION_REPOSITORY,
     ReleaseCandidate,
     ReleaseImage,
     validate_checkpoint,
@@ -161,16 +160,9 @@ def scan_image(tag, output, role):
     ):
         raise ValueError("RELEASE_SCAN_COVERAGE_REQUIRED")
     accepted = reviewed_findings(report, datetime.now(UTC))
+    # A legacy ARM smoke-test allowance can never authorize an E5 release.
     if accepted:
-        if (
-            role != "application"
-            or os.environ.get("GITHUB_REPOSITORY") != SQLITE_EXCEPTION_REPOSITORY
-        ):
-            print(
-                json.dumps({"blocked_findings": len(accepted), "advisories": accepted})
-            )
-            raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
-        print(json.dumps({"publication_only_exception": accepted}))
+        raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
     sbom = output / (role + ".cdx.json")
     stage("generate-sbom")
     command([*base, "--format", "cyclonedx", "--output", "/scan/" + sbom.name])
@@ -181,7 +173,7 @@ def scan_image(tag, output, role):
         or not inventory.get("components")
     ):
         raise ValueError("RELEASE_SBOM_REQUIRED")
-    return digest(sbom.read_bytes()), accepted
+    return digest(sbom.read_bytes())
 
 
 # A committed archive excludes local/untracked files before Docker's additional deny-default filter.
@@ -260,7 +252,7 @@ def build(output, checkpoint):
                 "build",
                 "--pull",
                 "--platform",
-                "linux/arm64",
+                "linux/amd64",
                 "--label",
                 "org.opencontainers.image.source=https://github.com/" + repository,
                 "--label",
@@ -276,12 +268,12 @@ def build(output, checkpoint):
         architecture = command(
             ["docker", "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", tag]
         )
-        if architecture != "linux/arm64":
-            raise ValueError("RELEASE_ARM64_REQUIRED")
+        if architecture != "linux/amd64":
+            raise ValueError("RELEASE_AMD64_REQUIRED")
         stage("verify-installed-contract")
         if role == "application" and installed_contract(tag) != expected_contract:
             raise ValueError("RELEASE_INSTALLED_CONTRACT_MISMATCH")
-        sbom_hash, accepted = scan_image(tag, output, role)
+        sbom_hash = scan_image(tag, output, role)
         # Scan before publishing; a later failure leaves no complete candidate.
         stage("push-ghcr")
         command(["docker", "push", tag])
@@ -309,7 +301,6 @@ def build(output, checkpoint):
         build_run_id=run_id,
         build_attempt=attempt,
         application=identities["application"],
-        publication_only_exception=accepted[0] if accepted else None,
         deployment_source_sha256=digest(bundle),
         schema_revision=expected_contract["schema_revision"],
         settings_schema_sha256=settings_hash,

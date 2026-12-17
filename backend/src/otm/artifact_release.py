@@ -1,4 +1,4 @@
-"""Immutable ARM64 release identities; matching evidence never authenticates its source."""
+"""Immutable OCI release identities; matching evidence never authenticates its source."""
 
 import hashlib
 import json
@@ -51,8 +51,8 @@ class ReleaseCandidate(Contract):
     build_run_id: Annotated[int, Field(ge=1)]
     # Retry number within this publishing run; retry artifacts always receive a distinct ID.
     build_attempt: Annotated[int, Field(ge=1)]
-    # One native architecture in V1; no unqualified multiarch index or amd64 substitution.
-    platform: Literal["linux/arm64"] = "linux/arm64"
+    # New releases target E5. Preserve signed ARM64 descriptors for the pre-cutover probe.
+    platform: Literal["linux/amd64", "linux/arm64"] = "linux/amd64"
     # Application installed once and used for API, workers, migration and maintenance commands.
     application: ReleaseImage
     # Exact deterministic public deployment-source archive; private environment renders differ.
@@ -68,6 +68,8 @@ class ReleaseCandidate(Contract):
     # Prevent image repository substitution at artifact boundaries.
     @model_validator(mode="after")
     def exact_images(self):
+        if self.publication_only_exception is not None and self.platform != "linux/arm64":
+            raise ValueError("RELEASE_EXCEPTION_PLATFORM_MISMATCH")
         if self.application.repository != "ghcr.io/" + self.repository:
             raise ValueError("RELEASE_ARTIFACT_SCOPE_MISMATCH")
         return self

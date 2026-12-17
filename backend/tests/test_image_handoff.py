@@ -19,9 +19,9 @@ def cluster():
         "kubernetes_version": "v1.37.1",
         "endpoints": {"private_endpoint": "synthetic-private-endpoint"},
         "image_selection": {
-            "image_ocid": "ocid1.image.oc1.iad.syntheticarmimage",
+            "image_ocid": "ocid1.image.oc1.iad.syntheticx86image",
             "kubernetes_version": "v1.37.1",
-            "architecture": "AARCH64",
+            "architecture": "X86_64",
             "os_major": "8",
         },
     }
@@ -52,7 +52,7 @@ def test_selection_only_private_handoff(tmp_path, cluster):
         ("image_ocid", "ocid1.image.oc1.iad." + "a" * 256),
         ("image_ocid", None),
         ("image_ocid", "$(false)"),
-        ("architecture", "X86_64"),
+        ("architecture", "AARCH64"),
         ("os_major", "9"),
         ("selection_version", "v1.37.0"),
         ("unexpected", "private-field"),

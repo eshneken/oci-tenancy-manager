@@ -10,7 +10,21 @@ For version variables, automatic image resolution and exact staging selection, u
 
 ## Cluster and worker configuration
 
-`infra/modules/oke` creates one `ENHANCED_CLUSTER` and one managed `VM.Standard.A1.Flex` node pool.
+The shared hosted defaults are three E5 Flex workers with 1 OCPU (two vCPUs) and 8 GiB each.
+Both roots use identical sizing for promotion. Development has no managed node pool.
+For the A1 migration review the existing pool update, its new workers name, exact x86 image,
+IMDSv2 requirement and unchanged private bootstrap. The change from zero to `0%` unavailable
+requests instance replacement with a one-node surge through OCI provider 9.15. Verify the
+cycling work request and each instance independently. A changed pool template alone is insufficient.
+
+Before cycling, remove the disposable ARM probe through its workflow after operator inspection.
+Retain the Service. After cycling require all three nodes Ready on `linux/amd64`, one per AD,
+with the reviewed image, E5 sizing, legacy metadata disabled and sensor verified. Verify a signed
+AMD64 release and update the probe digest binding before redeploying. Keep the old ARM artifacts
+for inspection only once E5 is active. Stop on failed drain or health checks.
+
+
+`infra/modules/oke` creates one `ENHANCED_CLUSTER` and one managed `VM.Standard.E5.Flex` node pool.
 The Kubernetes API endpoint has a public IP, uses the API subnet and attaches both API and
 deployment NSGs. Its subnet uses the internet gateway without a service-gateway route, avoiding
 OCI's documented asymmetric-routing problem on public subnets. Nodes and pods attach their exact
@@ -32,7 +46,7 @@ The `oke` configuration otherwise has these fields, requiring staging qualificat
 | `node_os_major` | Explicit Oracle Linux major `8` or `9`. Staging defaults to `9`. Production uses the major recorded in its approved staging image handoff. |
 | `availability_domains` | Required 1–3 distinct tenancy-specific AD names, checked against discovery; each placement includes all three fault domains |
 | `node_count` | Integer3–9, default3; node distribution/capacity and one-node-loss behavior require live tests |
-| `node_ocpus` | Integer1–8 per node, default2 |
+| `node_ocpus` | Integer1–8 per node, default1 |
 | `node_memory_gib` | RAM8–64GiB per node, default8, constrained to at most64GiB/OCPU |
 | `boot_volume_gib` | Integer50–500GiB per node, default50; OS/images only, not the managed database |
 | `max_pods_per_node` | Integer1–31, default31; pod subnet must accommodate the whole pool plus one surge node and reserved addressing |
@@ -42,13 +56,13 @@ Cluster options use the pinned OCI region and omit the optional compartment filt
 options use the same region and the approved hosting compartment. The hosted workflow grant
 permits compartment inspection for that exact catalog operation. Availability-domain discovery
 and resource operations also use the hosting compartment. Cluster options must include the
-selected patch and VCN-native CNI. Node-pool options filter the exact version and ARM architecture.
-Compute verifies A1, the Oracle Linux major and available state.
+selected patch and VCN-native CNI. Node-pool options filter the exact version and x86_64 architecture.
+Compute verifies E5, the Oracle Linux major and available state.
 The unique newest eligible image is resolved by parsed creation timestamp. Missing/malformed/ambiguous
 catalogs fail closed. Production requires the whole staging-qualified selection and revalidates
 eligibility instead of silently choosing a newer image. Preserve the approved saved plan. See the
 [selection algorithm and provenance boundary](platform-versions.md) for the exact contract.
-These capability checks do not establish GA status, Falcon compatibility, image hardening or A1
+These capability checks do not establish GA status, Falcon compatibility, image hardening or E5
 capacity. Review [supported OKE versions](https://docs.oracle.com/en-us/iaas/Content/ContEng/Concepts/contengaboutk8sversions.htm)
 at qualification time; no live discovery was performed during this source checkpoint.
 
@@ -84,8 +98,8 @@ pre-authenticated Object Storage URL is a bearer credential; keep its scope/expi
 do not publish it. The reference installer supplied privately is not copied, fetched or executed by
 this implementation.
 
-**The sensor's ARM64 support is unknown.** Before deploying application workloads, qualify the
-private installer and sensor on A1 with the pinned OKE image/kernel; verify service startup,
+**The sensor's x86_64 support is unknown.** Before deploying application workloads, qualify the
+private installer and sensor on E5 with the pinned OKE image/kernel; verify service startup,
 management-console registration, health and recreation on replacement nodes. An OKE Ready node
 does not prove Falcon is healthy. The supplied reference sequence starts OKE before sensor setup,
 so a node may join before installation finishes. Staging acceptance must account for that interval;

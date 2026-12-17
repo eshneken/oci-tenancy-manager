@@ -14,7 +14,7 @@ output "cluster" {
     image_selection = {
       image_ocid         = try(local.selected_image.id, null)
       kubernetes_version = var.oke.kubernetes_version
-      architecture       = "AARCH64"
+      architecture       = "X86_64"
       os_major           = var.oke.node_os_major
     }
   }

@@ -104,7 +104,7 @@ def pod_spec(image, settings_name, role, workload_region=None):
             "fsGroupChangePolicy": "OnRootMismatch",
             "seccompProfile": {"type": "RuntimeDefault"},
         },
-        "nodeSelector": {"kubernetes.io/os": "linux", "kubernetes.io/arch": "arm64"},
+        "nodeSelector": {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"},
         "terminationGracePeriodSeconds": 300 if role == "worker" else 120,
         "containers": [container],
         "volumes": [

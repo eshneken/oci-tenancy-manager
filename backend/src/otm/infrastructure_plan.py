@@ -906,7 +906,7 @@ def staging_catalog_checks(credentials, target, compartment, version):
                 "node_pool_option_id": "all",
                 "compartment_id": compartment,
                 "node_pool_k8s_version": version,
-                "node_pool_os_arch": "AARCH64",
+                "node_pool_os_arch": "X86_64",
                 "should_list_all_patch_versions": True,
             },
         ),

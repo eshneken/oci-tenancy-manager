@@ -17,12 +17,12 @@ data "oci_containerengine_node_pool_option" "supported" {
   node_pool_option_id            = "all"
   compartment_id                 = var.compartment_ocid
   node_pool_k8s_version          = var.oke.kubernetes_version
-  node_pool_os_arch              = "AARCH64"
+  node_pool_os_arch              = "X86_64"
   should_list_all_patch_versions = true
   lifecycle {
     postcondition {
-      condition     = contains(coalesce(self.shapes, []), "VM.Standard.A1.Flex") && length([for source in coalesce(self.sources, []) : source.image_id if source.source_type == "IMAGE"]) > 0
-      error_message = "A1 and at least one image source must be available for the selected Kubernetes version and ARM architecture."
+      condition     = contains(coalesce(self.shapes, []), "VM.Standard.E5.Flex") && length([for source in coalesce(self.sources, []) : source.image_id if source.source_type == "IMAGE"]) > 0
+      error_message = "E5 and at least one image source must be available for the selected Kubernetes version and x86_64 architecture."
     }
   }
 }
@@ -120,9 +120,9 @@ resource "oci_containerengine_cluster" "app" {
 resource "oci_containerengine_node_pool" "workers" {
   compartment_id     = var.compartment_ocid
   cluster_id         = oci_containerengine_cluster.app.id
-  name               = "${local.name}-arm"
+  name               = "${local.name}-workers"
   kubernetes_version = var.oke.kubernetes_version
-  node_shape         = "VM.Standard.A1.Flex"
+  node_shape         = "VM.Standard.E5.Flex"
   freeform_tags      = local.tags
   # Sensitive marks both script and derived base64 private in normal plans, not encrypted in state.
   node_metadata = merge({
@@ -162,7 +162,9 @@ resource "oci_containerengine_node_pool" "workers" {
     is_node_cycling_enabled = true
     cycle_modes             = ["INSTANCE_REPLACE"]
     maximum_surge           = "1"
-    maximum_unavailable     = "0"
+    # OCI provider 9.15 sends cycling details only on a nested change. Express zero as
+    # a percentage to request instance replacement on the A1 to E5 transition.
+    maximum_unavailable = "0%"
   }
   node_eviction_node_pool_settings {
     eviction_grace_duration              = "PT30M"

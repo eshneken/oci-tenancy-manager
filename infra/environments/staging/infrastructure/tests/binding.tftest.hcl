@@ -10,16 +10,16 @@ mock_provider "oci" {
     defaults = { kubernetes_versions = ["v1.37.1"], cluster_pod_network_options = [{ cni_type = "OCI_VCN_IP_NATIVE" }] }
   }
   mock_data "oci_containerengine_node_pool_option" {
-    defaults = { shapes = ["VM.Standard.A1.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", source_name = "Synthetic OKE ARM", source_type = "IMAGE" }] }
+    defaults = { shapes = ["VM.Standard.E5.Flex"], sources = [{ image_id = "ocid1.image.oc1.iad.syntheticx86image", source_name = "Synthetic OKE x86_64", source_type = "IMAGE" }] }
   }
   mock_data "oci_identity_availability_domains" {
     defaults = { availability_domains = [{ name = "synthetic:US-ASHBURN-AD-1", id = "ad-synthetic-1", compartment_id = "ocid1.tenancy.oc1..synthetic" }, { name = "synthetic:US-ASHBURN-AD-2", id = "ad-synthetic-2", compartment_id = "ocid1.tenancy.oc1..synthetic" }, { name = "synthetic:US-ASHBURN-AD-3", id = "ad-synthetic-3", compartment_id = "ocid1.tenancy.oc1..synthetic" }] }
   }
   mock_data "oci_core_image" {
-    defaults = { id = "ocid1.image.oc1.iad.syntheticarmimage", operating_system = "Oracle Linux", operating_system_version = "9", state = "AVAILABLE", time_created = "2026-11-13T10:00:00Z" }
+    defaults = { id = "ocid1.image.oc1.iad.syntheticx86image", operating_system = "Oracle Linux", operating_system_version = "9", state = "AVAILABLE", time_created = "2026-11-13T10:00:00Z" }
   }
   mock_data "oci_core_image_shapes" {
-    defaults = { image_shape_compatibilities = [{ image_id = "ocid1.image.oc1.iad.syntheticarmimage", shape = "VM.Standard.A1.Flex" }] }
+    defaults = { image_shape_compatibilities = [{ image_id = "ocid1.image.oc1.iad.syntheticx86image", shape = "VM.Standard.E5.Flex" }] }
   }
   mock_data "oci_psql_shapes" {
     defaults = { shape_collection = [{ items = [{
@@ -74,6 +74,10 @@ variables {
 }
 run "fixed_environment_network" {
   command = plan
+  assert {
+    condition     = var.oke.node_count == 3 && var.oke.node_ocpus == 1 && var.oke.node_memory_gib == 8
+    error_message = "Hosted promotion requires matching three-worker E5 sizing."
+  }
   assert {
     condition     = data.oci_objectstorage_namespace.target.compartment_id == null
     error_message = "Read the caller's namespace without requiring cross-tenancy lookup permission."

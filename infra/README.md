@@ -1,7 +1,7 @@
 # Terraform infrastructure
 
 The implementation supplies the **state-bucket bootstrap, network, Enhanced OKE, managed PostgreSQL and Vault custody source**. Staging
-and production use separate roots and separate tenancies. Optional [held managed gateway source](../docs/how-to/managed-ingress.md) and scoped workload Vault-read IAM are implemented. Held [plan/review/apply workflow/federation source](../docs/how-to/infrastructure-plans.md) is implemented; activation, live apply qualification and application deployment/promotion remain separate. A reviewed hosted platform apply can create managed ARM nodes with launch metadata that explicitly disables IMDSv1. The held hosted source is covered by local mock checks.
+and production use separate roots and separate tenancies. Optional [held managed gateway source](../docs/how-to/managed-ingress.md) and scoped workload Vault-read IAM are implemented. Held [plan/review/apply workflow/federation source](../docs/how-to/infrastructure-plans.md) is implemented; activation, live apply qualification and application deployment/promotion remain separate. A reviewed hosted platform apply can create managed E5 nodes with launch metadata that explicitly disables IMDSv1. The held hosted source is covered by local mock checks.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -16,7 +16,7 @@ and production use separate roots and separate tenancies. Optional [held managed
 | `modules/github-environment/` | GitHub reviewer/deployment controls and protected inputs |
 | `modules/secret-foundation/` | Two Vaults and software-protected AES-256 keys in the existing hosting compartment and exact Vault-ID reader policy |
 | `modules/postgresql/` | Private two-node managed PostgreSQL, pinned Vault provisioning references, backup/PITR intent and replacement guard |
-| `modules/oke/` | Enhanced cluster, public source-restricted API, private ARM pool and sensitive operator cloud-init |
+| `modules/oke/` | Enhanced cluster, public source-restricted API, private E5 pool and sensitive operator cloud-init |
 | `modules/networking/` | VCN, five disjoint regional subnets, gateways/routes, closed security lists and service NSGs |
 
 The environment label is a guard against a mislabeled input, **not authorization or proof that a
@@ -110,7 +110,7 @@ Both hosted infrastructure roots require explicit `oke` OS/placement. The workfl
 script bytes; keep the script and credential-bearing installer URLs outside source and logs.
 Normal plans redact the base64 `user_data`, but saved state/plans and node metadata retain it.
 Review the [complete OKE inputs/bootstrap procedure](../docs/how-to/oke-foundation.md),
-[traffic matrix](../docs/how-to/oke-network-traffic.md) and pending ARM64 Falcon checks before live use.
+[traffic matrix](../docs/how-to/oke-network-traffic.md) and pending x86_64 Falcon checks before live use.
 
 ## Protected platform version inputs
 
@@ -118,7 +118,7 @@ Review the [complete OKE inputs/bootstrap procedure](../docs/how-to/oke-foundati
 The deployment plan sets both environments to OKE `v1.37.1` and PostgreSQL `18`.
 The [version renderer and selection guide](../docs/how-to/platform-versions.md) supply the required
 flat `oke_kubernetes_version` and `postgresql_version` inputs through private tfvars. OKE derives its
-unique newest compatible image from exact version/ARM options and A1/OS image metadata. Production
+unique newest compatible image from exact version/X86_64 options and E5/OS image metadata. Production
 requires the whole trusted staging selection (`qualified_node_image`); it never silently advances
 that image during promotion. Provider lookups still require live qualification. The major input now reaches the managed database resource; no live DB was provisioned or upgraded here.
 The offline `python -m otm.image_handoff` command converts the accepted staging cluster output into
@@ -225,6 +225,6 @@ private storage, job cleanup and actual apply remain live qualification. The app
 authenticates the exact successful GitHub producer run/attempt/job logs, matches private inputs and
 reviewed binary hash, and conditionally consumes the producer plan once. Production requires its own
 plan, same-source successful staging apply, manual test confirmation, explicit shared-field parity,
-qualified ARM image and production approval. Failed/interrupted apply requires investigation and a
+qualified E5 image and production approval. Failed/interrupted apply requires investigation and a
 fresh plan; native failed-backend state is best-effort retained privately for manual repair only.
 The permanent attempt marker is never removed. No live OCI or saved Atlas change is claimed.

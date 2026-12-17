@@ -23,7 +23,7 @@ independent recovery access. This manifest does not itself authorize live resour
 | Atlas administrator SSO and onboarding | [8445 smoke test and staged qualification](#atlas-administrator-sso-and-onboarding). | Pending hosted qualification |
 | App source allowlist | [Shared ingress contract](../engineering-design/06-platform-and-delivery.md#shared-inbound-source-allowlist--13-november-2026): permit HTTPS from each approved range/host and deny unapproved sources for UI and API. Inspect all NSG/security-list/controller rules for broad unions; reject missing/invalid input and ensure no alternate endpoint, NodePort, IPv6 or forwarded-header bypass. Qualify shared recovery-console propagation and lockout-safe updates independently. Network/allowlist and optional managed ingress source are implemented; full deployment/activation and effective live enforcement remain Pending. | Pending |
 | Network foundation | [Source and operator procedure](#network-foundation): actual private subnet flags, closed default/attached lists, routing/service prefix, deployment runner reachability, pod-to-database NSG identity and state separation. | Pending |
-| Enhanced OKE and private worker bootstrap | [Cluster, launch metadata, sensor and public-API qualification](#enhanced-oke-and-worker-bootstrap). ARM64 sensor compatibility is unknown and must be established before application deployment. | Pending |
+| Enhanced OKE and private worker bootstrap | [Cluster, launch metadata, sensor and public-API qualification](#enhanced-oke-and-worker-bootstrap). AMD64 sensor compatibility is unknown and must be established before application deployment. | Pending |
 | Secret version retention and cleanup | [Cleanup qualification](#secret-version-retention-and-cleanup): exact binding/IAM, keep-five retention, protected versions, conditional scheduling, quota pressure and actual purge. | Pending |
 | Single hosting compartment input | [Placement/input qualification](#single-hosting-compartment-input): environment variable origin, tenancy/ancestry, all-resource placement and fail-closed targeting. | Pending |
 | Vault custody foundation | [Vault/IAM qualification](#vault-custody-foundation): Vault-conditioned access isolation, group scope, OCI-side generation, key custody/rotation and actual provisioning. | Pending |
@@ -153,9 +153,9 @@ OCI option/Compute intersection; no live image or database upgrade was qualified
 
 - Verify Actions environment values reach exactly their fixed staging/production roots as strings.
   Rejected/missing/floating/malformed pins must not create a candidate or obtain deployment authority.
-- Query actual version/AARCH64/shape/OS options in Ashburn and verify the resolved image is the
+- Query actual version/X86_64/shape/OS options in Ashburn and verify the resolved image is the
   newest approved eligible image, with a correct timestamp and no architecture/OS fallback.
-- Apply the exact reviewed saved staging plan and qualify actual ARM image/kernel, CNI, metadata,
+- Apply the exact reviewed saved staging plan and qualify actual AMD64 image/kernel, CNI, metadata,
   Falcon health and application workloads. A fresh plan selecting a new image needs new acceptance.
 - Retain the whole selected image/version/architecture/OS record with trusted source/acceptance
   evidence. Verify artifact provenance before production credentials; raw JSON agreement is not proof.
@@ -173,8 +173,8 @@ OCI option/Compute intersection; no live image or database upgrade was qualified
 Status: **Pending**. [OKE/bootstrap source procedure](oke-foundation.md) and
 [traffic matrix](oke-network-traffic.md) are mock-tested intent, not live enforcement evidence.
 
-- Qualify the newest approved regional GA patch, exact version/ARM-filtered OKE image, OS/kernel,
-  A1 availability and AD/fault-domain placement. Reject unavailable pins, never substitute silently.
+- Qualify the newest approved regional GA patch, exact version/x86_64-filtered OKE image, OS/kernel,
+  E5 availability and AD/fault-domain placement. Reject unavailable pins, never substitute silently.
 - Provision only after explicit approval, with operator-reviewed private script and scoped IAM.
   Confirm `areLegacyImdsEndpointsDisabled=true` on every launched/replacement compute instance;
   verify IMDSv1 refusal, IMDSv2 availability, private node/pod VNICs and exact NSG attachments.
@@ -183,7 +183,7 @@ Status: **Pending**. [OKE/bootstrap source procedure](oke-foundation.md) and
   remain closed, API IGW-only routing, private node/pod routing and no IPv6/public workload bypass.
 - Exercise node/pod registration, CNI, in-cluster DNS, kubelet inspection, OCI service access,
   HTTPS registries/API/installer access and PMTU. Read back the effective NSG/security-list union.
-- **Falcon ARM64 compatibility is unknown.** Validate the private installer and sensor against A1,
+- **Falcon AMD64 compatibility is unknown.** Validate the private installer and sensor against E5,
   the exact OKE image/kernel and required prerequisites. Confirm sensor service health, registration
   and policy before application workloads; repeat for each replacement node. A Ready node alone is
   insufficient. The reference bootstraps OKE before installing the sensor; account for that interval.
@@ -247,7 +247,7 @@ No OKE, database, federation or live state migration is implemented by this boot
 | Planned live scenario | Steps / expected outcome | Status |
 | --- | --- | --- |
 | Tenancy/identity/state isolation | Provision separate staging and production parent/child populations and hosting resources in Ashburn. Prove staging credentials cannot access production OCI/Kubernetes/DB/Vault/state resources, and production jobs do not load staging credentials. Validate per-environment trust subjects, approvals, private registry pulls, target preflights and mandatory staging email override / production override rejection. | Pending |
-| Exact artifact promotion and negative gates | Build/attest one ARM release, deploy it to staging and complete applicable acceptance. Promote by release ID and confirm production uses the same image/platform and deployment-bundle identities, without rebuild. Reject arbitrary or mismatched source/run/artifacts, failed/incomplete acceptance, mutable-tag substitution, changed unreviewed inputs and wrong tenancy. Re-scan before promotion and reject newly blocking CVEs. Old candidate results cannot qualify another candidate. | Pending |
+| Exact artifact promotion and negative gates | Build/attest one AMD64 release, deploy it to staging and complete applicable acceptance. Promote by release ID and confirm production uses the same image/platform and deployment-bundle identities, without rebuild. Reject arbitrary or mismatched source/run/artifacts, failed/incomplete acceptance, mutable-tag substitution, changed unreviewed inputs and wrong tenancy. Re-scan before promotion and reject newly blocking CVEs. Old candidate results cannot qualify another candidate. | Pending |
 | Separate infrastructure/settings release and rollback | Qualify the same Terraform/module/provider-lock revision in staging, then generate/review a separate production plan against isolated state and inputs. Re-plan on drift; never reuse staging plans. Qualify settings changes using the deployed image and separately validated production profile. Verify per-environment serialization, migration/worker drain, compatibility, post-deploy smoke and rollback to a previously qualified digest without DB/OCI replay. | Pending |
 | Administrator runbook walkthrough | After workflows and controls exist, an administrator other than the author follows the [hosted runbooks](hosted-administration.md) for application-only, infrastructure-only, combined and settings updates, manual backup and isolated restore without undocumented assistance. Replace proposed entry points with actual links/inputs/results; verify stop/recovery paths, irreversible-version handling and credential deadlines. Record observed duration, downtime, gaps and restricted evidence before go-live. | Pending |
 
@@ -670,7 +670,7 @@ retirement-proof and SQL projection experiments were removed following the owner
 Status: **Pending**. The [disabled workload bundle](kubernetes-workloads.md) is source/schema-tested,
 not an active hosted application. No cluster, hosted runtime or migration command is composed yet.
 
-- Validate the actual selected OKE API version and Restricted Pod Security admission; qualify ARM64
+- Validate the actual selected OKE API version and Restricted Pod Security admission; qualify AMD64
   digest/pull identity and node resource/surge/loss headroom. Confirm API/worker/migration use the
   exact accepted image and environment-specific namespaces/settings.
 - Qualify named OCI workload identities, Vault custody, registry pulls, role-specific Kubernetes
@@ -692,7 +692,7 @@ not an active hosted application. No cluster, hosted runtime or migration comman
 ### Selected OKE 1.37.1 qualification
 
 The initial target is `v1.37.1` for staging and production. Before applying in `us-ashburn-1`,
-confirm the exact patch in the regional catalog and resolve the compatible ARM64 OKE image.
+confirm the exact patch in the regional catalog and resolve the compatible AMD64 OKE image.
 Qualify the add-ons, CNI and Falcon sensor on that image in staging, then use the accepted
 image selection in the separate production plan. Live qualification remains Pending.
 For future load balancers, explicitly size bandwidth and keep TLS Secret references in the same
@@ -813,7 +813,7 @@ passed; unexercised variants and the remaining hosted/OCI boundaries are Pending
 
 - Qualify the protected-master Checkpoint follow-on with exact standard SHA context and independent
   run/five-job API validation. Deny forks/PR/manual/spoofed runs, stale source and partial job evidence.
-- On the actual native ARM runner, build each application image once, inspect architecture/installed
+- On the actual native AMD64 runner, build each application image once, inspect architecture/installed
   migration/settings contract, scan saved image bytes with OS/language coverage and produce SBOMs.
   Reject high or critical application findings.
 - Verify GHCR tag-to-digest/manifest identity and permissions, standard image/descriptor/public-source
@@ -827,7 +827,7 @@ passed; unexercised variants and the remaining hosted/OCI boundaries are Pending
   four public files upload, 90-day retention, no sensitive logs/config/image archives and separately
   retained long-term descriptor/archive/SBOM/verified-attestation custody. Missing evidence blocks use;
   never silently rebuild under old acceptance.
-- Qualify private OCI ARM pulls, registry credentials/rotation, actual staging deployment/render/schema
+- Qualify private OCI AMD64 pulls, registry credentials/rotation, actual staging deployment/render/schema
   compatibility and trusted acceptance records. Verify production selects the exact accepted candidate
   without rebuild and rejects fingerprint/source/platform/artifact substitution. These deployment and
   authenticated acceptance workflows are not implemented by the current content-matching helper.
@@ -855,7 +855,7 @@ and the local operator's development browser-client test retain their separate e
 | Least privilege and disclosure | Deny cross-environment state/plans, unrelated application secrets, trust administration and unapproved resource changes. Qualify separately enabled apply authority and plan-only read boundary. Confirm no token, PEM, cloud-init, raw plan/resource attributes or provider errors in public logs/artifacts. Check actual runner cancellation/loss cleanup separately from normal Python cleanup. | Pending |
 | Reviewed own-environment plan | Privately inspect the exact binary with pinned source/toolchain. Authenticate its hash through successful exact GitHub run/attempt/single-job logs, then match receipt/current inputs/operator-reviewed digest. Reject unavailable logs, changed attempts, wrong source/hash/root and stale Terraform state. Production never accepts staging's binary plan. | Pending |
 | Single apply attempt and failed-backend recovery | Prove conditional marker creation permits one consuming attempt per producer plan across reruns/concurrent jobs. Interrupt before/after provider mutation and during backend persistence; marker remains. Privately retain native errored.tfstate best effort; retention failure remains a failed apply. Investigate/reconcile manually, generate/review a fresh plan and never automatically replay, push state, force-unlock or clear the marker. | Pending |
-| Staging-first production and parity | Apply staging successfully, perform required tests and explicitly confirm them before protected production approval. Reject missing/false confirmation, failed/wrong staging run/component/source, changed whitelisted sizing/version/placement/ingress fields and mismatched qualified or applied ARM image. Review non-whitelisted environment differences independently; no automated staging-test proof is claimed. | Pending |
+| Staging-first production and parity | Apply staging successfully, perform required tests and explicitly confirm them before protected production approval. Reject missing/false confirmation, failed/wrong staging run/component/source, changed whitelisted sizing/version/placement/ingress fields and mismatched qualified or applied AMD64 image. Review non-whitelisted environment differences independently; no automated staging-test proof is claimed. | Pending |
 | Apply identity lifetime and bounds | Qualify GitHub CLI 2.104.0+, own-environment backend/provider identity, 90-minute apply job, 120-minute issued session and shared 75-minute Terraform budget under representative latency. Expiry/interruption remains failed/uncertain with no refresh fallback or replay; plan bounds remain 30/60/20 minutes. | Pending |
 
 

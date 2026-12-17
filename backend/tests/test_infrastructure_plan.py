@@ -354,8 +354,8 @@ def test_render_operator_image_pin(tmp_path, environment):
     inputs = module.context(environment, "infrastructure", values)
     key = "OTM_STAGING_QUALIFIED_NODE_IMAGE"
     pin = {
-        "image_ocid": "ocid1.image.oc1.iad.syntheticarmimage",
-        "image_name": "Oracle-Linux-9.8-aarch64-2026.10.16-0-OKE-1.37.1-1234",
+        "image_ocid": "ocid1.image.oc1.iad.syntheticx86image",
+        "image_name": "Oracle-Linux-9.8-2026.10.16-0-OKE-1.37.1-1234",
         "kubernetes_version": "v1.37.1",
     }
     values[key] = json.dumps(pin)
@@ -365,7 +365,7 @@ def test_render_operator_image_pin(tmp_path, environment):
         assert "operator_qualified_node_image" not in staged
         return
     assert staged["operator_qualified_node_image"] == pin
-    pin["image_ocid"] = "ocid1.image.oc1.iad.otherarmimage"
+    pin["image_ocid"] = "ocid1.image.oc1.iad.otherx86image"
     values[key] = json.dumps(pin)
     changed = tmp_path / "changed"
     changed.mkdir()
@@ -1102,7 +1102,7 @@ def test_staging_catalog_checks_hide_private_oci_details(monkeypatch, tmp_path):
         node_pool_option_id="all",
         compartment_id=COMPARTMENT,
         node_pool_k8s_version="v1.37.1",
-        node_pool_os_arch="AARCH64",
+        node_pool_os_arch="X86_64",
         should_list_all_patch_versions=True,
     )
     assert database.mock_calls == [

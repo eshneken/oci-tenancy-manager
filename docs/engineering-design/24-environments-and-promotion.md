@@ -58,7 +58,7 @@ entry points stay separate and bind one fixed target.
 
 | GitHub workflow / current scope | Responsibility / authority |
 | --- | --- |
-| `build-application.yml` — first native hosted publication qualified | Follows exact successful master-push Checkpoint; builds and scans one ARM64 application image, binds SBOM/public-source/schema metadata and standard attestations. No staging/production mutation authority |
+| `build-application.yml` — first native hosted publication qualified | Follows exact successful master-push Checkpoint; builds and scans one AMD64 application image, binds SBOM/public-source/schema metadata and standard attestations. No staging/production mutation authority |
 | `verify-application-release.yml` — hosted success and wrong-Checkpoint rejection qualified | Master-only manual run selection, exact native artifact download and four read-only provenance/SBOM checks; no acceptance or deployment authority |
 | `infra-staging.yml` — composed source held | One protected plan and separately approved apply from the composed staging root/state. |
 | `infra-production.yml` — composed source held | Review and apply production's own composed plan after successful same-source staging acceptance, explicit test confirmation, parity/image checks and production approval. |
@@ -91,7 +91,7 @@ registry push/pull access explicitly instead of assuming an OCI API token is a D
 Infrastructure version inputs are [protected environment variables](../how-to/platform-versions.md):
 `OTM_OKE_KUBERNETES_VERSION` for the exact patch and `OTM_POSTGRESQL_VERSION` for the managed major.
 Both environments initially target OKE `v1.37.1` and PostgreSQL `16` in `us-ashburn-1`.
-OKE image discovery intersects version/ARM options with shape/OS images and resolves a unique newest
+OKE image discovery intersects version/x86_64 options with shape/OS images and resolves a unique newest
 candidate during planning. Production requires the complete staging-qualified image selection rather
 than re-resolving a different newest image. Saved plans pin resolution; workflow provenance and live
 qualification remain separate gates. The managed PostgreSQL module now consumes its major input with configuration/shape discovery,
@@ -129,8 +129,7 @@ The installed runtime image already contains the compiled frontend and migration
 workers, maintenance and migration jobs select their commands from that same qualified image;
 there is no independent frontend rebuild or mutable JavaScript deployment during promotion.
 Promote by digest, never by resolving `latest`, a moving branch or a mutable release tag at deploy time.
-ARM staging must exercise the exact ARM platform manifest later selected in production; a passed
-amd64 run does not qualify an untested ARM variant of a multi-platform image index.
+Staging must exercise the exact AMD64 manifest later selected in production.
 
 Keep a small immutable release descriptor in trusted delivery metadata/artifact storage and use
 existing GitHub workflow/deployment records for evidence. This is not a new application table,
@@ -148,7 +147,7 @@ attestation binds build identity and image digest. Record only safe nonsecret fi
 | Staging acceptance reference | Trusted deployment/run linked to this candidate, deployed artifact identities, applicable automated/manual acceptance and result |
 
 Use one canonical candidate without OCI environment credentials in the build job. The implemented
-[source publisher](../how-to/application-releases.md) selects GHCR for one immutable ARM64 application image,
+[source publisher](../how-to/application-releases.md) selects GHCR for one immutable AMD64 application image,
 without introducing a third OCI environment. Native GHCR publication and genuine laptop
 provenance/SBOM verification and hosted verification dispatch are qualified. Remaining access/custody
 variants and OCI deployment/acceptance still require qualification. If each tenancy requires its own
@@ -279,7 +278,7 @@ credential scope. See the [current source input contract](../how-to/hosting-comp
 
 The [workload bundle guide](../how-to/kubernetes-workloads.md) records the first offline renderer:
 strict independently selected environment, one pinned digest, separate role identities/credential
-references, immutable content-addressed settings, hardened ARM64 pod templates, internal-only Service,
+references, immutable content-addressed settings, hardened AMD64 pod templates, internal-only Service,
 OCI NSG networking and suspended release-specific migration Job. All workloads are held and
 API/worker replicas are zero pending complete Vault/OCI launch composition and staging qualification.
 Startup/readiness/migration mechanics are now implemented in the source foundation linked below.

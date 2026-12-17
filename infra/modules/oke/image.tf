@@ -46,7 +46,7 @@ locals {
       id           = id
       time_created = replace(image.time_created, local.go_image_timestamp, "$${1}T$${2}$${3}:$${4}")
     }
-    if contains([for entry in data.oci_core_image_shapes.node[id].image_shape_compatibilities : entry.shape if entry.image_id == id], "VM.Standard.A1.Flex")
+    if contains([for entry in data.oci_core_image_shapes.node[id].image_shape_compatibilities : entry.shape if entry.image_id == id], "VM.Standard.E5.Flex")
   ]
   eligible_images = [
     for image in local.eligible_image_rows : image if can(timecmp(image.time_created, image.time_created))
