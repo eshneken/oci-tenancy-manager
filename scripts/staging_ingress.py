@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import jwt
 import oci
 import requests
 
@@ -140,6 +141,48 @@ def service(binding, compartment):
     return obj
 
 
+# Require the same protected ref in both the caller and reusable workflow claims.
+def verify_claims(claims):
+    prefix = REPOSITORY + "/.github/workflows/"
+    expected = {
+        "repository_id": "1447218976",
+        "environment": "staging",
+        "event_name": "workflow_dispatch",
+        "ref": "refs/heads/master",
+        "workflow_ref": prefix + "infra-staging.yml@refs/heads/master",
+        "job_workflow_ref": prefix + "qualify-staging.yml@refs/heads/master",
+    }
+    for key, value in expected.items():
+        if claims.get(key) != value:
+            suffix = "missing" if key not in claims else "mismatch"
+            if (
+                key == "job_workflow_ref"
+                and claims.get(key) == prefix + "qualify-staging.yml@" + os.environ["GITHUB_SHA"]
+            ):
+                suffix = "pinned_sha"
+            raise ScopeError("oidc_" + key + "_" + suffix)
+
+
+# Fetch signing keys only from the fixed issuer. Cache public keys for this job, never tokens.
+ISSUER = "https://token.actions.githubusercontent.com"
+
+
+# Verify the exact token sent to OKE without trusting URLs from its unverified header.
+def validate_token(token, keys):
+    header = jwt.get_unverified_header(token)
+    require(header.get("alg") == "RS256", "oidc_algorithm")
+    (key,) = [k for k in keys if k.get("kid") and k["kid"] == header.get("kid")]
+    claims = jwt.decode(
+        token,
+        jwt.PyJWK.from_dict(key, algorithm="RS256").key,
+        algorithms=["RS256"],
+        audience=AUDIENCE,
+        issuer=ISSUER,
+        options={"require": ["exp", "iat", "sub"]},
+    )
+    verify_claims(claims)
+
+
 # Use a fresh GitHub JWT for each short Kubernetes exchange. No persistent kubeconfig is needed.
 def kube(binding, ca, path, method="GET", body=None):
     url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
@@ -147,6 +190,7 @@ def kube(binding, ca, path, method="GET", body=None):
         url + ("&" if "?" in url else "?") + "audience=" + AUDIENCE,
         {"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]},
     )["value"]
+    validate_token(token, binding["issuer_keys"])
     headers = {"Authorization": "Bearer " + token}
     if method == "PATCH":
         headers["Content-Type"] = "application/apply-patch+yaml"
@@ -164,7 +208,7 @@ def kube(binding, ca, path, method="GET", body=None):
         return None
     require(
         200 <= response.status_code < 300,
-        "kubernetes_" + method + "_" + str(response.status_code),
+        "kubernetes_" + method.lower() + "_" + str(response.status_code),
     )
     return response.json()
 
@@ -515,6 +559,8 @@ def run(values):
         if mode == "close-admission":
             cleanup(net, nsg, marker)
             return
+        print("stage=issuer_keys", flush=True)
+        binding["issuer_keys"] = infra.request_json(ISSUER + "/.well-known/jwks", {})["keys"]
         ca = folder / "cluster.pem"
         ca.write_bytes(base64.b64decode(binding["ca"], validate=True))
         # Signal the fallback step before egress, including interruption during the first write.
@@ -540,6 +586,8 @@ if __name__ == "__main__":
         run(os.environ)
     except Exception as exc:
         # Never echo provider bodies, private settings, headers or an arbitrary exception string.
+        if isinstance(exc, oci.exceptions.ServiceError):
+            print("oci_http_status=" + str(int(exc.status)), flush=True)
         reason = (
             str(exc)
             if isinstance(exc, ScopeError) and re.fullmatch("[a-z_0-9]{1,45}", str(exc))
