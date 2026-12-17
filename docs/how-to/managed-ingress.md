@@ -75,9 +75,10 @@ The same-commit reusable job inherits secrets from its caller, selects staging a
 only the six staging inputs and job token into the runner. If `missing_staging_inputs`
 appears, check the environment, caller handoff and listed setting names. No runner admission
 was attempted. Only an admission that started can trigger the fallback cleanup step.
-The pre-migration probe uses an ARM64 image. Remove it before E5 cycling and replace its pin with a verified native AMD64 release before the next deployment. The rollout verifies the signed release and reviewed fingerprint pinned in the
-[runner](../../scripts/staging_ingress.py) before each rollout. Replace the pin through review if
-the artifact or the staging exception expires. The responder overrides the application command,
+The probe selects Linux AMD64 workers. Verify all three E5 workers are Ready before rollout.
+The [runner](../../scripts/staging_ingress.py) verifies the signed release and pinned fingerprint
+before each rollout. Replace the pin through review when the artifact expires.
+The responder overrides the application command,
 has no mounted credentials and makes no database calls.
 
 1. Run `deploy-probe`. The hosted runner must be denied TCP 80 and 443 on the gateway. A
