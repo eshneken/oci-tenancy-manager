@@ -960,3 +960,20 @@ the configuration request key, so replay cannot dispatch a duplicate. The requir
 normally uses 25 reads plus one to four API-key inventory pages. The configuration check normally
 uses seven reads plus two per tag default. See the
 [live qualification matrix](../how-to/real-oci-test-manifest.md#manual-automation-access-qualification).
+
+## Hosted database bootstrap
+
+The staging Job signs once per process with OKE workload identity. Four serial
+GetSecretBundle CURRENT reads use exact IDs without discovery or pagination.
+Each routine qualification reads its own credential once and requires explicit
+authorization denials on the other three verified IDs. A successful first run,
+repeat and three role checks total 20 bundle requests. Each eligible transient
+failure adds up to three requests for that ID only, with jitter capped at 1, 2
+and 4 seconds. The local immutable binding is rechecked before each attempt.
+The SDK retry policy and implicit OKE 401 replay are disabled. A 401 fails the
+proof. Stable 403/404 responses leave the retry loop immediately and only expected
+authorization codes count toward the negative tests. No SQL, authentication,
+or Kubernetes write is inside a retry callback. Verify the acknowledged Job UID
+through status reads. Reconcile an interrupted Job before a new dispatch.
+Live IAM propagation, managed PostgreSQL privileges and denial codes need
+independent qualification in each environment.

@@ -68,10 +68,9 @@ list before retrying; never remove another operator's session.
 
 ## Inspect the application database
 
-**Pending staging database bootstrap.** Until then, connecting to the maintenance
-database only proves that the tunnel and login work. After bootstrap, keep your saved
+After [one-time bootstrap](database-bootstrap.md), keep your saved
 server, tunnel, certificate and existing provisioning administrator login. Refresh
-**Databases**, select the application database named in the staging deployment, and
+**Databases**, select **otm_staging**, and
 open **Schemas → public → Tables** or **Views**. Open Query Tool on that database,
 not on `postgres`. No API, worker or migration password is needed.
 
@@ -89,21 +88,35 @@ WHERE relnamespace = 'public'::regnamespace
                ELSE has_table_privilege(oid, 'SELECT') END;
 ```
 
-Confirm the expected database, login and schema access, a populated application
-schema and zero missing grants. If anything is missing, ask the bootstrap operator
+Expect `otm_staging`, your existing login and schema access set to true.
+Before the first release the schema should be empty. Check the default privileges now.
+Both rows should show SELECT for your login.
+
+```sql
+SELECT d.defaclobjtype, a.privilege_type
+FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+WHERE d.defaclnamespace = 'public'::regnamespace
+  AND d.defaclrole = 'otm_migration'::regrole
+  AND d.defaclobjtype IN ('r', 'S')
+  AND a.grantee = current_user::regrole AND a.privilege_type = 'SELECT';
+```
+
+After the first release expect application objects and zero missing grants. If anything is missing, ask the bootstrap operator
 to check the migration owner and reapply the reviewed grants. These grants add
 inspection privileges; the existing administrator account retains its other powers.
 Row-level security still applies. Do not export sensitive rows into tickets or logs.
 
 ## Database bootstrap checklist
 
-For the staging bootstrap operator, after the first migrations and before handoff:
+During one-time bootstrap, establish default inspection privileges as the migration owner
+before the first application deployment creates tables. The bootstrap Job never invokes
+Alembic. Use these checks for independent verification or authorized repair.
 
 1. Verify the staging endpoint and the dedicated application database independently.
    The database owner must ensure the existing provisioning login has CONNECT.
    Use the exact login from the staging provisioning record, never a runtime role.
    Keep all application objects in the migration owner's dedicated public schema.
-2. Run the [inspection grants](../../infra/postgresql/staging-inspection.sql) as the
+2. Only for authorized repair, run the [inspection grants](../../infra/postgresql/staging-inspection.sql) as the
    actual object creator from a trusted bootstrap session using verified TLS.
    Supply the reviewed names locally; the script cannot identify the OCI environment
    from SQL alone. From the repository root, with the three names set in the shell:

@@ -8,7 +8,13 @@ on:
         required: true
         type: choice
         default: plan
-        options: [plan, verify-exchange, verify-catalog, apply, deploy-probe, upgrade-probe, remove-probe, close-admission]
+        options: [plan, verify-exchange, verify-catalog, apply, deploy-probe, upgrade-probe, remove-probe, close-admission, bootstrap-database]
+      database_build:
+        description: Signed master release run for database bootstrap only
+        type: string
+      database_fingerprint:
+        description: Verified staging release fingerprint for database bootstrap only
+        type: string
       admission_receipt:
         description: Only for close-admission. Exact interrupted staging run ID and attempt joined by a hyphen.
         type: string
@@ -30,7 +36,7 @@ concurrency:
 
 jobs:
   ingress:
-    if: github.ref == 'refs/heads/master' && (endsWith(inputs.operation, '-probe') || inputs.operation == 'close-admission')
+    if: github.ref == 'refs/heads/master' && (endsWith(inputs.operation, '-probe') || inputs.operation == 'bootstrap-database' || inputs.operation == 'close-admission')
     permissions:
       contents: read
       actions: read
@@ -43,11 +49,13 @@ jobs:
     secrets: inherit
     with:
       operation: ${{ inputs.operation }}
+      database_build: ${{ inputs.database_build }}
+      database_fingerprint: ${{ inputs.database_fingerprint }}
       receipt: ${{ inputs.admission_receipt }}
 
   infrastructure:
     name: Infrastructure
-    if: github.ref == 'refs/heads/master' && !endsWith(inputs.operation, '-probe') && inputs.operation != 'close-admission'
+    if: github.ref == 'refs/heads/master' && !endsWith(inputs.operation, '-probe') && inputs.operation != 'bootstrap-database' && inputs.operation != 'close-admission'
     environment: staging
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.operation == 'apply' && 90 || 30 }}

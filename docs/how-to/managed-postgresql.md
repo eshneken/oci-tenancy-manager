@@ -1,9 +1,7 @@
 # Managed PostgreSQL foundation
 
-**Implemented Terraform source; live qualification Pending.** Both platform roots now include
-`infra/modules/postgresql`. A live platform apply would create a database as well as the network and
-OKE nodes. No database, Vault secret or cloud resource was created while developing this slice.
-The running local Atlas database and application remain untouched.
+After provisioning each environment, follow the [one-time database bootstrap](database-bootstrap.md)
+before deploying the application. Staging qualification is separate from production rollout.
 
 ## What the module provisions
 

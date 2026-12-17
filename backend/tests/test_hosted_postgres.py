@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import procrastinate
+import psycopg
 import pyotp
 import pytest
 from docker_test_resources import remove_owned
@@ -25,6 +26,7 @@ from test_local_auth import factors
 from otm import hosted_runtime as runtime
 from otm.auth.http import COOKIE_NAME
 from otm.auth.local import totp_step
+from otm.database_bootstrap import ROLES, bootstrap
 from otm.disposable_images import POSTGRES_IMAGE
 from otm.hosted_database import database_ready, hosted_engine, migrate_database
 from otm.settings import ApplicationSettings, load_settings
@@ -160,7 +162,7 @@ def loopback_dns(engine):
 
 # One disposable TLS server per module retains migration/auth history across isolated test cases.
 @pytest.fixture(scope="module")
-def tls_database(tmp_path_factory):
+def tls_database(tmp_path_factory, request):
     client = shutil.which("docker")
     assert client is not None
     directory = tmp_path_factory.mktemp("hosted-tls")
@@ -243,6 +245,11 @@ def tls_database(tmp_path_factory):
             role: secrets.token_urlsafe(32)
             for role in ("otm_migration", "otm_api", "otm_worker", "otm_org_feed")
         }
+        if getattr(request, "param", None) == "bootstrap":
+            yield TlsDatabase(
+                directory=directory, port=port, password=password, passwords=passwords
+            )
+            return
         with owner_engine.begin() as connection:
             raw = connection.connection.driver_connection
             for role, value in passwords.items():
@@ -613,3 +620,52 @@ def test_hosted_native_worker_tls(migrated, tmp_path):
             )
             == "succeeded"
         )
+
+
+# Exercise PostgreSQL's real non-superuser role creation rules and future-object inspection
+# against a separate empty server. Repeated provisioning must leave the schema untouched.
+@pytest.mark.parametrize("tls_database", ["bootstrap"], indirect=True)
+def test_database_bootstrap_separate_from_release(tls_database):
+    c = tls_database
+    admin = "otm_provisioner"
+    passwords = {r: c.passwords[r] for r in ROLES}
+    credentials = {**passwords, admin: secrets.token_urlsafe(32), "otm_test": c.password}
+
+    # Keep the disposable server on loopback while requiring DNS and CA verification.
+    def connect(user, db):
+        return psycopg.connect(
+            host=HOST,
+            hostaddr="127.0.0.1",
+            port=c.port,
+            dbname=db,
+            user=user,
+            password=credentials[user],
+            sslmode="verify-full",
+            sslrootcert=str(c.directory / "ca.crt"),
+        )
+
+    with connect("otm_test", "postgres") as root:
+        root.execute(
+            sql.SQL("CREATE ROLE otm_provisioner LOGIN CREATEDB CREATEROLE PASSWORD {}").format(
+                sql.Literal(credentials[admin])
+            )
+        )
+    bootstrap(connect, "staging", admin, passwords)
+    with connect("otm_migration", "otm_staging") as owner:
+        assert owner.execute(
+            "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace"
+        ).fetchone() == (0,)
+        owner.execute("CREATE TABLE future_data(id serial primary key)")
+        owner.execute("INSERT INTO future_data DEFAULT VALUES")
+    with connect(admin, "otm_staging") as inspector:
+        assert inspector.execute("SELECT id FROM future_data").fetchone() == (1,)
+        assert inspector.execute("SELECT last_value FROM future_data_id_seq").fetchone() == (1,)
+    bootstrap(connect, "staging", admin, passwords)
+    with connect(admin, "otm_staging") as inspector:
+        assert inspector.execute("SELECT id FROM future_data").fetchone() == (1,)
+    for role in ROLES[1:]:
+        with (
+            connect(role, "otm_staging") as runtime,
+            pytest.raises(psycopg.errors.InsufficientPrivilege),
+        ):
+            runtime.execute("CREATE TABLE denied(id integer)")

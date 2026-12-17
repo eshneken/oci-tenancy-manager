@@ -49,7 +49,7 @@ pass. A merge alone must never trigger a staging mutation.
 | Checkpoint | What the operator should see |
 | --- | --- |
 | Delivery | A reviewed run creates a private FLB, serves a harmless response and rolls it back |
-| Data | A second bootstrap is safe and pgAdmin can inspect a newly created table |
+| Data | Bootstrap leaves an empty schema and a second run preserves credentials and grants |
 | Sign-in | The real UI opens at the gateway hostname, survives a restart and shows parent inventory |
 | First operation | A disposable child becomes Active with permanent access, a verified baseline and one routed notice |
 | Parity | The same capability checklist passes on staging without any dependency on the laptop |
@@ -98,20 +98,27 @@ Run the first privileged Job only after the deployment boundary is verified.
   Specify how the migration credential reaches its Job before enabling it. Today migration lacks
   projected OCI identity. Keep the provisioning password outside API, worker and ordinary migration
   access. Restrict who can launch privileged Jobs or impersonate their service accounts.
-- Use a separately approved, idempotent bootstrap Job for the application database, owner,
-  restricted API and worker roles, credentials and CA. Run the image's Alembic migration Job
-  with one owner, no automatic replay and verified TLS. Reconcile uncertain completion against
-  the actual schema. Apply runtime grants and [administrator inspection grants](staging-pgadmin.md#database-bootstrap-checklist)
-  after migration. Check Procrastinate access and future object ownership. Test a second run.
-- Prove API and worker cannot perform DDL, require the correct CA and host, and reject wrong
-  roles and schema. Verify pgAdmin reads current and future tables through Bastion. Budget
-  connections for replicas, rolling updates, jobs and operator access.
+- Run a separately approved, idempotent database bootstrap Job once per environment.
+  Create only the dedicated database, migration owner, restricted API and worker logins,
+  connection privileges and [default inspection grants](staging-pgadmin.md#database-bootstrap-checklist).
+  Never run Alembic or grant application table access to runtime roles during bootstrap.
+  Test a second run with the same Vault credentials and verify that it preserves existing data.
+- Verify TLS host and CA validation, denial of runtime DDL, absence of application objects
+  on first bootstrap and inspection privileges on a transactionally rolled-back test table.
+  Budget connections for replicas, rolling updates, jobs and operator access.
 
-**Exit** — A blank database reaches the exact bundled schema through Actions. Repeating the
-workflow preserves existing data. No application process needs provisioning privileges.
+**Exit** — Actions can establish an empty application database safely. Provisioning access
+is unavailable to application and migration jobs. Repeating bootstrap never rotates passwords
+or creates, migrates or removes application objects.
 
 ### 3. Deliver the first usable web application
 
+- Every application deployment, including the first, runs the signed image's Alembic Job
+  before rollout. Use the dedicated migration owner, verified TLS and no automatic replay.
+  The first release creates the schema. Subsequent releases apply pending revisions only.
+  Stop on failure and reconcile the actual schema before retrying. Verify the exact bundled
+  head, runtime grants, Procrastinate access and administrator inspection of current and
+  future tables. A release at head still checks privileges and readiness.
 - Keep review rendering held by default. Add an explicit protected activation path for the
   approved roles. Start one API replica, then two across nodes. Serve the packaged UI and
   trusted origin. Test readiness, drain, static assets, session persistence and replica loss.

@@ -263,7 +263,7 @@ def test_excess_kubernetes_access(monkeypatch):
     client = Mock(return_value={"status": {"allowed": False}})
     monkeypatch.setattr(probe, "kube", client)
     probe.verify_role({}, None)
-    assert client.call_count == 5
+    assert client.call_count == 8
     client.return_value = {"status": {"allowed": True}}
     with pytest.raises(probe.ScopeError, match="excess_kubernetes_access"):
         probe.verify_role({}, None)
@@ -339,3 +339,35 @@ def test_rejected_review_code(monkeypatch):
     )
     with pytest.raises(probe.ScopeError, match="kubernetes_post_401"):
         probe.verify_role({"issuer_keys": [], "endpoint": "https://example.invalid"}, None)
+
+
+# A stale completed job or an interrupted run must never count as a new proof.
+def test_bootstrap_dispatch(monkeypatch):
+    job = probe.database_job("signed")
+    pod = job["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == "otm-database-bootstrap"
+    assert pod["restartPolicy"] == "Never" and job["spec"]["backoffLimit"] == 0
+    assert job["metadata"]["namespace"] == "otm-staging-bootstrap"
+    assert "alembic" not in str(job)
+    assert {"name": "OCI_OKE_WORKLOAD_REFRESH_ENABLED", "value": "false"} in pod["containers"][0][
+        "env"
+    ]
+    _, _, role, _ = yaml.safe_load_all(
+        (ROOT / "infra/kubernetes/staging-database-bootstrap.yaml").read_text()
+    )
+    assert role["metadata"]["namespace"] == "otm-staging-bootstrap"
+    assert role["rules"] == [
+        dict(
+            apiGroups=["batch"],
+            resources=["jobs"],
+            resourceNames=["otm-database-bootstrap"],
+            verbs=["get", "create", "patch"],
+        )
+    ]
+    done = {"metadata": {"uid": "one"}, "status": {"succeeded": 1}}
+    request = Mock(side_effect=[None, done, done, done])
+    monkeypatch.setattr(probe, "kube", request)
+    probe.provision({}, None, "signed")
+    with pytest.raises(probe.ScopeError, match="database_job_exists"):
+        probe.provision({}, None, "signed")
+    assert len([c for c in request.call_args_list if "PATCH" in c.args]) == 1

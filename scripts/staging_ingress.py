@@ -47,6 +47,70 @@ def require(valid, reason):
         raise ScopeError(reason)
 
 
+# Bind one signed image to one isolated Job. A separate operator check uses the same
+# locked pod template with each routine identity, without authorizing Actions there.
+def database_job(image, role="bootstrap"):
+    require(
+        role in ("bootstrap", "otm_api", "otm_worker", "otm_migration"), "database_role"
+    )
+    name = "otm-database-bootstrap" if role == "bootstrap" else "otm-check-" + role[4:]
+    namespace = "otm-staging-bootstrap" if role == "bootstrap" else NAMESPACE
+    spec = workload(image, "v1")["spec"]["template"]["spec"]
+    spec.update(
+        serviceAccountName=name if role == "bootstrap" else role.replace("_", "-"),
+        restartPolicy="Never",
+        automountServiceAccountToken=True,
+        volumes=[{"name": "binding", "configMap": {"name": "otm-database-binding"}}],
+    )
+    container = spec["containers"][0]
+    del container["ports"], container["readinessProbe"]
+    container.update(
+        name=name,
+        command=["python", "-I", "-B", "-m", "otm.database_job"],
+        env=[
+            {"name": "OCI_OKE_WORKLOAD_REFRESH_ENABLED", "value": "false"},
+            {"name": "OTM_DATABASE_TASK", "value": role},
+            {"name": "OCI_RESOURCE_PRINCIPAL_REGION", "value": "us-ashburn-1"},
+        ],
+        volumeMounts=[
+            {"name": "binding", "mountPath": "/etc/otm/database", "readOnly": True}
+        ],
+        resources={
+            "requests": {"memory": "256Mi", "cpu": "100m"},
+            "limits": {"memory": "512Mi", "cpu": "1"},
+        },
+    )
+    return {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {"name": name, "namespace": namespace},
+        "spec": {
+            "backoffLimit": 0,
+            "activeDeadlineSeconds": 360,
+            "template": {"spec": spec},
+        },
+    }
+
+
+# Never reattach to or replace an existing privileged Job. Operator cleanup is required
+# between proofs so a previous success cannot stand in for the requested invocation.
+def provision(binding, ca, image):
+    path = "/apis/batch/v1/namespaces/otm-staging-bootstrap/jobs/otm-database-bootstrap"
+    require(kube(binding, ca, path) is None, "database_job_exists")
+    job = kube(binding, ca, path, "PATCH", database_job(image))
+    uid = job["metadata"]["uid"]
+
+    # Treat failure as terminal and pin observation to the acknowledged Job.
+    def completed(obj):
+        require(obj["metadata"]["uid"] == uid, "database_job_changed")
+        status = obj.get("status", {})
+        require(not status.get("failed"), "database_job_failed")
+        return status.get("succeeded") == 1
+
+    observe(lambda: kube(binding, ca, path), completed, "database_job_timeout")
+    print("database_bootstrap=verified", flush=True)
+
+
 # Build only a non-root static responder. It never reflects headers, request bodies or identifiers.
 def workload(image, marker):
     labels = {**LABELS, OWNER: NAME}
@@ -79,7 +143,10 @@ def workload(image, marker):
             "template": {
                 "metadata": {"labels": labels},
                 "spec": {
-                    "nodeSelector": {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"},
+                    "nodeSelector": {
+                        "kubernetes.io/os": "linux",
+                        "kubernetes.io/arch": "amd64",
+                    },
                     "automountServiceAccountToken": False,
                     "enableServiceLinks": False,
                     "securityContext": {
@@ -110,8 +177,10 @@ def service(binding, compartment):
         == annotations["oci.oraclecloud.com/compartment-id"]
         and annotations[prefix + "internal"] == "true"
         and annotations[prefix + "subnet1"] == binding["subnet"]
-        and annotations["oci.oraclecloud.com/oci-network-security-groups"] == binding["flb_nsg"]
-        and annotations["oci.oraclecloud.com/reserved-private-ips"] == binding["private_ip"]
+        and annotations["oci.oraclecloud.com/oci-network-security-groups"]
+        == binding["flb_nsg"]
+        and annotations["oci.oraclecloud.com/reserved-private-ips"]
+        == binding["private_ip"]
         and ipaddress.IPv4Address(binding["private_ip"]).is_private
         and annotations["oci.oraclecloud.com/load-balancer-type"] == "lb"
         and annotations["oci.oraclecloud.com/security-rule-management-mode"] == "None"
@@ -158,7 +227,8 @@ def verify_claims(claims):
             suffix = "missing" if key not in claims else "mismatch"
             if (
                 key == "job_workflow_ref"
-                and claims.get(key) == prefix + "qualify-staging.yml@" + os.environ["GITHUB_SHA"]
+                and claims.get(key)
+                == prefix + "qualify-staging.yml@" + os.environ["GITHUB_SHA"]
             ):
                 suffix = "pinned_sha"
             raise ScopeError("oidc_" + key + "_" + suffix)
@@ -217,6 +287,9 @@ def kube(binding, ca, path, method="GET", body=None):
 # Prove the live identity cannot read credentials, grant roles or deploy outside its namespace.
 def verify_role(binding, ca):
     for ns, group, resource, name, verb in [
+        ("otm-staging-bootstrap", "batch", "jobs", "unrelated", "create"),
+        (NAMESPACE, "batch", "jobs", "otm-database-bootstrap", "create"),
+        ("otm-staging-bootstrap", "", "secrets", NAME, "get"),
         (NAMESPACE, "", "secrets", NAME, "get"),
         (NAMESPACE, "rbac.authorization.k8s.io", "rolebindings", NAME, "create"),
         ("default", "apps", "deployments", NAME, "patch"),
@@ -311,7 +384,8 @@ def deploy(binding, ca, manifest, mode, image):
         lambda: kube(binding, ca, DEPLOYMENT),
         lambda v: (
             v["metadata"]["uid"] == applied["metadata"]["uid"]
-            and v.get("status", {}).get("observedGeneration") == applied["metadata"]["generation"]
+            and v.get("status", {}).get("observedGeneration")
+            == applied["metadata"]["generation"]
             and all(
                 v["status"].get(k) == 2
                 for k in ["updatedReplicas", "availableReplicas", "replicas"]
@@ -325,7 +399,8 @@ def deploy(binding, ca, manifest, mode, image):
             v["metadata"]["uid"] == existing["metadata"]["uid"]
             and v["spec"] == existing["spec"]
             and [
-                r.get("ip") for r in v.get("status", {}).get("loadBalancer", {}).get("ingress", [])
+                r.get("ip")
+                for r in v.get("status", {}).get("loadBalancer", {}).get("ingress", [])
             ]
             == [binding["private_ip"]]
         ),
@@ -379,7 +454,9 @@ def cleanup(net, nsg, marker, expected=None):
     if ids:
         net.remove_network_security_group_security_rules(
             nsg,
-            oci.core.models.RemoveNetworkSecurityGroupSecurityRulesDetails(security_rule_ids=ids),
+            oci.core.models.RemoveNetworkSecurityGroupSecurityRulesDetails(
+                security_rule_ids=ids
+            ),
         )
         observe(
             lambda: {"ids": owned_rules(net, nsg, marker)},
@@ -426,7 +503,9 @@ def admit(net, nsg, marker):
 # Freeze the RPST so the SDK cannot transparently refresh and resend a 401 mutation.
 def client_options(credentials):
     token = Path(credentials["OCI_RESOURCE_PRINCIPAL_RPST"]).read_text()
-    key = oci.signer.load_private_key_from_file(credentials["OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM"])
+    key = oci.signer.load_private_key_from_file(
+        credentials["OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM"]
+    )
     return {
         "signer": oci.auth.signers.SecurityTokenSigner(token, key),
         "log_requests": False,
@@ -455,7 +534,9 @@ def clients(directory, inputs, values, binding):
     print("stage=nsg_read", flush=True)
     group = retry_refresh_read(
         lambda: net.get_network_security_group(binding["deployment_nsg"]),
-        lambda: require(binding["deployment_nsg"] in cl.endpoint_config.nsg_ids, "deployment_nsg"),
+        lambda: require(
+            binding["deployment_nsg"] in cl.endpoint_config.nsg_ids, "deployment_nsg"
+        ),
     ).data
     require(
         cl.name == "otm-staging"
@@ -485,7 +566,9 @@ def connected(endpoint):
 # Require the independent hosted runner to be denied before sending any HTTP requests.
 def verify_perimeter(host):
     require(
-        re.fullmatch(r"[a-z0-9-]+\.apigateway\.us-ashburn-1\.oci\.customer-oci\.com", host),
+        re.fullmatch(
+            r"[a-z0-9-]+\.apigateway\.us-ashburn-1\.oci\.customer-oci\.com", host
+        ),
         "gateway_hostname",
     )
     address = socket.gethostbyname(host)
@@ -535,7 +618,14 @@ def run(values):
     manifest = service(binding, values["OTM_HOSTING_COMPARTMENT_OCID"])
     mode = values["OTM_PROBE_MODE"]
     require(
-        mode in {"deploy-probe", "upgrade-probe", "remove-probe", "close-admission"},
+        mode
+        in {
+            "deploy-probe",
+            "upgrade-probe",
+            "remove-probe",
+            "close-admission",
+            "bootstrap-database",
+        },
         "mode",
     )
     receipt = (
@@ -550,8 +640,27 @@ def run(values):
     if mode in {"deploy-probe", "upgrade-probe"}:
         verify_perimeter(binding["hostname"])
         print("stage=verify_release", flush=True)
-        report = verify_run(repository=REPOSITORY, run_id=BUILD, staging_fingerprint=FINGERPRINT)
+        report = verify_run(
+            repository=REPOSITORY, run_id=BUILD, staging_fingerprint=FINGERPRINT
+        )
         require(report["staging_eligibility"] == "eligible", "eligibility")
+        image = "ghcr.io/" + REPOSITORY + "@" + report["image_digest"]
+    if mode == "bootstrap-database":
+        build = values["OTM_DATABASE_BUILD"]
+        fingerprint = values["OTM_DATABASE_FINGERPRINT"]
+        require(
+            re.fullmatch(r"[1-9][0-9]{0,19}", build)
+            and re.fullmatch("[0-9a-f]{64}", fingerprint),
+            "database_release",
+        )
+        report = verify_run(
+            repository=REPOSITORY, run_id=int(build), staging_fingerprint=fingerprint
+        )
+        require(
+            report["staging_eligibility"] == "eligible"
+            and report["source_sha"] == values["GITHUB_SHA"],
+            "database_eligibility",
+        )
         image = "ghcr.io/" + REPOSITORY + "@" + report["image_digest"]
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -561,7 +670,9 @@ def run(values):
             cleanup(net, nsg, marker)
             return
         print("stage=issuer_keys", flush=True)
-        binding["issuer_keys"] = infra.request_json(ISSUER + "/.well-known/jwks", {})["keys"]
+        binding["issuer_keys"] = infra.request_json(ISSUER + "/.well-known/jwks", {})[
+            "keys"
+        ]
         ca = folder / "cluster.pem"
         ca.write_bytes(base64.b64decode(binding["ca"], validate=True))
         # Signal the fallback step before egress, including interruption during the first write.
@@ -575,7 +686,10 @@ def run(values):
             print("stage=rbac", flush=True)
             verify_role(binding, ca)
             print("stage=workload", flush=True)
-            deploy(binding, ca, manifest, mode, image)
+            if mode == "bootstrap-database":
+                provision(binding, ca, image)
+            else:
+                deploy(binding, ca, manifest, mode, image)
         finally:
             cleanup(net, nsg, marker, expected)
     print("staging_probe=complete", flush=True)
