@@ -36,6 +36,7 @@ def test_scoped_qualification():
     assert binding["subjects"][0]["name"] == "otm-staging-ingress:1447218976"
     obj = probe.workload("fixture", "v1")
     pod = obj["spec"]["template"]["spec"]
+    assert pod["nodeSelector"] == {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"}
     assert not pod["automountServiceAccountToken"]
     (container,) = pod["containers"]
     assert container["securityContext"]["readOnlyRootFilesystem"]

@@ -26,9 +26,9 @@ LABELS = {"app.kubernetes.io/name": "otm", "app.kubernetes.io/component": "api"}
 OWNER = "otm.io/qualification"
 REPOSITORY = "eshneken/oci-tenancy-manager"
 AUDIENCE = "otm-staging-ingress"
-# Bind the test to one reviewed artifact, including its time-limited eligibility policy.
-BUILD = 49963918309
-FINGERPRINT = "75a36bf58cd919290ea735d895734e95b34c8275d371b8a084b2155eccc072b0"
+# Pin the verified native AMD64 build and its complete signed release descriptor.
+BUILD = 50157048144
+FINGERPRINT = "63c444358bb7d89982a2e7b7f4ecd130eb328593167860d716ac5d5a3366eeb1"
 
 
 # Separate fixed diagnostic codes from arbitrary exception messages.
@@ -79,6 +79,7 @@ def workload(image, marker):
             "template": {
                 "metadata": {"labels": labels},
                 "spec": {
+                    "nodeSelector": {"kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64"},
                     "automountServiceAccountToken": False,
                     "enableServiceLinks": False,
                     "securityContext": {
