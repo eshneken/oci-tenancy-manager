@@ -1,6 +1,9 @@
 """Synthetic staging-only runner and ingress safety checks."""
 
 import importlib.util
+import os
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -449,3 +452,33 @@ def test_release_delegate():
             verbs=["get", "create", "patch", "delete"],
         ),
     ]
+
+
+# Start a fresh interpreter so the SDK reads the manifest settings before importing its clients.
+# Real SDK clients use a signer mock constrained to the workload class. No token or live call.
+def test_api_manifest_enforces_single_send():
+    container = probe.api_manifest("signed")["spec"]["template"]["spec"]["containers"][0]
+    env = {key: value for key, value in os.environ.items() if not key.startswith("OCI_")}
+    env.update({item["name"]: item["value"] for item in container["env"] if "value" in item})
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            """
+from unittest.mock import Mock
+import oci
+from otm.providers.oci_write_transport import harden_write_transport
+signer = Mock(spec=oci.auth.signers.OkeWorkloadIdentityResourcePrincipalSigner)
+options = dict(signer=signer, retry_strategy=oci.retry.NoneRetryStrategy())
+config = {"region": "us-ashburn-1"}
+harden_write_transport(oci.identity.IdentityClient(config, **options))
+harden_write_transport(oci.identity_domains.IdentityDomainsClient(
+    config, service_endpoint="https://idcs-example.identity.oraclecloud.com", **options
+))
+""",
+        ],
+        env=env,
+        timeout=30,
+        check=True,
+    )
