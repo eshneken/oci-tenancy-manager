@@ -30,10 +30,9 @@ usernames and tenancy ownership stay unchanged. Production rejects any testing s
 and blocks unresolved real responsible contact. Local recovery email remains null; explicit test
 routing can supply delivery without inventing an administrator mailbox.
 
-This is actual application SMTP delivery, initially qualified through local capture. It is not OCI
-activation email: child creation, identity invitation, real recovery contacts and Vault/production
-SMTP still require provider qualification. Contact builders define the required guarded seam; they
-are not proof a real OCI adapter is integrated.
+Local capture uses Mailpit. Hosted workers use OCI Email Delivery via signed HTTPS.
+The SDK receives one recipient and a plain text body. OCI-generated invitations and
+activation messages require separate qualification.
 
 ## Routing, previews and legacy data
 
@@ -60,9 +59,11 @@ unrelated user/contact sweep or global email-gateway guarantee is claimed.
 
 ### Labels and original activation custody
 
-Authenticated GET /api/email-policy returns only environment, redirected and effective_test_email;
-it exposes no SMTP endpoint, secret reference or credentials. The global nonproduction banner
-describes NEW application delivery and explicitly preserves previous activation evidence.
+Authenticated GET /api/email-policy returns environment, redirected, effective_test_email and
+delivery_enabled. It exposes no SMTP endpoint, secret reference or credentials. The flag reflects
+configuration only. It cannot establish SMTP health. Staging shows a disabled notice when off
+and explains initiating administrator and fallback routing when enabled. Local redirection
+retains its testing banner. Previously recorded activation contacts remain unchanged.
 
 Create preview/setup labels the effective route Activation / bootstrap email. Import labels it
 Bootstrap contact email, without implying another activation. Both show Original contact separately.
@@ -81,36 +82,36 @@ kind is sent.
 ## Outbox and remote acceptance
 
 A notice freezes the exact operation/typed-intent context, responsible subject/grant revision,
-original/effective route, environment policy hash, SMTP profile hash, application origin and human
+original/effective route, environment policy hash, transport profile hash, application origin and human
 attention state. Dispatch repeats live grant/contact, responsibility, original intent, attention
 state/stage, policy/destination and transport/origin checks. Known-unsent stale context can be
 superseded; accepted/uncertain submission keeps its original recipient and history. No takeover or
 policy edit recalls a message or proves it was unsent.
 
-The worker commits sending/attempt identity before SMTP and rechecks before egress. Network I/O
+The worker commits sending/attempt identity before submission and rechecks before egress. Network I/O
 runs outside database transactions. Exact attempt identity prevents a late/duplicate return from
 rewriting another outcome. A crash/replayed sending row becomes unknown and is not automatically
-resent. SMTP DATA acceptance is the boundary: sent means the server accepted the message, not that
+resent. Provider acceptance is the boundary: sent means the server accepted the message, not that
 the recipient opened it or a downstream inbox delivered it.
 
 | Delivery state | Meaning |
 | --- | --- |
 | pending | Durable known-unsent intent, initially queued or waiting for a bounded rejection retry. |
 | blocked | Missing/changed route, contact, authority or delivery profile prevents submission; no fallback recipient. |
-| sending | Attempt identity durably committed; SMTP may be in flight. |
-| sent | Known SMTP acceptance; no automatic resend or guarantee of inbox delivery. |
-| failed | Bounded known-rejection attempts exhausted. |
+| sending | Attempt identity durably committed; Submission may be in flight. |
+| sent | Known provider acceptance; no automatic resend or guarantee of inbox delivery. |
+| failed | OCI rejection, suppression or exhausted local retries. |
 | unknown | Possible acceptance or interrupted sending; no blind retry. |
 | superseded | Known-unsent context no longer applies; old immutable intent remains. |
 
-Known rejection/unavailability uses native delayed deferral (30 seconds) with at most three attempts.
+Local SMTP rejection/unavailability uses native delayed deferral (30 seconds) with at most three attempts.
 There is no generic native automatic retry, sleep loop, UI Resend or reconciliation button. Unknown/
 sent/failed/superseded heads are terminal under ordinary DML. Current SMTP envelopes are one plain-
 text message, no HTML/attachments/custom headers. They include operation/stage and a guarded
 application-origin operation link; activation URLs, credentials, key material and raw provider errors
 are excluded. Notices with no historical/test origin keep UUID/sign-in guidance; new hosted
 enabled composition requires an origin, and local composition supplies its canonical origin. No
-older message is rewritten merely to add a link. Production transport needs injected secret custody; no Vault adapter is qualified.
+older message is rewritten merely to add a link. Hosted delivery uses workload identity without mail passwords.
 
 ## Complete route, notification and read-field map
 
@@ -122,11 +123,11 @@ validation; no old raw intent or audit row is rewritten to manufacture these fie
 | EmailRoute (5) | original_email, effective_email, environment, policy_hash, redirected | Nullable original/effective single mailbox; local/staging/production; canonical policy fingerprint; explicit redirection fact. Guarded at egress, not permission from a preview. |
 | EmailContacts (3) | activation, owner, people | Frozen initiating-admin activation/bootstrap route, owner route and stable-person-UUID → route map. Contact identity never replaces canonical employee matching. |
 | MailPolicy (2) | environment, email_override | Derived operator policy; local default preserves offline startup, staging requires one address, production forbids override. |
-| EmailPolicyView (3) | environment, redirected, effective_test_email | Authenticated administrative context only; no connection/credential settings. |
+| EmailPolicyView (4) | environment, redirected, effective_test_email, delivery_enabled | Authenticated routing and delivery configuration without connection details or credentials. |
 | IdentityContactRequest (4) | username, primary_email, recovery_email, use_email_as_username | Distinct bounded login identity and guarded effective contact addresses; builder returns false for email-as-username. Actual SDK behavior remains unqualified. |
 | NotificationIntent (19) | contract_version, operation_id, operation_revision, intent_event_id, intent_hash, responsible_subject, administrator_id, authorization_revision, original_recipient, delivery_recipient, route, delivery_profile_hash, application_origin, event, operation_state, stage, wait_reason, safe_code, created_at | lifecycle-email-1; immutable responsible recipient/typed original context, policy/profile and application-link origin. action_required/terminal_failure; waiting/needs_attention/failed. Nullable original contact and diagnostics; safe_code is not a raw server error. |
 | Envelope (4) | notification_id, recipient, subject, body | One mailbox, subject 1–160 characters, body 1–4,096; immutable notification ID becomes Message-ID. |
-| DeliveryResult (2) | state, safe_code | accepted/rejected/uncertain with closed SMTP_ACCEPTED/SMTP_REJECTED/SMTP_UNAVAILABLE/SMTP_OUTCOME_UNKNOWN codes. |
+| DeliveryResult (2) | state, safe_code | accepted/rejected/uncertain/failed with fixed SMTP or OCI_EMAIL codes. Hosted submission never retries a write. |
 | NotificationSummary (11) | id, state, event, recipient, original_recipient, created_at, updated_at, redirected, last_attempt_at, attempts, safe_code | Safe operation-detail metadata, no message body/credentials; attempts 0–3, last-attempt time nullable. |
 | NotificationEvidence (6) | contract_version, notification_id, intent_hash, state, attempts, safe_code | email-delivery-1 immutable state evidence; no copied mailbox/message payload. |
 

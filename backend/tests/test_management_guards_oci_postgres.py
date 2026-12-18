@@ -2,6 +2,7 @@
 
 import json
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 from uuid import UUID, uuid4, uuid5
@@ -74,17 +75,24 @@ pytestmark = pytest.mark.postgres
 __all__ = ["oci_admission", "organization_case", "login_case", "factors"]
 
 
+# Inspect both constant login and shared lifecycle grants when assembling disposable test roles.
+def runtime_grant_source():
+    root = Path(__file__).resolve().parents[1] / "src/otm"
+    return "\n".join(
+        (root / file).read_text() for file in ("local_development.py", "lifecycle_grants.py")
+    )
+
+
 # Use the deployed worker's grants rather than an owner connection that could conceal privilege
 # errors. Extract only its constant GRANT statements; no local services or OCI calls are started.
 @pytest.fixture
 def management_worker(oci_admission):
     import ast
-    from pathlib import Path
 
     x = oci_admission
     role = "otm_management_worker_" + uuid4().hex[:12]
     reviewer = "otm_import_reviewer_" + uuid4().hex[:12]
-    source = Path("src/otm/local_development.py").read_text()
+    source = runtime_grant_source()
     grants = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -944,7 +952,6 @@ def test_oci_qualification_admits_only_the_approved_signing_operation(
     management_worker, monkeypatch
 ):
     import ast
-    from pathlib import Path
 
     from otm.storage.organization import SqlOrganizationStore
     from otm.tenancies.signing_key_worker import SigningKeyWorker
@@ -954,7 +961,7 @@ def test_oci_qualification_admits_only_the_approved_signing_operation(
     x, c = management_worker.x, management_worker.x.c
     child = fixture.genesis.tenancy_id
     role = "otm_qualification_api_" + uuid4().hex[:12]
-    source = Path("src/otm/local_development.py").read_text()
+    source = runtime_grant_source()
     grants = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -1289,7 +1296,6 @@ def observed_network_fingerprint(capture, desired):
 # Exercise the real HTTP admission and worker release with the deployed role privileges.
 def exercise_network_reservation(management_worker, x, activated, service, capture, policy):
     import ast
-    from pathlib import Path
 
     from otm.providers.recovery_network import RecoveryNetworkAuthority, RecoveryNetworkOutcome
     from otm.storage.enqueue import RECOVERY_NETWORK_TASK
@@ -1300,7 +1306,7 @@ def exercise_network_reservation(management_worker, x, activated, service, captu
     c = x.c
     scope, child = c.policy.workspace_id, activated.genesis.tenancy_id
     role = "otm_network_api_" + uuid4().hex[:12]
-    source = Path("src/otm/local_development.py").read_text()
+    source = runtime_grant_source()
     with c.engine.begin() as connection:
         driver = connection.connection.driver_connection
         driver.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
@@ -2473,7 +2479,6 @@ def test_oci_assigned_configuration_check_http(management_worker, monkeypatch, f
 )
 def test_oci_overrides_http_verify_and_reconcile(management_worker, monkeypatch, repair_case):
     import ast
-    from pathlib import Path
 
     from test_onboarding_baseline_oci import baseline_case, binding
 
@@ -2495,7 +2500,7 @@ def test_oci_overrides_http_verify_and_reconcile(management_worker, monkeypatch,
     role = "otm_override_api_" + uuid4().hex[:12]
     grants = [
         grant + " TO " + role
-        for node in ast.walk(ast.parse(Path("src/otm/local_development.py").read_text()))
+        for node in ast.walk(ast.parse(runtime_grant_source()))
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
         for grant, _, grantees in [node.value.rpartition(" TO ")]
         if grant.startswith("GRANT ") and "otm_local_api" in grantees.split(",")
@@ -3465,7 +3470,6 @@ def test_oci_overrides_http_verify_and_reconcile(management_worker, monkeypatch,
 )
 def test_oci_shared_member_workload_policy(management_worker, monkeypatch, profiles):
     import ast
-    from pathlib import Path
 
     from otm.providers import shared_compartments_oci, shared_member_policy_oci
     from otm.providers.onboarding_identity_oci import ChildIdentityScope, ChildUserBinding
@@ -3489,7 +3493,7 @@ def test_oci_shared_member_workload_policy(management_worker, monkeypatch, profi
     with c.engine.begin() as connection:
         driver = connection.connection.driver_connection
         driver.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
-        for node in ast.walk(ast.parse(Path("src/otm/local_development.py").read_text())):
+        for node in ast.walk(ast.parse(runtime_grant_source())):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 grant, _, grantees = node.value.rpartition(" TO ")
                 if grant.startswith("GRANT ") and "otm_local_api" in grantees.split(","):

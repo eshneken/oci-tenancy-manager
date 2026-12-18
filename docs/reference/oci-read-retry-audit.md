@@ -5,6 +5,16 @@ that every propagation condition has been reproduced in OCI. Live qualification 
 
 Signing-rotation sections below retain dated historical checkpoints. The [simplified rotation section](#simplified-signing-rotation--3-december-2026) describes the current source; earlier 13-read proofs and 123-read operation models are historical.
 
+## Hosted email delivery
+
+After the database outbox claim and a local settings check the worker signs one
+`SubmitEmail` POST with OKE workload identity. No mail credential lookup, discovery,
+pagination, polling or follow-up read is required. SDK retries and redirects are off.
+A positive acknowledgement with message ID and no suppression means accepted.
+Suppression and explicit refusals including 429 are terminal failures. Timeout,
+server error or ambiguous acceptance stays unknown. Neither outcome authorizes
+a resend. Worker authorization and inbox receipt require separate live qualification.
+
 ## Shared retry owner
 
 `backend/src/otm/providers/read_backoff_oci.py` owns bounded read retries. Six attempts use

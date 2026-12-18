@@ -1,6 +1,10 @@
 {
   "additionalProperties": false,
   "properties": {
+    "delivery_enabled": {
+      "title": "Delivery Enabled",
+      "type": "boolean"
+    },
     "effective_test_email": {
       "anyOf": [
         {
@@ -27,6 +31,7 @@
     }
   },
   "required": [
+    "delivery_enabled",
     "environment",
     "redirected",
     "effective_test_email"

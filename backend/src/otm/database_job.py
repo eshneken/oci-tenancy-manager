@@ -139,12 +139,24 @@ def database_binding(role, environment, signer=None):
 
 # Resolve the API credential only in memory under its own workload identity.
 def workload_api_engine(signer, pool_size, environment):
-    client, refs, _, host, guard = database_binding("otm_api", environment, signer)
-    value = password(client, refs["otm_api"], guard)
+    return _runtime_engine("api", signer, pool_size, environment)
+
+
+# Workers may only resolve the worker password, never the API or provisioning password.
+def workload_worker_engine(signer, pool_size, environment):
+    return _runtime_engine("worker", signer, pool_size, environment)
+
+
+# Bind the database username and the Vault reference to the same fixed runtime role.
+def _runtime_engine(role, signer, pool_size, environment):
+    require(role in {"worker", "api"}, "RUNTIME_ROLE")
+    username = "otm_" + role
+    client, refs, _, host, guard = database_binding(username, environment, signer)
+    value = password(client, refs[username], guard)
     guard()
     url = URL.create(
         "postgresql+psycopg",
-        username="otm_api",
+        username=username,
         password=value,
         host=host,
         port=5432,
@@ -153,7 +165,7 @@ def workload_api_engine(signer, pool_size, environment):
     return hosted_engine(
         url.render_as_string(hide_password=False),
         str(DIRECTORY / "ca.pem"),
-        role="api",
+        role=role,
         pool_size=pool_size,
     )
 

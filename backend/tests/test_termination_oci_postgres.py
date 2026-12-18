@@ -3,7 +3,6 @@
 import ast
 from copy import copy
 from datetime import datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 from uuid import uuid4
@@ -13,7 +12,11 @@ import pytest
 from psycopg import sql
 from sqlalchemy import create_engine, literal, select, text, update
 from sqlalchemy.exc import DBAPIError
-from test_management_guards_oci_postgres import activate_guarded, management_worker
+from test_management_guards_oci_postgres import (
+    activate_guarded,
+    management_worker,
+    runtime_grant_source,
+)
 from test_oci_creation_admission_postgres import oci_admission
 from test_organization_storage_postgres import factors, intake, login_case, organization_case
 
@@ -64,7 +67,7 @@ def termination_case(management_worker, monkeypatch, request):
     with c.engine.begin() as connection:
         driver = connection.connection.driver_connection
         driver.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
-        for node in ast.walk(ast.parse(Path("src/otm/local_development.py").read_text())):
+        for node in ast.walk(ast.parse(runtime_grant_source())):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 grant, _, grantees = node.value.rpartition(" TO ")
                 if grant.startswith("GRANT ") and "otm_local_api" in grantees.split(","):

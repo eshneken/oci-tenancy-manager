@@ -645,6 +645,34 @@ def test_unrelated_or_legacy_actions_do_not_stage(notice, action, version):
     c.connection.execute.assert_not_called()
 
 
+# The delivered body must identify the deployment independently of redirection or link presence.
+@pytest.mark.parametrize("environment", ["local", "staging", "production"])
+def test_email_body_identifies_environment(notice, environment):
+    c = notice
+    policy = MailPolicy(
+        environment=environment,
+        email_override=None if environment == "production" else "capture@example.test",
+    )
+    route = policy.route_lifecycle(c.grant["email"], initiated=False)
+    intent = c.intent.model_copy(
+        update={"route": route, "delivery_recipient": route.effective_email}
+    )
+    c.row["intent"] = intent.model_dump(mode="json")
+    c.row["intent_hash"] = canonical_hash(c.row["intent"])
+    c.worker.policy_loader = lambda: policy
+    p = context_patches(c)
+    with (
+        p[0],
+        p[1],
+        patch.object(c.worker, "_locked", return_value=(c.row, c.operation)),
+        patch("otm.notifications.worker.record_evidence"),
+    ):
+        envelope, _ = c.worker._prepare(c.row["id"])
+    assert envelope.body.startswith(f"Environment: {environment}\n\n")
+    assert envelope.body.count("Environment:") == 1
+    assert envelope.recipient == route.effective_email
+
+
 # Non-onboarding mail reads the same authenticated intent while keeping every send-time fence.
 def test_non_onboarding_delivery_authenticates_original_intent(notice):
     c = notice
@@ -744,3 +772,38 @@ def test_lifecycle_route_policy(environment):
         with pytest.raises(EmailPolicyBlocked):
             policy.guard_lifecycle(route, initiated=False)
         assert policy.route("manager@example.test").effective_email == fallback
+
+
+# MIME quoting must never change the envelope address or permit a second header.
+@pytest.mark.parametrize("name", [None, "Example Staging", "Example, Inc.", "Exemple été"])
+def test_sender_display_name(name):
+    from email import policy
+    from email.parser import BytesParser
+
+    smtp = Mock()
+    smtp.mail.return_value = smtp.rcpt.return_value = smtp.data.return_value = (250, b"ok")
+    transport = SmtpTransport(
+        host="127.0.0.1", port=1025, sender="app@example.test", sender_name=name, tls_mode="local"
+    )
+    envelope = Envelope(
+        notification_id=uuid4(),
+        recipient="admin@example.test",
+        subject="Notice",
+        body="Environment: local\n\nNotice",
+    )
+    with patch("otm.notifications.transport.smtplib.SMTP", return_value=smtp):
+        assert transport.send(envelope).state == "accepted"
+    smtp.mail.assert_called_once_with("app@example.test")
+    message = BytesParser(policy=policy.default).parsebytes(smtp.data.call_args.args[0])
+    (sender,) = message["From"].addresses
+    assert sender.display_name == (name or "") and sender.addr_spec == "app@example.test"
+    assert message.get_content().startswith("Environment: local")
+
+
+# Reject controls, blank names and excessive lengths before constructing a delivery job.
+@pytest.mark.parametrize("name", ["", " ", "hello\r\nBcc: b@example.test", "x" * 101])
+def test_sender_name_validation(name):
+    from otm.settings import NotificationSettings
+
+    with pytest.raises(ValidationError):
+        NotificationSettings(sender_name=name)

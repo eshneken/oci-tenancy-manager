@@ -138,23 +138,17 @@ run "reject_wrong_key_type" {
 run "isolated_administrator_login" {
   command = plan
   variables {
-    login_group_ocid = "ocid1.group.oc1..syntheticgroup"
-    login_secrets    = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
+    login_secrets = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
   }
   assert {
     condition = (
-      length(oci_identity_policy.application.statements) == 12 &&
-      alltrue([for resource in ["users", "groups"] : length([
-        for grant in oci_identity_policy.application.statements : grant
-        if strcontains(grant, "to inspect ${resource} in tenancy") && endswith(grant, "request.operation = 'ListUserGroupMemberships'}") && !strcontains(grant, "target.resource.domain")
-      ]) == 1]) &&
+      length(oci_identity_policy.application.statements) == 8 &&
+      alltrue([for resource in ["users", "groups"] : contains(oci_identity_policy.application.statements,
+        "Allow any-user to use ${resource} in tenancy where all {${local.workload_subjects.api}}"
+      )]) &&
       alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "request.principal.service_account = 'otm-api'") && strcontains(grant, "request.principal.namespace = 'otm-staging'") && strcontains(grant, var.cluster_ocid)]) &&
       alltrue([for id in values(var.login_secrets) : length([for grant in oci_identity_policy.application.statements : grant if strcontains(grant, "target.secret.id = '${id}'")]) == 1]) &&
-      alltrue([for grant in oci_identity_policy.application.statements :
-        !strcontains(grant, "target.resource.domain") && endswith(grant, "any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}")
-        if strcontains(grant, "to use users") || strcontains(grant, "to use groups")
-      ]) &&
-      alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "target.group.id = '${var.login_group_ocid}'") if strcontains(grant, "to use groups")]) &&
+      contains(oci_identity_policy.application.statements, "Allow any-user to manage users in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default', request.operation = 'CreateUser'}") &&
       !contains(keys(output.access.service_accounts), "worker")
     )
     error_message = "Only the API may use the application login secrets and staging membership."
@@ -164,24 +158,18 @@ run "isolated_administrator_login" {
 run "production_administrator_login" {
   command = plan
   variables {
-    environment      = "production"
-    login_group_ocid = "ocid1.group.oc1..syntheticgroup"
-    login_secrets    = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
+    environment   = "production"
+    login_secrets = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
   }
   assert {
     condition = (
-      length(oci_identity_policy.application.statements) == 12 &&
-      alltrue([for resource in ["users", "groups"] : length([
-        for grant in oci_identity_policy.application.statements : grant
-        if strcontains(grant, "to inspect ${resource} in tenancy") && endswith(grant, "request.operation = 'ListUserGroupMemberships'}") && !strcontains(grant, "target.resource.domain")
-      ]) == 1]) &&
+      length(oci_identity_policy.application.statements) == 8 &&
+      alltrue([for resource in ["users", "groups"] : contains(oci_identity_policy.application.statements,
+        "Allow any-user to use ${resource} in tenancy where all {${local.workload_subjects.api}}"
+      )]) &&
       alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "request.principal.service_account = 'otm-api'") && strcontains(grant, "request.principal.namespace = 'otm-production'") && strcontains(grant, var.cluster_ocid)]) &&
       alltrue([for id in values(var.login_secrets) : length([for grant in oci_identity_policy.application.statements : grant if strcontains(grant, "target.secret.id = '${id}'")]) == 1]) &&
-      alltrue([for grant in oci_identity_policy.application.statements :
-        !strcontains(grant, "target.resource.domain") && endswith(grant, "any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}")
-        if strcontains(grant, "to use users") || strcontains(grant, "to use groups")
-      ]) &&
-      alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "target.group.id = '${var.login_group_ocid}'") if strcontains(grant, "to use groups")]) &&
+      contains(oci_identity_policy.application.statements, "Allow any-user to manage users in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default', request.operation = 'CreateUser'}") &&
       !contains(keys(output.access.service_accounts), "worker")
     )
     error_message = "Only the API may use the application login secrets and production membership."
@@ -191,8 +179,41 @@ run "production_administrator_login" {
 run "reject_aliased_credentials" {
   command = plan
   variables {
-    login_group_ocid = "ocid1.group.oc1..syntheticgroup"
-    login_secrets    = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.client" }
+    login_secrets = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.client" }
   }
   expect_failures = [var.login_secrets]
+}
+
+run "staging_worker_mail" {
+  command = plan
+  variables {
+    environment    = "staging"
+    email_delivery = true
+    login_secrets  = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
+  }
+  assert {
+    condition = (
+      [for grant in oci_identity_policy.application.statements : grant if strcontains(grant, "approved-senders")] == ["Allow any-user to use approved-senders in compartment otm-staging where all {${local.workload_subjects.worker}, request.permission = 'APPROVED_SENDER_USE'}"] &&
+      length(oci_identity_policy.application.statements) == 9 &&
+      length([for grant in oci_identity_policy.application.statements : grant if strcontains(grant, "otm-worker")]) == 1
+    )
+    error_message = "Email alone must add exactly one worker grant without adding access to credentials or tenancy operations."
+  }
+}
+
+run "production_worker_mail" {
+  command = plan
+  variables {
+    environment    = "production"
+    email_delivery = true
+    login_secrets  = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
+  }
+  assert {
+    condition = (
+      [for grant in oci_identity_policy.application.statements : grant if strcontains(grant, "approved-senders")] == ["Allow any-user to use approved-senders in compartment otm-production where all {${local.workload_subjects.worker}, request.permission = 'APPROVED_SENDER_USE'}"] &&
+      length(oci_identity_policy.application.statements) == 9 &&
+      length([for grant in oci_identity_policy.application.statements : grant if strcontains(grant, "otm-worker")]) == 1
+    )
+    error_message = "Email alone must add exactly one worker grant without adding access to credentials or tenancy operations."
+  }
 }

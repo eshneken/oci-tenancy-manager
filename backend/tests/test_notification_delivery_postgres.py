@@ -104,16 +104,21 @@ def test_delivery_acceptance_and_storage_guards(workflow_case):
     assert email_row(c, identifier) == saved
 
 
-# Rejections use bounded deferred attempts, whereas a possibly accepted send is never retried.
+# Only local SMTP refusals retry. OCI refusals and possible acceptances stop on redelivery.
 @pytest.mark.parametrize(
-    "outcome,expected,attempts", [("rejected", "failed", 3), ("uncertain", "unknown", 1)]
+    "outcome,expected,attempts",
+    [("rejected", "failed", 3), ("uncertain", "unknown", 1), ("failed", "failed", 1)],
 )
 def test_retry_bound_and_unknown_never_resends(workflow_case, outcome, expected, attempts):
     c = workflow_case
     _, _, transport, worker, _, _, identifier = email_case(c)
     transport.send.return_value = DeliveryResult(
         state=outcome,
-        safe_code="SMTP_REJECTED" if outcome == "rejected" else "SMTP_OUTCOME_UNKNOWN",
+        safe_code={
+            "rejected": "SMTP_REJECTED",
+            "uncertain": "SMTP_OUTCOME_UNKNOWN",
+            "failed": "OCI_EMAIL_REJECTED",
+        }[outcome],
     )
     for _ in range(5):
         worker.run(identifier)
@@ -551,6 +556,7 @@ def test_non_onboarding_delivery_matrix(workflow_case, action_name, outcome):
     transport.send.assert_called_once()
     assert transport.send.call_args.args[0].recipient == actor.grant.email
     assert transport.send.call_args.args[0].subject == "Tenancy operation requires your attention"
+    assert transport.send.call_args.args[0].body.startswith("Environment: staging\n\n")
     assert str(identifier) in transport.send.call_args.args[0].body
     assert email_row(c, notices[0].id)["state"] == "sent"
 

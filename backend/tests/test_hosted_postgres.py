@@ -712,8 +712,17 @@ def test_database_bootstrap_separate_from_release(tls_database, factors, tmp_pat
         with connect("otm_api", "otm_staging") as api:
             assert api.execute("SELECT count(*) FROM otm_tenancy").fetchone() == (0,)
             assert api.execute(
-                "SELECT has_table_privilege('otm_operation','INSERT')"
-            ).fetchone() == (False,)
+                "SELECT has_table_privilege('otm_operation','INSERT'), "
+                "has_table_privilege('procrastinate_jobs','INSERT'), "
+                "has_table_privilege('procrastinate_jobs','UPDATE')"
+            ).fetchone() == (True, True, False)
+        with connect("otm_worker", "otm_staging") as worker:
+            assert worker.execute(
+                "SELECT has_table_privilege('procrastinate_jobs','UPDATE'), "
+                "has_table_privilege('otm_notification_outbox','INSERT'), "
+                "has_column_privilege('otm_administrator','status','UPDATE'), "
+                "has_table_privilege('otm_local_credential','SELECT')"
+            ).fetchone() == (True, True, False, False)
         with connect("otm_migration", "otm_staging") as owner:
             owner.execute("REVOKE SELECT ON public.future_data FROM otm_provisioner")
         with pytest.raises(ValueError, match="ACCESS_MISMATCH"):

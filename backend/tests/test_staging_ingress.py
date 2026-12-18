@@ -418,7 +418,7 @@ def test_release_rollout_sequence(monkeypatch, failed, transition):
     assert spread["matchLabelKeys"] == ["pod-template-hash"]
     assert spread["minDomains"] == 3 and spread["maxSkew"] == 1
     assert spread["topologyKey"] == "kubernetes.io/hostname"
-    assert {"name": "OTM_STAGING_FLB_IP", "value": "10.0.0.1"} in pod["containers"][0]["env"]
+    assert {"name": "OTM_FLB_IP", "value": "10.0.0.1"} in pod["containers"][0]["env"]
     api["metadata"].update(uid="new", generation=1)
     api["status"] = dict(observedGeneration=1, updatedReplicas=3, availableReplicas=3, replicas=3)
     job = {"metadata": {"uid": "job"}, "status": {"failed": 1} if failed else {"succeeded": 1}}
@@ -467,7 +467,7 @@ def test_release_delegate():
         dict(
             apiGroups=["apps"],
             resources=["deployments"],
-            resourceNames=["otm-api"],
+            resourceNames=["otm-api", "otm-worker"],
             verbs=["get", "create", "patch"],
         ),
         dict(
@@ -509,3 +509,44 @@ harden_write_transport(oci.identity_domains.IdentityDomainsClient(
         timeout=30,
         check=True,
     )
+
+
+# Only one native worker may consume this release and it cannot receive browser traffic.
+@pytest.mark.parametrize("fault", [None, "foreign", "changed"])
+def test_worker_rollout(monkeypatch, fault):
+    worker = probe.worker_manifest("signed")
+    spec = worker["spec"]
+    pod = spec["template"]["spec"]
+    assert spec["replicas"] == 1 and spec["strategy"] == {"type": "Recreate"}
+    assert spec["selector"]["matchLabels"]["app.kubernetes.io/component"] == "worker"
+    assert pod["serviceAccountName"] == "otm-worker"
+    assert pod["terminationGracePeriodSeconds"] == 300
+    (container,) = pod["containers"]
+    assert "ports" not in container and "worker" in container["command"]
+    assert "login.json" not in str(pod) and "MFA" not in str(pod)
+    worker["metadata"].update(uid="stable", generation=2, resourceVersion="7")
+    worker["status"] = dict(
+        observedGeneration=2, replicas=1, availableReplicas=1, updatedReplicas=1
+    )
+    existing = probe.worker_manifest("signed")
+    existing["metadata"].update(resourceVersion="6")
+    if fault == "foreign":
+        existing["spec"]["template"]["spec"]["serviceAccountName"] = "unrelated"
+    observed = (
+        dict(worker, metadata=dict(worker["metadata"], uid="changed"))
+        if fault == "changed"
+        else worker
+    )
+    request = Mock(side_effect=[existing, worker, observed])
+    monkeypatch.setattr(probe, "kube", request)
+    if fault:
+        with pytest.raises(
+            probe.ScopeError, match="foreign_worker" if fault == "foreign" else "worker_replaced"
+        ):
+            probe.deploy_worker({}, None, "signed")
+    else:
+        probe.deploy_worker({}, None, "signed")
+    changes = [c.args[4] for c in request.call_args_list if "PATCH" in c.args]
+    assert len(changes) == (0 if fault == "foreign" else 1)
+    if changes:
+        assert changes[0]["metadata"]["resourceVersion"] == "6"

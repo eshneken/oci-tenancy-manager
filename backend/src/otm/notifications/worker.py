@@ -1,4 +1,4 @@
-"""Reference-only durable email jobs; SMTP runs outside transactions and uncertain sends stop."""
+"""Durable email jobs. Delivery runs outside transactions and uncertain sends stop."""
 
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -79,7 +79,7 @@ class NotificationDeliveryWorker:
         self.cost_context_loader = cost_context_loader
         self.presence_context_loader = presence_context_loader
 
-    # A committed sending head precedes all SMTP; a crash/replayed sending head becomes unknown.
+    # A committed sending head precedes all delivery; a crash/replayed sending head becomes unknown.
     def run(self, identifier):
         prepared = self._prepare(identifier)
         if prepared is None:
@@ -92,9 +92,19 @@ class NotificationDeliveryWorker:
         except Exception:
             # A capability that violates its no-throw result contract may already have submitted
             # DATA.
-            self._result(identifier, attempt_id, "unknown", "SMTP_OUTCOME_UNKNOWN")
+            self._result(
+                identifier,
+                attempt_id,
+                "unknown",
+                getattr(type(self.transport), "unknown_code", "SMTP_OUTCOME_UNKNOWN"),
+            )
             return
-        state = {"accepted": "sent", "rejected": "pending", "uncertain": "unknown"}[result.state]
+        state = {
+            "accepted": "sent",
+            "rejected": "pending",
+            "uncertain": "unknown",
+            "failed": "failed",
+        }[result.state]
         self._result(identifier, attempt_id, state, result.safe_code)
 
     # Preserve established anchor→operation→outbox locking; staging callers already own the first
@@ -152,7 +162,13 @@ class NotificationDeliveryWorker:
                 return None
             at = max(self.clock(), row["updated_at"])
             if row["state"] == "sending":
-                self._change(connection, row, "unknown", "SMTP_OUTCOME_UNKNOWN", at)
+                self._change(
+                    connection,
+                    row,
+                    "unknown",
+                    getattr(type(self.transport), "unknown_code", "SMTP_OUTCOME_UNKNOWN"),
+                    at,
+                )
                 return None
             if row["next_attempt_at"] and row["next_attempt_at"] > at:
                 return None
@@ -190,11 +206,19 @@ class NotificationDeliveryWorker:
                 safe_code=None,
                 at=at,
             )
-            if isinstance(intent, RecoveryPasswordNotice):
-                requested = intent.event == "recovery_password_requested"
+
+            # Label every template from the verified route, even when delivery is redirected.
+            def prepare_notice(*, subject, body):
                 return Envelope(
                     notification_id=identifier,
                     recipient=recipient,
+                    subject=subject,
+                    body=f"Environment: {intent.route.environment}\n\n{body}",
+                ), attempt
+
+            if isinstance(intent, RecoveryPasswordNotice):
+                requested = intent.event == "recovery_password_requested"
+                return prepare_notice(
                     subject="Recovery password requested"
                     if requested
                     else "Recovery password needs attention",
@@ -221,12 +245,10 @@ class NotificationDeliveryWorker:
                     )
                     + "Passwords are never included in email. "
                     "Review the latest status in the application.\n",
-                ), attempt
+                )
             if isinstance(intent, RequiredUserMissingNotice):
                 purpose = "Automation" if intent.purpose == "automation" else "Recovery"
-                return Envelope(
-                    notification_id=identifier,
-                    recipient=recipient,
+                return prepare_notice(
                     subject="Required tenancy user is missing",
                     body="A qualified presence check found the required "
                     f"{purpose.lower()} user missing.\n\n"
@@ -237,11 +259,9 @@ class NotificationDeliveryWorker:
                         else "Sign in and open the tenancy's Required users section.\n"
                     )
                     + "This notice does not verify permissions or perform a repair.\n",
-                ), attempt
+                )
             if isinstance(intent, SigningKeyFailureNotice):
-                return Envelope(
-                    notification_id=identifier,
-                    recipient=recipient,
+                return prepare_notice(
                     subject="Automation signing-key maintenance needs attention",
                     body="Automation signing-key preparation or retirement remains unresolved.\n"
                     + (
@@ -257,20 +277,16 @@ class NotificationDeliveryWorker:
                     )
                     + "Other provider work may be paused. "
                     "Credentials are never included in email.\n",
-                ), attempt
+                )
             if isinstance(intent, CostFailureNotice):
-                return Envelope(
-                    notification_id=identifier,
-                    recipient=recipient,
+                return prepare_notice(
                     subject="Tenancy cost collection failed",
                     body="Current-month cost collection failed after automatic retries.\n\n"
                     + f"Review tenancy: {intent.application_origin}/tenancies/{intent.tenancy_id}\n"
                     if intent.application_origin
                     else "Sign in and open Tenancies to retry cost collection.",
-                ), attempt
-            return Envelope(
-                notification_id=identifier,
-                recipient=recipient,
+                )
+            return prepare_notice(
                 subject="Tenancy operation requires your attention"
                 if intent.event == "action_required"
                 else "Tenancy operation failed",
@@ -281,7 +297,7 @@ class NotificationDeliveryWorker:
                     if intent.application_origin
                     else "Sign in and open Operations to review it.\n"
                 ),
-            ), attempt
+            )
 
     # Reuse the same exact authority, assignment, route and transport fences at both send
     # boundaries.
@@ -348,7 +364,7 @@ class NotificationDeliveryWorker:
             return "blocked", "EMAIL_TRANSPORT_CHANGED"
         return None
 
-    # Persisted sending is rechecked just before SMTP; a known unsent context change is safe to
+    # Persisted sending is rechecked just before delivery; a known unsent context change is safe to
     # stop.
     def _preflight(self, identifier, attempt):
         with self.engine.begin() as connection:
@@ -362,7 +378,7 @@ class NotificationDeliveryWorker:
                 return False
             return True
 
-    # Attempt identity CAS prevents late or duplicate SMTP returns from rewriting an unknown
+    # Attempt identity CAS prevents late or duplicate transport returns from rewriting an unknown
     # outcome.
     def _result(self, identifier, attempt, state, code):
         with self.engine.begin() as connection:

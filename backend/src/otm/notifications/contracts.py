@@ -133,8 +133,17 @@ class Envelope(Contract):
 
 # Transport results state what is known about remote acceptance, never expose raw server text.
 class DeliveryResult(Contract):
-    state: Literal["accepted", "rejected", "uncertain"]
-    safe_code: Literal["SMTP_ACCEPTED", "SMTP_REJECTED", "SMTP_UNAVAILABLE", "SMTP_OUTCOME_UNKNOWN"]
+    state: Literal["accepted", "rejected", "uncertain", "failed"]
+    safe_code: Literal[
+        "SMTP_ACCEPTED",
+        "SMTP_REJECTED",
+        "SMTP_UNAVAILABLE",
+        "SMTP_OUTCOME_UNKNOWN",
+        "OCI_EMAIL_UNKNOWN",
+        "OCI_EMAIL_ACCEPTED",
+        "OCI_EMAIL_SUPPRESSED",
+        "OCI_EMAIL_REJECTED",
+    ]
 
 
 # Operations can inspect delivery metadata without exposing message content or credentials.

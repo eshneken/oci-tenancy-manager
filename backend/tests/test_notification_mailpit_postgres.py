@@ -248,6 +248,7 @@ def test_native_mailpit_delivery_and_https(runtime, mail_capture, monkeypatch):
         message = capture["messages"][0]
         assert message["To"] == [{"Name": "", "Address": "capture@otm.test"}]
         body = client.get(mail_capture.url + "/api/v1/message/" + message["ID"]).json()
+        assert body["Text"].splitlines()[:2] == ["Environment: local", ""]
         assert str(receipt.operation_id) in body["Text"]
     # A separate completed child exercises non-onboarding delivery through the real native worker.
     # Failure is injected only at this disposable fixture's facade, never through a product control.
@@ -343,6 +344,7 @@ def test_native_mailpit_delivery_and_https(runtime, mail_capture, monkeypatch):
         assert len(warnings) == len(notices)
         assert all(m["To"] == [{"Name": "", "Address": "capture@otm.test"}] for m in warnings)
         body = client.get(mail_capture.url + "/api/v1/message/" + warnings[0]["ID"]).json()["Text"]
+        assert body.splitlines()[:2] == ["Environment: local", ""]
         assert str(child) + "#required-users" in body and "recovery user missing" in body
     run_browser_runtime(
         c,

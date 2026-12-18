@@ -10,7 +10,7 @@ function shell(capability: () => Promise<{enabled:boolean;provider_mode?:"oci"|"
   vi.spyOn(api,"session").mockResolvedValue(signedIn?{display_name:"Synthetic operator",workspace_id:"synthetic",expires_at:"2099-01-01T00:00:00Z"}:null);
   vi.spyOn(api,"branding").mockResolvedValue({environment:"local",display_name:"Atlas",icon_url:null,logo_url:null});
   vi.spyOn(api,"corporateSignInStatus").mockResolvedValue({enabled:false});
-  vi.spyOn(api,"emailPolicy").mockResolvedValue({environment:"local",redirected:false,effective_test_email:null});
+  vi.spyOn(api,"emailPolicy").mockResolvedValue({environment:"local",delivery_enabled:false,redirected:false,effective_test_email:null});
   vi.spyOn(api,"operations").mockRejectedValue(new Error("unavailable count"));
   vi.spyOn(api,"organizationReviews").mockRejectedValue(new Error("unavailable count"));
   const status=vi.spyOn(api,"ociDiscoveryStatus").mockImplementation(capability);

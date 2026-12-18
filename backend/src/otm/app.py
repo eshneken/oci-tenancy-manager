@@ -91,6 +91,7 @@ def create_app(
     corporate_sign_in: CorporateSignIn | None = None,
     corporate_administrators: CorporateAdministrators | None = None,
     environment: Environment = "local",
+    delivery_enabled: bool = False,
 ) -> FastAPI:
     if (
         configuration_rollouts is not None
@@ -215,6 +216,7 @@ def create_app(
         def delivery_policy(request: Request):
             policy = email_policy or MailPolicy()
             return EmailPolicyView(
+                delivery_enabled=delivery_enabled,
                 environment=policy.environment,
                 redirected=policy.email_override is not None,
                 effective_test_email=policy.email_override,

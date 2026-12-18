@@ -233,14 +233,18 @@ def test_email_policy_requires_sessions():
 
 
 # Authorized policy context is no-store and inaccessible without a verified administrator session.
-def test_authenticated_policy_context(session_case):
+@pytest.mark.parametrize("enabled", [True, False])
+def test_authenticated_policy_context(session_case, enabled):
     from test_auth_http import ORIGIN, cookie
 
     from otm.auth.http import BrowserSettings
 
     policy = MailPolicy(environment="staging", email_override="tester@example.test")
     app = create_app(
-        session_case.service, BrowserSettings(public_origin=ORIGIN), email_policy=policy
+        session_case.service,
+        BrowserSettings(public_origin=ORIGIN),
+        email_policy=policy,
+        delivery_enabled=enabled,
     )
     with TestClient(app, base_url=ORIGIN) as client:
         assert client.get("/api/email-policy").status_code == 401
@@ -250,6 +254,7 @@ def test_authenticated_policy_context(session_case):
         "environment": "staging",
         "redirected": True,
         "effective_test_email": "tester@example.test",
+        "delivery_enabled": enabled,
     }
     assert result.headers["cache-control"] == "no-store"
 

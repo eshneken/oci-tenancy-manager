@@ -56,6 +56,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Enable infrastructure access explicitly for new admissions. Cleanup stays available.
           OTM_INFRASTRUCTURE_ENABLED: ${{ vars.OTM_INFRASTRUCTURE_ENABLED || 'false' }}
+          # Start the singleton only after runtime bindings and sender qualification.
+          OTM_WORKER_ENABLED: ${{ vars.OTM_WORKER_ENABLED || 'false' }}
           OTM_PROBE_MODE: ${{ inputs.operation }}
           OTM_DATABASE_BUILD: ${{ inputs.database_build }}
           OTM_DATABASE_FINGERPRINT: ${{ inputs.database_fingerprint }}

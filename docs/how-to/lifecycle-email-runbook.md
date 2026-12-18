@@ -63,8 +63,8 @@ tls_mode = "local"
 
 No username/password reference is needed for this local capture. The existing local_server
 public_origin supplies the operation-link origin; an explicit conflicting application_origin is
-invalid. Hosted SMTP is different: enable only after TLS, application origin and injected secret
-custody are qualified. Never put a password in TOML or switch staging/production to local TLS mode.
+invalid. Hosted environments use the OCI SDK. Verify the approved sender and application
+origin before enabling delivery. Never put a password in TOML.
 
 Validate and restart the API and its separately running worker through the approved installation
 procedure, preserving the stable qualified frontend snapshot. A settings-file edit alone does not
@@ -102,7 +102,7 @@ notification list and the matching capture UI. Compare frozen original/effective
 redirection, attempt count/time, state and sanitized diagnostic. Mail includes a guarded application
 link to that operation, not an activation URL, password, private key or raw provider error.
 
-Sent means SMTP accepted the message; it does not prove inbox delivery or that an administrator
+In local capture, Sent means SMTP accepted the message; it does not prove inbox delivery or that an administrator
 read it. Reopening/polling the same attention state should retain one notice. Application lifecycle
 mail in capture does not imply the local facade sent an OCI activation/invitation email.
 
@@ -136,9 +136,48 @@ waits do not trigger notices. A resumed operation can notify its responsible adm
 a new state that requires action. Oracle-generated mail uses the separate
 activation/contact route and is not captured by Mailpit.
 
-The staging profile uses the Ashburn OCI Email Delivery SMTP endpoint over TLS on port 465.
-Before enabling it in hosted staging, configure the approved sender, OCI SMTP username, a trusted
-secret reference for the SMTP password, and the single approved test administrator mailbox.
+Every application notice starts with `Environment: local`, `Environment: staging` or
+`Environment: production` on its own line. Redirection never changes the label. Oracle
+controls the bodies of its own invitations and activation messages.
+
+### Staging mailbox qualification
+
+Set `notifications.sender_email` to the complete approved From address in the private
+`application.toml` for each environment. Set `notifications.sender_name` to the friendly
+display name or omit it to use the bare address. Local capture uses the bare envelope address.
+Use distinct staging and production addresses. The sending domain is the part after
+`@`. Register it and a separate DKIM selector per deployment with OCI Email Delivery.
+Publish the exact returned CNAME and check the regional SPF record without replacing a
+shared record. Verify DKIM and the exact regional approved sender before enabling mail.
+Changing TOML alone cannot authorize a new domain. Rebuild the private runtime binding
+and deploy matching API and worker releases when changing settings. Review pending
+notices before changing the sender because the delivery profile is frozen at admission.
+
+Use the verified corporate administrator as both the initiating operator and the designated
+test recipient. Confirm the sender is approved and authorized for its domain before sending.
+Check both routing paths independently using the operation records. For each approved test
+event, confirm exactly one message arrives in that mailbox with `Environment: staging`,
+the correct subject and a staging link when present. Provider acceptance alone does not prove
+inbox delivery. Record the outcome without storing message contents or addresses in Git.
+
+- Lifecycle operations requiring action and failed operations
+- Recovery password requests and recovery password failures
+- Missing automation and recovery users
+- Signing key maintenance failures
+- Cost collection failures after retry exhaustion
+
+Use controlled test events for failures. Leave unexercised cases pending. Verify any
+provider-generated contact mail separately.
+
+The staging banner reads the authenticated delivery setting. While notifications are
+disabled, any configured fallback is inert for application mail. The banner does not
+prove delivery health or control Oracle-generated invitations.
+
+Staging and production submit over HTTPS through the OCI SDK using the worker service
+account. Set the matching bootstrap input `application_login.email_delivery` to true and review
+the worker-only `APPROVED_SENDER_USE` grant in that environment’s compartment.
+Keep SMTP credentials out of hosted settings. Use local Mailpit for SMTP capture.
+Configure the staging override with a verified administrator mailbox.
 Qualify submission and verify the effective destination in a real inbox. For an interactive
 lifecycle notice, the initiating administrator must still hold the same active grant and be
 responsible for the operation. Scheduled jobs and configured owner, manager and OCI contact

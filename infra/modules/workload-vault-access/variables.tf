@@ -50,7 +50,8 @@ variable "application_key_ocid" {
   }
 }
 
-# Exact administrator sign-in secrets. Omit only in legacy configurations.
+# Exact administrator sign-in secrets. Supplying these also enables tenancy-wide use of
+# users and groups and Default-domain user creation for the API workload. Omit only for legacy deployments.
 variable "login_secrets" {
   type = object({
     # OAuth client credential in the verified environment Vault.
@@ -68,12 +69,9 @@ variable "login_secrets" {
   }
 }
 
-# Use the native group OCID from this environment's SSO module for membership writes.
-variable "login_group_ocid" {
-  type    = string
-  default = null
-  validation {
-    condition     = var.login_secrets == null ? var.login_group_ocid == null : can(regex("^ocid1[.]group[.]oc1[.][.][a-z0-9]+$", var.login_group_ocid))
-    error_message = "Bind the exact native group together with the hosted login secrets."
-  }
+# Enable only for the hosted worker in an environment with an approved regional sender.
+variable "email_delivery" {
+  type     = bool
+  default  = false
+  nullable = false
 }

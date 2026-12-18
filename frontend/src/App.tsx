@@ -297,7 +297,16 @@ export function App() {
           </div>
         </header>
         <main className="page" ref={page}>
-          {emailPolicy.data?.redirected&&<p className="notice email-routing-banner"><strong>Non-production email routing.</strong> New application email delivery goes to {emailPolicy.data.effective_test_email??"the configured test destination"}. Stored identities and previously recorded activation contacts remain unchanged.</p>}
+          {emailPolicy.data?.environment === "staging" ? (
+            <p className="notice email-routing-banner">
+              {emailPolicy.data.delivery_enabled ? (
+                <>
+                  <strong>Staging email routing.</strong> Lifecycle notices go to the initiating administrator when possible.
+                  Other test mail goes to {emailPolicy.data.effective_test_email ?? "the designated test administrator"}.
+                </>
+              ) : "Email delivery is disabled."}
+            </p>
+          ) : emailPolicy.data?.redirected&&<p className="notice email-routing-banner"><strong>Non-production email routing.</strong> New application email delivery goes to {emailPolicy.data.effective_test_email??"the configured test destination"}. Stored identities and previously recorded activation contacts remain unchanged.</p>}
           {notice && (
             <p role="alert" className="alert">
               {notice}

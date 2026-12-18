@@ -16,7 +16,7 @@ const notice:NotificationSummary={id,state:"sent",event:"action_required",recipi
 const operation:OperationDetail={operation:{id,kind:"inspect_import",state:"failed",stage:"inspect_target",target_tenancy_ocid:"ocid1.tenancy.oc1..synthetic",accepted_at:time,updated_at:time,completed_at:time,initiated_by:"Original administrator"},steps:[],events:[],events_limited:false,notifications:[notice]};
 
 // Reuse the real authenticated shell without reaching an installation or corporate identity service.
-function shell(policy:EmailPolicyView={environment:"staging",redirected:true,effective_test_email:testEmail},session=true){
+function shell(policy:EmailPolicyView={environment:"staging",delivery_enabled:true,redirected:true,effective_test_email:testEmail},session=true){
  history.replaceState(null,"","/operations/"+id);
  vi.spyOn(api,"session").mockResolvedValue(session?{display_name:"Recovery administrator",workspace_id:"synthetic",expires_at:""}:null);
  vi.spyOn(api,"branding").mockResolvedValue({environment:policy.environment,display_name:"Atlas",icon_url:null,logo_url:null});
@@ -62,7 +62,20 @@ it("never renders arbitrary delivery diagnostics or unsafe addresses as markup",
 });
 
 it("loads non-production routing only after authentication and purges it on logout",async()=>{
- const c=shell();await screen.findByText(/Non-production email routing/);expect(await screen.findByText("STAGING ENVIRONMENT")).toBeVisible();expect(screen.getByText("Recovery administrator")).toBeVisible();expect(screen.getByText(/previously recorded activation contacts remain unchanged/)).toBeVisible();expect(c.read).toHaveBeenCalledWith(expect.any(AbortSignal));expect(c.client.getQueryData(["email-policy"])).toBeDefined();await userEvent.click(screen.getByRole("button",{name:"Sign out"}));await screen.findByRole("heading",{name:"Sign in"});expect(c.client.getQueryData(["email-policy"])).toBeUndefined();expect(screen.queryByText(testEmail)).toBeNull();
+ const c=shell();await screen.findByText(/Staging email routing/);expect(await screen.findByText("STAGING ENVIRONMENT")).toBeVisible();expect(screen.getByText("Recovery administrator")).toBeVisible();expect(screen.getByText(/initiating administrator when possible/)).toBeVisible();expect(c.read).toHaveBeenCalledWith(expect.any(AbortSignal));expect(c.client.getQueryData(["email-policy"])).toBeDefined();await userEvent.click(screen.getByRole("button",{name:"Sign out"}));await screen.findByRole("heading",{name:"Sign in"});expect(c.client.getQueryData(["email-policy"])).toBeUndefined();expect(screen.queryByText(testEmail)).toBeNull();
+});
+
+// A configured fallback address is not proof that an SMTP transport is enabled.
+it("hides the staging placeholder while mail is off", async () => {
+  shell({environment:"staging",delivery_enabled:false,redirected:true,effective_test_email:testEmail});
+  expect(await screen.findByText("Email delivery is disabled.")).toBeVisible();
+  expect(document.querySelector(".email-routing-banner")).not.toHaveTextContent(testEmail);
+});
+
+// The local captured mailbox remains visible to signed-in operators.
+it("preserves local capture guidance", async () => {
+  shell({environment:"local",delivery_enabled:true,redirected:true,effective_test_email:testEmail});
+  expect(await screen.findByText(/previously recorded activation contacts remain unchanged/)).toBeVisible();
 });
 
 it("keeps policy contacts out of the public sign-in screen",async()=>{
@@ -70,7 +83,7 @@ it("keeps policy contacts out of the public sign-in screen",async()=>{
 });
 
 it("does not display a redirect banner in a production profile",async()=>{
- shell({environment:"production",redirected:false,effective_test_email:null});await screen.findByRole("heading",{name:"Import inspection"});expect(screen.queryByText(/Non-production email routing/)).toBeNull();
+ shell({environment:"production",delivery_enabled:true,redirected:false,effective_test_email:null});await screen.findByRole("heading",{name:"Import inspection"});expect(screen.queryByText(/Non-production email routing/)).toBeNull();
 });
 
 it.each([401,403])("ends the privileged view when email-policy access is denied: %s",async(status)=>{
@@ -92,7 +105,7 @@ it("polls pending mail on a terminal operation and stops after server acceptance
 });
 
 it("reads deployment routing through the guarded same-origin HTTP adapter",async()=>{
- const fetch=vi.fn().mockResolvedValue(new Response(JSON.stringify({environment:"staging",redirected:true,effective_test_email:testEmail}),{status:200}));vi.stubGlobal("fetch",fetch);const controller=new AbortController();expect(await api.emailPolicy(controller.signal)).toMatchObject({redirected:true});expect(fetch).toHaveBeenCalledWith("/api/email-policy",expect.objectContaining({method:"GET",credentials:"same-origin",cache:"no-store",signal:controller.signal}));
+ const fetch=vi.fn().mockResolvedValue(new Response(JSON.stringify({environment:"staging",delivery_enabled:true,redirected:true,effective_test_email:testEmail}),{status:200}));vi.stubGlobal("fetch",fetch);const controller=new AbortController();expect(await api.emailPolicy(controller.signal)).toMatchObject({redirected:true});expect(fetch).toHaveBeenCalledWith("/api/email-policy",expect.objectContaining({method:"GET",credentials:"same-origin",cache:"no-store",signal:controller.signal}));
 });
 
 it.each(["automation","recovery"] as const)("shows %s missing notices with frozen role and routing explanations",purpose=>{

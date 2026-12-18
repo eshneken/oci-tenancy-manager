@@ -101,6 +101,24 @@ add it or substitute fixed per-operation waits for request reduction. Account fo
 and background work when measuring traffic; preserve exact-target authorization and independent
 post-write verification.
 
+### Environment parity
+
+Staging is the like-for-like qualification environment for production. Carry verified
+development behavior into staging by default. Every staging change must include the
+equivalent production implementation in the same change, including application behavior,
+IAM permissions, Terraform, deployment workflows, runtime settings, migrations, scheduled
+jobs, tests and operator procedures. Prefer shared code and templates. Bind each environment
+to its own identities, credentials, resources and state.
+
+Only explicit, user-approved differences are allowed. For example, staging routes mail to
+the initiating administrator or a designated test administrator for scheduled work.
+Production delivers to the intended recipients. Document each exception and test both
+behaviors. If parity is unclear or a new exception seems necessary, ask the user before
+diverging. Flag existing differences found during the work.
+
+Qualify the same release and deployment procedure in staging before production. Keeping
+production source in sync never authorizes a live production apply or deployment.
+
 ### Terraform environment parity
 
 For every Terraform change, compare the corresponding development, staging and production
