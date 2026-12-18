@@ -220,6 +220,10 @@ def create_hosted_application(
             operations.finalization_review = (
                 workflow.onboarding_service.finalization_review_operations
             )
+        # The organization router owns baseline routes. A second router cannot override
+        # the first match, so bind OCI validation here even before creation is enabled.
+        from otm.providers.baseline_oci import OciBaselineQualifier
+
         app = create_app(
             sessions,
             BrowserSettings(public_origin=settings.hosted.public_origin),
@@ -231,6 +235,8 @@ def create_hosted_application(
             if corporate
             else None,
             operations=operations,
+            baseline_qualifier=OciBaselineQualifier() if lifecycle else None,
+            baseline_publication_mode="oci" if lifecycle else "simulated",
             audit_history=SqlAuditDirectory(engine),
             audit_export=SqlAuditExport(engine, clock) if corporate is None else None,
             delivery_enabled=settings.notifications.enabled,
@@ -246,7 +252,7 @@ def create_hosted_application(
             else None,
         )
         if lifecycle:
-            mount_lifecycle_routes(app, store, workflow)
+            mount_lifecycle_routes(app, workflow)
         if settings.provider_mode == "oci":
             parent = discovery_from_identity(platform, settings.oci.tenancy_ocid, clock)
             app.include_router(
@@ -349,17 +355,11 @@ def run_hosted_worker(settings, environment, engine, ca_file, register_tasks, *,
 
 
 # Use the same configuration, drift and cost APIs as an OCI pilot with worker access.
-def mount_lifecycle_routes(app, store, workflow):
+def mount_lifecycle_routes(app, workflow):
     from otm.configuration.drift_http import drift_router
-    from otm.configuration.http import baseline_router
     from otm.configuration.rollout_http import rollout_router
-    from otm.configuration.service import BaselineAuthoring
     from otm.financial.http import cost_router
-    from otm.providers.baseline_oci import OciBaselineQualifier
 
-    app.include_router(
-        baseline_router(BaselineAuthoring(store, OciBaselineQualifier(), publication_mode="oci"))
-    )
     app.include_router(drift_router(workflow.configuration_checks))
     app.include_router(rollout_router(workflow.configuration_rollouts, overrides_only=False))
     app.include_router(cost_router(workflow.cost_collections))

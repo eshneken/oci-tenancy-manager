@@ -92,6 +92,7 @@ def create_app(
     corporate_administrators: CorporateAdministrators | None = None,
     environment: Environment = "local",
     delivery_enabled: bool = False,
+    baseline_publication_mode: str = "simulated",
 ) -> FastAPI:
     if (
         configuration_rollouts is not None
@@ -540,7 +541,13 @@ def create_app(
         from otm.configuration.service import BaselineAuthoring
 
         app.include_router(
-            baseline_router(BaselineAuthoring(organization.store, baseline_qualifier))
+            baseline_router(
+                BaselineAuthoring(
+                    organization.store,
+                    baseline_qualifier,
+                    publication_mode=baseline_publication_mode,
+                )
+            )
         )
 
         app.include_router(organization_router(organization))

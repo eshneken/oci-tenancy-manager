@@ -694,8 +694,8 @@ def test_feed_rejects_invalid_pod_address(hosted, monkeypatch, address):
         serve.assert_not_called()
 
 
-# A staged browser can start sign-in without receiving the client secret or contacting Vault.
-def test_staging_login_composition(hosted, tmp_path, monkeypatch):
+# Use the same gateway and synthetic SSO binding for sign-in and lifecycle route tests.
+def hosted_login_case(hosted, monkeypatch):
     monkeypatch.setenv("OTM_FLB_IP", "192.0.2.7")
     origin = "https://example.apigateway.us-ashburn-1.oci.customer-oci.com"
     raw = hosted.settings.model_dump()
@@ -730,6 +730,95 @@ def test_staging_login_composition(hosted, tmp_path, monkeypatch):
         ),
         client_secret_id="ocid1.vaultsecret.oc1.iad.example",
     )
+    return settings, login
+
+
+# Verify actual route precedence and a saved draft before child creation is enabled.
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_hosted_baseline_routes(hosted, monkeypatch, environment):
+    from test_baseline_authoring import result, row, setup
+    from test_baseline_publication import published_row
+    from test_local_oci_creation import composition_case
+
+    settings, login = hosted_login_case(hosted, monkeypatch)
+    profile = composition_case(monkeypatch).settings.oci_creation
+    data = settings.model_dump()
+    data["environment"] = environment
+    data["oci_creation"] = profile.model_dump(
+        exclude={"local_signer_user_ocid", "local_signer_fingerprint"}
+    )
+    data["oci_creation"].update(
+        enabled=False,
+        allow_oracle_security_notices=False,
+        resource_environment=environment,
+        billing_currency="USD",
+    )
+    if environment == "production":
+        data["testing"] = None
+        data["hosted"]["organization_source"]["administrator_alert_email"] = "ops@example.test"
+    settings = ApplicationSettings.model_validate(data)
+    login = login.model_copy(
+        update={
+            "target": login.target.model_copy(
+                update={"environment": environment, "issuer": f"urn:otm:{environment}:sso"}
+            )
+        }
+    )
+    c = setup()
+    draft = row()
+    c.connection.scalar.side_effect = ["synthetic", 0]
+    c.connection.execute.side_effect = [result(draft), result(None), result([])]
+    with (
+        patch.object(runtime, "database_ready", return_value=True),
+        patch.object(runtime, "discovery_from_identity"),
+        patch.object(runtime, "hosted_enrollment", return_value=None),
+        patch.object(runtime, "hosted_workflows"),
+        patch.object(runtime.SessionService, "authenticate", return_value=c.principal),
+        patch.object(runtime.SessionService, "require_admin"),
+        patch.object(runtime, "SqlOrganizationStore", return_value=c.store),
+        patch("otm.configuration.service.read_snapshot", return_value=nullcontext(c.connection)),
+    ):
+        app = runtime.create_hosted_application(
+            settings,
+            environment,
+            hosted.engine,
+            Mock(secret_ocid=MFA_FIXTURE),
+            frontend=hosted.frontend,
+            identity=Mock(),
+            corporate=login,
+            vault=Mock(),
+            settings_loader=lambda: settings,
+        )
+        with TestClient(
+            app, base_url="http://192.0.2.7:8080", client=("192.0.2.8", 1234)
+        ) as client:
+            client.cookies.set("__Host-otm_session", "synthetic-session")
+            response = client.get("/api/configuration/baselines")
+            assert response.status_code == 200
+            view = response.json()
+            assert view["draft"]["id"] == str(draft["id"])
+            assert view["publication_available"] and view["publication_mode"] == "oci"
+
+            # Exercise the same confirmation request against the existing saved revision.
+            published = published_row(draft, c.principal, publication_mode="oci")
+            c.connection.execute.side_effect = [result(draft), result(published), Mock(), Mock()]
+            response = client.post(
+                "/api/configuration/baselines/publish",
+                headers={"origin": settings.hosted.public_origin, "x-otm-request": "1"},
+                json={
+                    "baseline_id": view["draft"]["id"],
+                    "expected_revision": draft["edit_revision"],
+                },
+            )
+            assert response.status_code == 200
+            assert response.json()["publication_mode"] == "oci"
+            audit = c.connection.execute.call_args_list[-1].args[0].compile().params
+            assert audit["data"]["qualification_version"] == "baseline-structure-oci-1"
+
+
+# A staged browser can start sign-in without receiving the client secret or contacting Vault.
+def test_staging_login_composition(hosted, tmp_path, monkeypatch):
+    settings, login = hosted_login_case(hosted, monkeypatch)
     vault = Mock()
     mfa = Mock(secret_ocid=MFA_FIXTURE)
     with (
