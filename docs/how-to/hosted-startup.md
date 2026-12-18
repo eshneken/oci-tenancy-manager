@@ -1,6 +1,6 @@
 # Hosted startup foundation
 
-The Milestone 3 staging release runs the migration Job and two API replicas. Keep the
+The Milestone 3 staging release runs the migration Job and three API replicas. Keep the
 worker and organization feed stopped until their separate qualifications.
 
 ## Review the settings before release
@@ -23,7 +23,7 @@ ships with generic defaults. The deployment explicitly selects the mounted file.
    read-only at `/etc/otm/api`. Editing a template or deploying a new image alone
    leaves the binding unchanged. For a settings change, drain the API first, retain
    the prior binding privately for rollback, replace the exact environment's binding,
-   and restart both replicas. Verify readiness and sign-in before reopening traffic.
+   and restart all replicas. Verify readiness and sign-in before reopening traffic.
 
 ## Explicit settings and dependencies
 
@@ -183,8 +183,7 @@ slot per pod, polling and signal handling. SQLAlchemy remains a separate bounded
 Native job records are retained. Graceful shutdown finishes within the configured drain deadline
 and releases both pools; deployed signal behavior still requires qualification.
 
-With two API and two worker pods and default pools, steady application capacity is at most twelve
-database connections (four API, four worker SQLAlchemy, four native queue). Budget additional
+Three staging API pods with four connections each allow twelve API connections. With two future worker pods at default pool sizes, budget four more SQLAlchemy and four native queue connections. Budget additional
 connections for migrations, maintenance, rollout surge and operators.
 
 ## Qualification and remaining work

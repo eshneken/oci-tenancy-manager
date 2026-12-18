@@ -5,7 +5,7 @@ reservations, subnets and security groups. The private address is the gateway de
 The sensitive ingress output includes a Kubernetes Service manifest. OKE creates and maintains
 the private flexible load balancer (FLB), listener, health checks and worker registrations
 only after an authorized deployment submits that Service. The Service selects only browser API
-pods. Cluster traffic policy lets eligible workers forward requests to ready endpoints.
+pods. Staging uses Local traffic policy to preserve the FLB peer. Production retains Cluster routing to ready endpoints.
 The staging origin is the Oracle-provided gateway hostname with the service-managed certificate.
 External DNS and a corporate certificate are deferred. Development has no hosted edge. Production
 uses the same opt-in topology and retains its separate approved SSO callback check. New provisioning permissions are staged only. Production needs separate authorization before enabling the gateway.
@@ -14,7 +14,7 @@ uses the same opt-in topology and retains its separate approved SSO callback che
 | --- | --- |
 | Browser to gateway | HTTPS 443 from the same approved IPv4 ranges used for console access |
 | Gateway to private FLB | HTTP 8080 from the gateway group to the FLB group |
-| FLB to private workers | TCP 31080 for requests and TCP 10256 for kube-proxy health, only from the FLB group |
+| FLB to private workers | TCP 31080 for requests and TCP 31081 for local staging endpoints (production retains TCP 10256), only from the FLB group |
 
 The public subnet has an internet gateway route. The private FLB subnet has no internet route.
 Both use the closed security list. There is no public HTTP listener or challenge exception.

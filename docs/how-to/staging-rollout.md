@@ -20,7 +20,7 @@ qualification never authorizes a production change.
 | Capability | Both environments | What must differ |
 | --- | --- | --- |
 | Ingress | CIDR-restricted browser HTTPS, no public HTTP, private HTTP from gateway through private FLB to API. Confirm proxy trust and deny bypass paths. | Gateway, CIDRs, cluster, Service, private addresses and callbacks. |
-| Deployment | Protected Actions, short-lived identity, isolated one-time database bootstrap, signed Alembic Job before API rollout, two replicas. | Trust subject, approvals, state, namespace, service accounts, database, TLS CA and Vault bindings. |
+| Deployment | Protected Actions, short-lived identity, isolated one-time database bootstrap, signed Alembic Job before API rollout, three staging API replicas. | Trust subject, approvals, state, namespace, service accounts, database, TLS CA and Vault bindings. |
 | Administrator access | [Recovery first](hosted-administration.md#first-administrator-in-staging-and-production). Look up the exact work email in Default. Reuse a verified account or create a federated one after review. Grant only this environment's group and application role. | Independent recovery password and pinned MFA seed, OAuth client, group, issuer, upstream binding, workspace and audit history. |
 | Session continuity | Shared PostgreSQL sessions, single-use cross-replica callbacks, durable reservations for unresolved account and group changes. | No shared database, encryption material or session authority. |
 | Delivery and data | Exercise the same workflows before promotion. | Staging routes mail only to test administrators and uses approved test data. Production delivers to intended recipients. |
@@ -158,7 +158,7 @@ does not upload a local TOML or copy secrets from the operator's machine.
   head, runtime grants, Procrastinate access and administrator inspection of current and
   future tables. A release at head still checks privileges and readiness.
 - Keep review rendering held by default. Add an explicit protected activation path for the
-  approved roles. Start two API replicas across nodes. Serve the packaged UI and
+  approved roles. Verify three API replicas on distinct workers and availability domains. Serve the packaged UI and
   trusted origin. Test readiness, drain, static assets, session persistence and replica loss.
 - Bootstrap the independent recovery administrator, pinned Vault MFA seed and audited access
   through a restricted procedure. Configure the separate staging SSO client, assignment group,

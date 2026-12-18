@@ -80,7 +80,7 @@ Scheduling selects Linux AMD64 nodes. The workload bundle never launches or chan
 | Worker | 500m /2CPUs | 512Mi /1Gi | 300seconds |
 | Migration | 250m /1CPU | 256Mi /512Mi | 120seconds |
 
-These are starting pod budgets, not measured capacity guarantees. Staging must mirror production: both target two API replicas and two worker pods with one
+These are starting pod budgets, not measured capacity guarantees. The live staging rollout targets three API pods, one per worker. The held production preview still targets two API replicas and two worker pods with one
 execution slot each. Their node/database sizing, software versions, pod budgets and security/rollout
 controls match; qualify node-loss/surge headroom and both workers together in staging. The preview
 Deployment annotations record target-replicas=2 for each role; actual replicas remain zero. The source bundle remains at zero. Authentication memory, database pools, worker
