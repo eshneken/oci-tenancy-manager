@@ -51,5 +51,6 @@ module "application_access" {
   tenancy_ocid           = var.target.tenancy_ocid
   cluster_ocid           = data.oci_containerengine_cluster.database_target[0].id
   application_vault_ocid = data.oci_kms_vault.login[0].id
+  login_group_ocid       = module.staging_login[0].users_group_ocid
   login_secrets          = { for k, v in data.oci_vault_secret.login : k => v.id }
 }

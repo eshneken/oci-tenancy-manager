@@ -1003,6 +1003,7 @@ describe("Tenancy inventory and organization inbox", () => {
       {
         ...review,
         id: "lifecycle",
+        data: { provider_mode: "oci" },
         kind: "LIFECYCLE_COMPLETED",
         category: "change",
         status: "resolved",
@@ -1055,6 +1056,7 @@ describe("Tenancy inventory and organization inbox", () => {
       screen.getByRole("button", { name: /Informational & history/ }),
     );
     await screen.findByText("5 employees in the initial baseline.");
+    expect(screen.getByText("Registry and access association changes were completed.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Informational & history 3" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Show all history" })).not.toBeChecked();
     await userEvent.click(screen.getByRole("checkbox", { name: "Show all history" }));

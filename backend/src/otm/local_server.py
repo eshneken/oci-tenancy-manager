@@ -260,6 +260,7 @@ def create_laptop_application(*, oci_development):
                 operations=operation_reader,
                 audit_history=SqlAuditDirectory(engine),
                 audit_export=SqlAuditExport(engine, clock),
+                environment=settings.environment,
                 branding=settings.branding,
                 email_policy=mail,
                 readiness=oci_readiness(
@@ -541,6 +542,7 @@ def create_laptop_application(*, oci_development):
             operations=SqlOperationDirectory(engine),
             audit_history=SqlAuditDirectory(engine),
             audit_export=SqlAuditExport(engine, clock),
+            environment=settings.environment,
             branding=settings.branding,
             email_policy=settings.mail_policy(),
             baseline_qualifier=SimulatedBaselineQualifier(),

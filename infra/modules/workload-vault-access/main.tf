@@ -18,11 +18,17 @@ resource "oci_identity_policy" "application" {
     for id in values(var.login_secrets) :
     "Allow any-user to read secret-family in compartment otm-${var.environment} where all {${local.workload_subjects.api}, target.secret.id = '${id}', any {request.operation = 'GetSecret', request.operation = 'GetSecretBundle'}}"
     ], var.login_secrets == null ? [] : [
+    # Native IAM lists require both inspect grants without a domain target. Keep
+    # domain reads and membership writes separately scoped below.
+    for resource in ["users", "groups"] :
+    "Allow any-user to inspect ${resource} in tenancy where all {${local.workload_subjects.api}, request.operation = 'ListUserGroupMemberships'}"
+    ], var.login_secrets == null ? [] : [
     "Allow any-user to read users in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default'}",
     "Allow any-user to read groups in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default'}",
     "Allow any-user to manage users in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default', request.operation = 'CreateUser'}",
-    "Allow any-user to use users in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default', any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}",
-    "Allow any-user to use groups in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default', target.group.name = 'otm-${var.environment}-users', any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}",
+    # Native membership operations use the exact group OCID, without a SCIM domain condition.
+    "Allow any-user to use users in tenancy where all {${local.workload_subjects.api}, any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}",
+    "Allow any-user to use groups in tenancy where all {${local.workload_subjects.api}, target.group.id = '${var.login_group_ocid}', any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}",
     ], [
     for role in local.readers :
     "Allow any-user to read secret-family in compartment otm-${var.environment} where all {${local.workload_subjects[role]}, target.vault.id = '${var.application_vault_ocid}'}" if var.login_secrets == null && (!var.application_tenancy_onboarding || role == "api")

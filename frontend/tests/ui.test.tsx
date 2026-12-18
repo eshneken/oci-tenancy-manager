@@ -64,7 +64,7 @@ describe('SignIn', () => {
   // Verify labels, first-time instructions, pending protection and sensitive-field cleanup.
   it('submits one request and clears factors after successful sign-in', async () => {
     const pending = deferred<SessionView>(); const signIn = vi.spyOn(api, 'signIn').mockReturnValue(pending.promise); const success = vi.fn();
-    mount(<SignIn onSuccess={success} notice="Session ended" />);
+    mount(<SignIn branding={{environment:"local",display_name:"Test",logo_url:null,icon_url:null}} onSuccess={success} notice="Session ended" />);
     expect(screen.getByRole('status')).toHaveTextContent('Session ended');
     expect(screen.getByLabelText('Username')).toHaveAttribute('readonly');
     fireEvent.click(screen.getByText('First-time local setup'));

@@ -234,7 +234,7 @@ requires full-page spacing checks alongside cropped panel reviews.
 - [Automation assignment UI checkpoint](history/automation-assignments-ui-checkpoint-2026-11-09.md): final qualification receipt and saved-preview preservation.
 
 The [compact checked-date policy](ui-ux-review-policy.md#compact-checked-date-provenance--9-november-2026)
-and [local session defaults](reference/application-settings.md#local-eight-hour-sessions--9-november-2026)
+and [application settings, environment labels and local session defaults](reference/application-settings.md#local-eight-hour-sessions--9-november-2026)
 record the date-footer and local-only eight-hour session refinements.
 
 [Saved-preview publication safeguards](reference/local-application.md#saved-preview-publication-safeguards--9-november-2026) cover owned database ports, private backups and qualified asset snapshots.

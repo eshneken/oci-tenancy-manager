@@ -6,7 +6,7 @@ import { App } from '../src/App';
 import { api, ApiError } from '../src/api';
 import type { BrandingView } from '../src/contracts';
 
-const atlas: BrandingView = { display_name: 'Atlas', logo_url: '/branding-assets/atlas-wordmark.png', icon_url: '/branding-assets/atlas-icon.png' };
+const atlas: BrandingView = { environment: 'staging', display_name: 'Atlas', logo_url: '/branding-assets/atlas-wordmark.png', icon_url: '/branding-assets/atlas-icon.png' };
 
 // Keep the public branding request and its cache independent from every authentication scenario.
 function mount(element: React.ReactNode) {
@@ -63,7 +63,7 @@ describe('Instance branding', () => {
   // Untrusted strings are text, and neither external images nor executable URLs enter the document.
   it('renders text safely and rejects external or executable asset locations', async () => {
     const name = '<img src=x onerror=alert(1)>';
-    vi.spyOn(api, 'branding').mockResolvedValue({ display_name: name, logo_url: 'https://external.example.test/logo.png', icon_url: 'javascript:alert(1)' });
+    vi.spyOn(api, 'branding').mockResolvedValue({ environment: "local", display_name: name, logo_url: 'https://external.example.test/logo.png', icon_url: 'javascript:alert(1)' });
     const view = mount(<BrandedView />);
     expect(await screen.findByText(name)).toBeInTheDocument();
     expect(view.container.querySelector('img')).toBeNull();
@@ -78,6 +78,19 @@ describe('Instance branding', () => {
     mount(<App />);
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Atlas' })).toContainElement(screen.getByRole('img', { name: 'Atlas' }));
+  });
+
+  // Hosted and unavailable identities never suggest running a local bootstrap.
+  it.each(["staging", "production", null] as const)("gates setup for %s", async environment => {
+    const branding = vi.spyOn(api, "branding");
+    if (environment) branding.mockResolvedValue({...atlas, environment});
+    else branding.mockRejectedValue(new Error("unavailable"));
+    vi.spyOn(api, "session").mockResolvedValue(null);
+    vi.spyOn(api, "corporateSignInStatus").mockResolvedValue({enabled:false});
+    mount(<App />);
+    await screen.findByRole("heading", {name:"Sign in"});
+    if (environment) expect(await screen.findByText(environment.toUpperCase()+" ENVIRONMENT")).toBeVisible();
+    expect(screen.queryByText(/LOCAL ENVIRONMENT|First-time local setup|otm-local bootstrap/)).toBeNull();
   });
 
   // Runtime public configuration can change without a rebuilt bundle or an authentication transition.

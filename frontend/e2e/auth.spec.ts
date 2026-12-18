@@ -46,9 +46,12 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
   const branding = await brandingResponse.json();
   expect(Object.keys(branding).sort()).toEqual([
     "display_name",
+    "environment",
     "icon_url",
     "logo_url",
   ]);
+  expect(branding.environment).toBe("local");
+  await expect(page.getByText("LOCAL ENVIRONMENT", { exact: true })).toBeVisible();
   await expect(page).toHaveTitle(branding.display_name);
   await expect(page.locator(".brand")).toHaveAccessibleName(
     branding.display_name,

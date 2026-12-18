@@ -131,5 +131,15 @@ retain read-only Service access. Preserve the private address, annotations and t
 both health rules and the Service policy together if needed. Production stays on Cluster.
 
 Verify three available API pods on three workers across three availability domains.
+Each revision spreads independently by hostname so retiring pods do not affect placement.
+With fewer than three eligible workers the third replica stays pending. Restore worker
+capacity before continuing the rollout.
 Check HTTPS readiness, login, a static asset, anonymous session denial and rejection of a
 foreign Origin. Confirm forged forwarding headers cannot change the browser authority.
+
+For origin failures, first compare the Gateway response to the readiness probe. If a
+temporary diagnostic endpoint is necessary, isolate it from credentials and service
+account tokens, admit only a synthetic request during the maintenance window and record
+only header classifications. Restore the original Service selector by UID and version,
+remove the diagnostic workload and confirm that only signed API pods receive traffic.
+Never trust a client-provided forwarding header to work around a changed peer address.

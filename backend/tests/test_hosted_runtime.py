@@ -238,6 +238,8 @@ def test_hosted_api_health_proxy_and_shutdown(hosted):
         with TestClient(
             app, base_url="http://otm.example.test", client=("192.0.2.10", 40000)
         ) as client:
+            identity = client.get("/api/branding", headers={"x-forwarded-proto": "https"})
+            assert identity.json()["environment"] == "staging"
             assert client.get("/", headers={"x-forwarded-proto": "https"}).status_code == 200
             assert (
                 client.get("/api/session", headers={"x-forwarded-proto": "https"}).status_code

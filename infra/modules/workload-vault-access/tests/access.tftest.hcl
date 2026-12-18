@@ -138,24 +138,61 @@ run "reject_wrong_key_type" {
 run "isolated_administrator_login" {
   command = plan
   variables {
-    login_secrets = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
+    login_group_ocid = "ocid1.group.oc1..syntheticgroup"
+    login_secrets    = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
   }
   assert {
     condition = (
-      length(oci_identity_policy.application.statements) == 10 &&
+      length(oci_identity_policy.application.statements) == 12 &&
+      alltrue([for resource in ["users", "groups"] : length([
+        for grant in oci_identity_policy.application.statements : grant
+        if strcontains(grant, "to inspect ${resource} in tenancy") && endswith(grant, "request.operation = 'ListUserGroupMemberships'}") && !strcontains(grant, "target.resource.domain")
+      ]) == 1]) &&
       alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "request.principal.service_account = 'otm-api'") && strcontains(grant, "request.principal.namespace = 'otm-staging'") && strcontains(grant, var.cluster_ocid)]) &&
       alltrue([for id in values(var.login_secrets) : length([for grant in oci_identity_policy.application.statements : grant if strcontains(grant, "target.secret.id = '${id}'")]) == 1]) &&
-      alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "target.group.name = 'otm-staging-users'") if strcontains(grant, "to use groups")]) &&
+      alltrue([for grant in oci_identity_policy.application.statements :
+        !strcontains(grant, "target.resource.domain") && endswith(grant, "any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}")
+        if strcontains(grant, "to use users") || strcontains(grant, "to use groups")
+      ]) &&
+      alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "target.group.id = '${var.login_group_ocid}'") if strcontains(grant, "to use groups")]) &&
       !contains(keys(output.access.service_accounts), "worker")
     )
     error_message = "Only the API may use the application login secrets and staging membership."
   }
 }
 
+run "production_administrator_login" {
+  command = plan
+  variables {
+    environment      = "production"
+    login_group_ocid = "ocid1.group.oc1..syntheticgroup"
+    login_secrets    = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
+  }
+  assert {
+    condition = (
+      length(oci_identity_policy.application.statements) == 12 &&
+      alltrue([for resource in ["users", "groups"] : length([
+        for grant in oci_identity_policy.application.statements : grant
+        if strcontains(grant, "to inspect ${resource} in tenancy") && endswith(grant, "request.operation = 'ListUserGroupMemberships'}") && !strcontains(grant, "target.resource.domain")
+      ]) == 1]) &&
+      alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "request.principal.service_account = 'otm-api'") && strcontains(grant, "request.principal.namespace = 'otm-production'") && strcontains(grant, var.cluster_ocid)]) &&
+      alltrue([for id in values(var.login_secrets) : length([for grant in oci_identity_policy.application.statements : grant if strcontains(grant, "target.secret.id = '${id}'")]) == 1]) &&
+      alltrue([for grant in oci_identity_policy.application.statements :
+        !strcontains(grant, "target.resource.domain") && endswith(grant, "any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}")
+        if strcontains(grant, "to use users") || strcontains(grant, "to use groups")
+      ]) &&
+      alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "target.group.id = '${var.login_group_ocid}'") if strcontains(grant, "to use groups")]) &&
+      !contains(keys(output.access.service_accounts), "worker")
+    )
+    error_message = "Only the API may use the application login secrets and production membership."
+  }
+}
+
 run "reject_aliased_credentials" {
   command = plan
   variables {
-    login_secrets = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.client" }
+    login_group_ocid = "ocid1.group.oc1..syntheticgroup"
+    login_secrets    = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.client" }
   }
   expect_failures = [var.login_secrets]
 }

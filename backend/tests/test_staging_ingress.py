@@ -413,7 +413,11 @@ def test_release_rollout_sequence(monkeypatch, failed, transition):
     assert pod["containers"][0]["command"][-1] == "staging"
     assert all("password" not in str(item).lower() for item in pod["containers"][0]["env"])
     assert api["spec"]["replicas"] == 3
-    assert pod["topologySpreadConstraints"][0]["whenUnsatisfiable"] == "DoNotSchedule"
+    (spread,) = pod["topologySpreadConstraints"]
+    assert spread["whenUnsatisfiable"] == "DoNotSchedule"
+    assert spread["matchLabelKeys"] == ["pod-template-hash"]
+    assert spread["minDomains"] == 3 and spread["maxSkew"] == 1
+    assert spread["topologyKey"] == "kubernetes.io/hostname"
     assert {"name": "OTM_STAGING_FLB_IP", "value": "10.0.0.1"} in pod["containers"][0]["env"]
     api["metadata"].update(uid="new", generation=1)
     api["status"] = dict(observedGeneration=1, updatedReplicas=3, availableReplicas=3, replicas=3)

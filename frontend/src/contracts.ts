@@ -1184,6 +1184,7 @@ export type SnapshotId1 = string;
 export type State23 =
   "received" | "staged" | "published" | "rejected" | "superseded" | "duplicate";
 export type DisplayName = string;
+export type Environment3 = "local" | "staging" | "production";
 export type IconUrl = string | null;
 export type LogoUrl = string | null;
 export type AuthorizationRevision = string;
@@ -2704,6 +2705,7 @@ export interface OrganizationOutcome1 {
 }
 export interface BrandingView {
   display_name: DisplayName;
+  environment: Environment3;
   icon_url: IconUrl;
   logo_url: LogoUrl;
 }

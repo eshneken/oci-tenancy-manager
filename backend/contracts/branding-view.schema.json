@@ -7,6 +7,15 @@
       "title": "Display Name",
       "type": "string"
     },
+    "environment": {
+      "enum": [
+        "local",
+        "staging",
+        "production"
+      ],
+      "title": "Environment",
+      "type": "string"
+    },
     "icon_url": {
       "anyOf": [
         {
@@ -33,6 +42,7 @@
     }
   },
   "required": [
+    "environment",
     "display_name",
     "logo_url",
     "icon_url"

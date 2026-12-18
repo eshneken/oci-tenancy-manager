@@ -67,3 +67,13 @@ variable "login_secrets" {
     error_message = "Use two distinct Ashburn sign-in secret OCIDs."
   }
 }
+
+# Use the native group OCID from this environment's SSO module for membership writes.
+variable "login_group_ocid" {
+  type    = string
+  default = null
+  validation {
+    condition     = var.login_secrets == null ? var.login_group_ocid == null : can(regex("^ocid1[.]group[.]oc1[.][.][a-z0-9]+$", var.login_group_ocid))
+    error_message = "Bind the exact native group together with the hosted login secrets."
+  }
+}

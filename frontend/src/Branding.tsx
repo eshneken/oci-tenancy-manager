@@ -3,7 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import type { BrandingView } from "./contracts";
 
-export const defaultBranding: BrandingView = {
+// Missing public metadata must never imply that a hosted service is a local install.
+export type DisplayBranding = Omit<BrandingView, "environment"> & {
+  environment?: BrandingView["environment"];
+};
+
+export const defaultBranding: DisplayBranding = {
   display_name: "OCI Tenancy Manager",
   logo_url: null,
   icon_url: null,
@@ -46,8 +51,15 @@ export function useBranding() {
   return branding;
 }
 
+// Use one runtime label in the public and authenticated layouts.
+export function EnvironmentLabel({ branding }: { branding: DisplayBranding }) {
+  const name = branding.environment;
+  if (name !== "local" && name !== "staging" && name !== "production") return null;
+  return <span className="environment">{name.toUpperCase()} ENVIRONMENT</span>;
+}
+
 // A missing or unloadable logo keeps the configured display name visible instead of a broken image.
-export function Brand({ branding }: { branding: BrandingView }) {
+export function Brand({ branding }: { branding: DisplayBranding }) {
   const [failedLogo, setFailedLogo] = useState<string | null>(null);
   const logo = assetUrl(branding.logo_url);
   return logo && failedLogo !== logo ? (
