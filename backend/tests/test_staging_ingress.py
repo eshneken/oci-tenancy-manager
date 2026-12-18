@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("probe", ROOT / "scripts/staging_ingress.py")
 probe = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(probe)
+CONFIG = "otm-api-binding-012345abcdef"
 
 
 # Restrict delegation to the exact job, a named probe and one retained Service.
@@ -406,7 +407,7 @@ def test_release_rollout_sequence(monkeypatch, failed, transition):
         },
         "status": {"loadBalancer": {"ingress": [{"ip": "10.0.0.1"}]}},
     }
-    api = probe.api_manifest("signed", "10.0.0.1")
+    api = probe.api_manifest("signed", "10.0.0.1", CONFIG)
     pod = api["spec"]["template"]["spec"]
     assert pod["serviceAccountName"] == "otm-api"
     assert pod["containers"][0]["image"] == "signed"
@@ -434,9 +435,9 @@ def test_release_rollout_sequence(monkeypatch, failed, transition):
     binding = {"private_ip": "10.0.0.1"}
     if failed:
         with pytest.raises(probe.ScopeError, match="database_job_failed"):
-            probe.deploy_application(binding, None, manifest, "signed")
+            probe.deploy_application(binding, None, manifest, "signed", CONFIG)
     else:
-        probe.deploy_application(binding, None, manifest, "signed")
+        probe.deploy_application(binding, None, manifest, "signed", CONFIG)
     changes = [c.args[4] for c in request.call_args_list if "PATCH" in c.args]
     if transition:
         assert request.call_args_list[1].args[2] == probe.SERVICE
@@ -482,9 +483,9 @@ def test_release_delegate():
 # Start a fresh interpreter so the SDK reads the manifest settings before importing its clients.
 # Real SDK clients use a signer mock constrained to the workload class. No token or live call.
 def test_api_manifest_enforces_single_send():
-    container = probe.api_manifest("signed", "10.0.0.1")["spec"]["template"]["spec"]["containers"][
-        0
-    ]
+    container = probe.api_manifest("signed", "10.0.0.1", CONFIG)["spec"]["template"]["spec"][
+        "containers"
+    ][0]
     env = {key: value for key, value in os.environ.items() if not key.startswith("OCI_")}
     env.update({item["name"]: item["value"] for item in container["env"] if "value" in item})
     subprocess.run(
@@ -514,7 +515,7 @@ harden_write_transport(oci.identity_domains.IdentityDomainsClient(
 # Only one native worker may consume this release and it cannot receive browser traffic.
 @pytest.mark.parametrize("fault", [None, "foreign", "changed"])
 def test_worker_rollout(monkeypatch, fault):
-    worker = probe.worker_manifest("signed")
+    worker = probe.worker_manifest("signed", CONFIG)
     spec = worker["spec"]
     pod = spec["template"]["spec"]
     assert spec["replicas"] == 1 and spec["strategy"] == {"type": "Recreate"}
@@ -528,7 +529,7 @@ def test_worker_rollout(monkeypatch, fault):
     worker["status"] = dict(
         observedGeneration=2, replicas=1, availableReplicas=1, updatedReplicas=1
     )
-    existing = probe.worker_manifest("signed")
+    existing = probe.worker_manifest("signed", CONFIG)
     existing["metadata"].update(resourceVersion="6")
     if fault == "foreign":
         existing["spec"]["template"]["spec"]["serviceAccountName"] = "unrelated"
@@ -543,10 +544,31 @@ def test_worker_rollout(monkeypatch, fault):
         with pytest.raises(
             probe.ScopeError, match="foreign_worker" if fault == "foreign" else "worker_replaced"
         ):
-            probe.deploy_worker({}, None, "signed")
+            probe.deploy_worker({}, None, "signed", CONFIG)
     else:
-        probe.deploy_worker({}, None, "signed")
+        probe.deploy_worker({}, None, "signed", CONFIG)
     changes = [c.args[4] for c in request.call_args_list if "PATCH" in c.args]
     assert len(changes) == (0 if fault == "foreign" else 1)
     if changes:
         assert changes[0]["metadata"]["resourceVersion"] == "6"
+
+
+# The two roles must switch every reference together while retaining the database binding.
+def test_immutable_application_revision():
+    name = probe.application_binding({"OTM_APPLICATION_BINDING_REVISION": "012345abcdef"})
+    assert name == CONFIG
+    for obj in (
+        probe.api_manifest("signed", "10.0.0.1", name),
+        probe.worker_manifest("signed", name),
+    ):
+        pod = obj["spec"]["template"]["spec"]
+        assert [v["configMap"]["name"] for v in pod["volumes"]] == ["otm-database-binding", name]
+        refs = [
+            v["valueFrom"]["configMapKeyRef"]["name"]
+            for v in pod["containers"][0]["env"]
+            if "valueFrom" in v
+        ]
+        assert refs and set(refs) == {name}
+    for revision in ("", "old", "012345abcdef/other", "012345ABCDEF"):
+        with pytest.raises(probe.ScopeError, match="application_binding_revision"):
+            probe.application_binding({"OTM_APPLICATION_BINDING_REVISION": revision})

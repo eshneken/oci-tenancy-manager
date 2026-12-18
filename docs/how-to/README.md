@@ -1,7 +1,6 @@
 # How-to and review procedures
 
-[Hosted lifecycle permissions and child deletion safeguards](oke-workload-identity.md#identities-and-authority)
-
+[Hosted lifecycle permissions and child deletion safeguards](oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](hosted-startup.md#worker-activation)
 
 Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.
 

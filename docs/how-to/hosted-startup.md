@@ -15,7 +15,7 @@ ships with generic defaults. The deployment explicitly selects the mounted file.
    Verify the recovery ranges against the environment's current `OTM_ALLOWED_CIDRS`.
    Keep notifications disabled while the sender and test recipient are placeholders.
 3. Compare the reviewed file byte for byte with the `application.toml` entry in the
-   immutable `otm-api-binding` ConfigMap. Review `login.json` for the same environment.
+   immutable `otm-api-binding-<revision>` ConfigMap. Review `login.json` for the same environment.
    Only references to Vault credentials belong in these bindings. Keep the render and
    any local manifests under ignored `.local-dev/`. Never print them in Actions.
 4. Install the reviewed binding before deploying. Actions mounts the ConfigMap
@@ -170,14 +170,25 @@ onboarding. A sign-in-only deployment keeps child compartment discovery and OCI 
 2. Follow the [sender setup](lifecycle-email-runbook.md#staging-mailbox-qualification).
    Enable notifications with the approved sender, OCI SDK submission over HTTPS and the application
    origin. For staging, confirm the designated test mailbox. Production has no override.
-3. Set the protected staging Actions variable `OTM_WORKER_ENABLED` to `true` for each
+3. In staging and production, choose a fresh revision for each configuration change
+   with `openssl rand -hex 6`. Create the immutable `otm-api-binding-<revision>` in the
+   target namespace from the private inputs. Set the GitHub environment variable
+   `OTM_APPLICATION_BINDING_REVISION` to those 12 lowercase hexadecimal characters.
+   Never delete and recreate a mounted immutable ConfigMap under the same name.
+   A node can keep serving the original contents to new pods. Keep the old binding until
+   both deployments have switched and no live workload references it. Use the same
+   revision for an unchanged configuration. The separate database binding stays fixed.
+4. Set the protected staging Actions variable `OTM_WORKER_ENABLED` to `true` for each
    worker release. The default `false` skips rollout and leaves any running worker unchanged.
-   To stop an existing worker, pause admissions and drain it before scaling to zero.
+   When changing a binding with a running worker, enable its rollout or pause admissions
+   and drain the worker before scaling to zero. Otherwise the API and worker can use
+   different profiles. Production must enforce this same revision input before its
+   deployment workflow is activated. Only the staging workflow is currently wired.
    The release migrates first, rolls out one `otm-worker` using Recreate, then the API
    with the same signed digest. The migration grants [workflow privileges](../../backend/src/otm/lifecycle_grants.py)
    to both roles. The API enqueues jobs. Only the worker updates queue state. Neither
    runtime can perform schema DDL. Verify the worker cannot read recovery login credentials.
-4. Confirm the worker remains available for 30 seconds. Check consumption separately with
+5. Confirm the worker remains available for 30 seconds. Check consumption separately with
    one controlled queued operation, matching its receipt to the mailbox and operation page.
    Confirm drain and redelivery do not repeat side effects before opening admissions.
 
