@@ -141,7 +141,7 @@ run "reject_unrelated_local_application_group" {
 }
 
 # Both enabled inputs preserve the onboarding policy and exact invitation grants.
-run "onboarding_matches_the_tested_development_policy" {
+run "onboarding_excludes_parent_deletion" {
   command = plan
   variables {
     application_create_federated_users = true
@@ -153,9 +153,7 @@ run "onboarding_matches_the_tested_development_policy" {
       "Allow group Default/otm-development-localapp to use users in tenancy",
       "Allow group Default/otm-development-localapp to manage users in tenancy where all {target.resource.domain.name = 'Default', request.operation = 'CreateUser'}",
       "Allow group Default/otm-development-localapp to inspect organizations-entity in tenancy",
-      "Allow group Default/otm-development-localapp to manage organizations-tenancy in tenancy",
-      "Allow group Default/otm-development-localapp to read organizations-sender-invitation in tenancy",
-      "Allow group Default/otm-development-localapp to manage organizations-sender-invitation in tenancy where all {request.operation = 'CreateSenderInvitation', request.permission = 'ORGANIZATIONS_SENDER_INVITATION_CREATE'}",
+      "Allow group Default/otm-development-localapp to manage organizations-family in tenancy where any {request.operation = 'ListOrganizationTenancies', request.operation = 'GetOrganizationTenancy', request.operation = 'ListSenderInvitations', request.operation = 'GetSenderInvitation', request.operation = 'CreateSenderInvitation', request.operation = 'CreateChildTenancy', request.operation = 'GetWorkRequest'}",
       "Allow group Default/otm-development-localapp to inspect tenancies in tenancy",
       "Allow group Default/otm-development-localapp to use vaults in compartment otm-development where target.vault.id = '${oci_kms_vault.application.id}'",
       "Allow group Default/otm-development-localapp to use keys in compartment otm-development where all {target.key.id = '${oci_kms_key.application_software.id}', any {request.permission = 'KEY_READ', request.permission = 'KEY_ENCRYPT', request.permission = 'KEY_DECRYPT'}}",

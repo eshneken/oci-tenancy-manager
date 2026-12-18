@@ -25,7 +25,7 @@ from otm.auth.local import LocalLogin
 from otm.auth.private_ingress import PrivateIngress
 from otm.auth.service import SessionService
 from otm.contracts import Contract
-from otm.database_job import workload_api_engine
+from otm.database_job import DIRECTORY, workload_api_engine, workload_worker_engine
 from otm.hosted_database import (
     database_ready,
     hosted_connection_options,
@@ -53,12 +53,12 @@ from otm.storage.enqueue import (
     CONFIGURATION_CHECK_TASK,
     CONFIGURATION_TASK,
     COST_TASK,
-    INSPECTION_TASK,
     ORGANIZATION_TASK,
     PRESENCE_TASK,
     RECOVERY_NETWORK_TASK,
     RECOVERY_PASSWORD_TASK,
     SIGNING_KEY_TASK,
+    InspectionEnqueuer,
     workspace_queue,
 )
 from otm.storage.local_auth import SqlLocalAuth
@@ -72,7 +72,6 @@ REQUIRED_OPERATION_TASKS = frozenset(
         CONFIGURATION_CHECK_TASK,
         CONFIGURATION_TASK,
         COST_TASK,
-        INSPECTION_TASK,
         ORGANIZATION_TASK,
         PRESENCE_TASK,
         RECOVERY_NETWORK_TASK,
@@ -133,6 +132,7 @@ def create_hosted_application(
     notifier=None,
     identity=None,
     corporate=None,
+    settings_loader=None,
     vault=None,
     clock=utc_now,
 ):
@@ -209,6 +209,17 @@ def create_hosted_application(
 
         if settings.provider_mode == "oci":
             platform = platform_identity(settings) if identity is None else identity
+        operations = SqlOperationDirectory(engine)
+        lifecycle = settings.oci_creation is not None
+        if lifecycle:
+            if corporate is None or settings_loader is None or settings_loader() != settings:
+                raise ValueError("HOSTED_LIFECYCLE_BINDING_REQUIRED")
+            workflow = hosted_workflows(
+                store, settings, settings_loader, platform, notifier, clock
+            ).workflows
+            operations.finalization_review = (
+                workflow.onboarding_service.finalization_review_operations
+            )
         app = create_app(
             sessions,
             BrowserSettings(public_origin=settings.hosted.public_origin),
@@ -219,20 +230,23 @@ def create_hosted_application(
             corporate_administrators=hosted_enrollment(platform, corporate, settings, grants)
             if corporate
             else None,
-            operations=SqlOperationDirectory(engine),
+            operations=operations,
             audit_history=SqlAuditDirectory(engine),
             audit_export=SqlAuditExport(engine, clock) if corporate is None else None,
+            delivery_enabled=settings.notifications.enabled,
             environment=settings.environment,
             branding=settings.branding,
             email_policy=mail,
             readiness=readiness,
-            # The first signed release exposes sign-in and inspection before worker activation.
+            # A sign-in-only deployment has no worker and must not admit lifecycle work.
             organization=OrganizationWeb(
                 store, clock, organization_template(settings), workflows=workflow
             )
-            if corporate is None
+            if corporate is None or lifecycle
             else None,
         )
+        if lifecycle:
+            mount_lifecycle_routes(app, store, workflow)
         if settings.provider_mode == "oci":
             parent = discovery_from_identity(platform, settings.oci.tenancy_ocid, clock)
             app.include_router(
@@ -243,14 +257,14 @@ def create_hosted_application(
                     registry=lambda identifier: registered_children(
                         engine, policy.workspace_id, identifier
                     ),
-                    compartment_reads=False,
+                    compartment_reads=lifecycle,
                     fence_reads=True,
                 )
             )
-        if corporate is not None and environment == "staging":
-            # The staging Service preserves FLB peers. Never trust caller-supplied forwarding hints.
+        if corporate is not None:
+            # The hosted Service preserves FLB peers. Never trust caller-supplied forwarding hints.
             app.add_middleware(
-                PrivateIngress, address=os.environ["OTM_STAGING_FLB_IP"], settings=settings.hosted
+                PrivateIngress, address=os.environ["OTM_FLB_IP"], settings=settings.hosted
             )
         else:
             app.add_middleware(
@@ -334,8 +348,99 @@ def run_hosted_worker(settings, environment, engine, ca_file, register_tasks, *,
         engine.dispose()
 
 
+# Use the same configuration, drift and cost APIs as an OCI pilot with worker access.
+def mount_lifecycle_routes(app, store, workflow):
+    from otm.configuration.drift_http import drift_router
+    from otm.configuration.http import baseline_router
+    from otm.configuration.rollout_http import rollout_router
+    from otm.configuration.service import BaselineAuthoring
+    from otm.financial.http import cost_router
+    from otm.providers.baseline_oci import OciBaselineQualifier
+
+    app.include_router(
+        baseline_router(BaselineAuthoring(store, OciBaselineQualifier(), publication_mode="oci"))
+    )
+    app.include_router(drift_router(workflow.configuration_checks))
+    app.include_router(rollout_router(workflow.configuration_rollouts, overrides_only=False))
+    app.include_router(cost_router(workflow.cost_collections))
+
+
+# Fail closed before obtaining credentials when a release mixes laptop and hosted settings.
+def require_worker_profile(settings):
+    profile = settings.oci_creation
+    mail = settings.notifications
+    if (
+        settings.provider_mode != "oci"
+        or settings.local_auth is None
+        or settings.oci.region != "us-ashburn-1"
+        or profile is None
+        or profile.billing_currency != "USD"
+        or profile.local_signer_user_ocid is not None
+        or profile.local_signer_fingerprint is not None
+        or not mail.enabled
+        or mail.username
+        or mail.password_secret_reference
+        or "OTM_DATABASE_URL" in os.environ
+    ):
+        raise ValueError("HOSTED_WORKER_PROFILE_REQUIRED")
+
+
+# Only the worker can submit mail. Both processes share the same application graph.
+def hosted_workflows(store, settings, reload_settings, identity, notifier, clock):
+    from otm.local_oci_creation import compose_oci_workflows
+
+    require_worker_profile(settings)
+    queue = workspace_queue(settings.local_auth.workspace_id)
+    return compose_oci_workflows(
+        store,
+        reload_settings,
+        clock,
+        InspectionEnqueuer(queue=queue, task=ORGANIZATION_TASK),
+        settings,
+        identity,
+        notifier,
+    )
+
+
+# Keep the mounted settings pinned during dispatch and through each Vault read retry.
+def start_oci_worker(settings, environment, path):
+    from otm.local_oci_worker import register_oci_tasks
+
+    settings = hosted_settings(settings, environment)
+    require_worker_profile(settings)
+
+    # A changed release needs a fresh worker, including after a queued notification.
+    def current():
+        if load_settings(path) != settings:
+            raise ValueError("HOSTED_WORKER_BINDING_CHANGED")
+        return settings
+
+    current()
+    identity = platform_identity(settings)
+
+    # The worker has no browser session and receives only the native deployment queue.
+    def register(native, engine, queue):
+        notifications = compose_notifications(
+            settings,
+            queue,
+            compartment=os.environ["OTM_APPLICATION_VAULT_COMPARTMENT_OCID"],
+            signer=identity.signer,
+            guard=current,
+        )
+        store = SqlOrganizationStore(engine, None, utc_now)
+        composed = hosted_workflows(store, settings, current, identity, notifications[0], utc_now)
+        register_oci_tasks(
+            native, composed, engine, settings, current, utc_now, queue, notifications
+        )
+
+    engine = workload_worker_engine(
+        identity.signer, settings.hosted.database_pool_size, environment
+    )
+    run_hosted_worker(settings, environment, engine, str(DIRECTORY / "ca.pem"), register)
+
+
 # Prepare the hosted API with only OKE identity and the explicitly selected Vault and DB scope.
-def compose_oci_api(settings, environment):
+def compose_oci_api(settings, environment, *, settings_loader=None):
     settings = hosted_settings(settings, environment)
     if settings.provider_mode != "oci" or settings.local_auth is None:
         raise ValueError("HOSTED_OCI_API_PROFILE_REQUIRED")
@@ -348,14 +453,10 @@ def compose_oci_api(settings, environment):
     vault = configured_vault_reader(settings, scope, identity=identity)
     mfa = HostedMfaReader(vault, os.environ["OTM_MFA_SECRET_OCID"])
 
-    # Only the configured SMTP secret reference can be requested through this transport.
-    def smtp_secret(reference):
-        if reference != settings.notifications.password_secret_reference:
-            raise ValueError("HOSTED_SMTP_REFERENCE_CHANGED")
-        return vault.current(reference).value.get_secret_value()
-
     notifier, _, _ = compose_notifications(
-        settings, workspace_queue(settings.local_auth.workspace_id), secret_loader=smtp_secret
+        settings,
+        workspace_queue(settings.local_auth.workspace_id),
+        compartment=scope.compartment_ocid,
     )
     corporate = None
     if os.environ.get("OTM_HOSTED_LOGIN_FILE"):
@@ -387,6 +488,7 @@ def compose_oci_api(settings, environment):
         notifier=notifier,
         identity=identity,
         corporate=corporate,
+        settings_loader=settings_loader,
         vault=vault,
     )
 
@@ -397,7 +499,7 @@ def main(argv=None):
     failure = "HOSTED_MIGRATION_FAILED"
     try:
         parser = PrivateParser(description=__doc__)
-        parser.add_argument("command", choices=["migrate", "api", "org-feed"])
+        parser.add_argument("command", choices=["migrate", "api", "worker", "org-feed"])
         parser.add_argument("--config", type=Path, required=True)
         parser.add_argument(
             "--expected-environment", choices=["staging", "production"], required=True
@@ -405,7 +507,12 @@ def main(argv=None):
         args = parser.parse_args(argv)
         if args.command == "api":
             failure = "HOSTED_API_STARTUP_FAILED"
+        if args.command == "worker":
+            failure = "HOSTED_WORKER_FAILED"
         settings = hosted_settings(load_settings(args.config), args.expected_environment)
+        if args.command == "worker":
+            start_oci_worker(settings, args.expected_environment, args.config)
+            return 0
         if args.command == "org-feed":
             from otm.organization.listener import feed_application
 
@@ -444,7 +551,13 @@ def main(argv=None):
             )
             return 0
         if args.command == "api":
-            serve_hosted_api(compose_oci_api(settings, args.expected_environment))
+            serve_hosted_api(
+                compose_oci_api(
+                    settings,
+                    args.expected_environment,
+                    settings_loader=lambda: load_settings(args.config),
+                )
+            )
             return 0
         engine = hosted_engine(
             os.environ["OTM_DATABASE_URL"], os.environ["OTM_DATABASE_CA_FILE"], role="migration"

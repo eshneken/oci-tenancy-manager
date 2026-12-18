@@ -40,9 +40,9 @@ def validate_release_settings(settings, expected_environment, release_kind):
     if (
         expected_environment != "local"
         and settings.notifications.enabled
-        and settings.notifications.tls_mode == "local"
+        and (settings.notifications.username or settings.notifications.password_secret_reference)
     ):
-        raise ValueError("HOSTED_SMTP_REQUIRES_TLS")
+        raise ValueError("HOSTED_SMTP_CREDENTIALS_FORBIDDEN")
     if expected_environment != "local" and settings.recovery_console is None:
         raise ValueError("RECOVERY_CONSOLE_POLICY_REQUIRED")
 

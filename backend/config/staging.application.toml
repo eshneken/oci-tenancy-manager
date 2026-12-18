@@ -20,20 +20,14 @@ batch_size = 500
 max_batches = 20
 
 [notifications]
-# Enable after qualifying OCI Email Delivery credentials, sender and hosted delivery.
+# Enable after qualifying OCI Email Delivery workload access, sender and hosted delivery.
 enabled = false
-# OCI Email Delivery region must match the approved sender.
-smtp_host = "smtp.email.us-ashburn-1.oci.oraclecloud.com"
-# Port 465 uses TLS from connection establishment.
-smtp_port = 465
-# Replace with the staging OCI Email Delivery approved sender.
+# Full approved From address for this environment. Its domain determines DNS authentication.
 sender_email = "no-reply@example.test"
-# Hosted delivery requires verified TLS.
-tls_mode = "implicit"
+# From display name, 1–100 printable characters. Omit to show only the address.
+sender_name = "Example Staging"
 # Replace with the trusted HTTPS application origin; links never derive from browser headers.
 application_origin = "https://otm.example.test"
-# Authenticated SMTP requires both username and a separately managed password_secret_reference.
-# No actual credential values belong in this document or CI artifacts.
 
 [testing]
 # Required single test administrator mailbox for scheduled jobs and redirected employee contacts.

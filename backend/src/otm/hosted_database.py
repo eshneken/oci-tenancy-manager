@@ -202,7 +202,7 @@ def migrate_database(engine, *, release_inspector=None, environment=None):
 
 
 # Keep access changes and revision checks under the same advisory lock and transaction.
-# Allow administrator enrollment and sign-in, while keeping tenancy work disabled.
+# The API can enqueue while only the worker may advance native queue state.
 def verify_release(connection, revision, inspector):
     if not revision or connection.exec_driver_sql(
         "SELECT version_num FROM public.alembic_version"
@@ -230,6 +230,9 @@ def verify_release(connection, revision, inspector):
         "GRANT UPDATE(last_seen_at,revoked_at) ON public.otm_admin_session TO otm_api",
     ):
         connection.exec_driver_sql(statement)
+    from otm.lifecycle_grants import grant_lifecycle
+
+    grant_lifecycle(connection, hosted=True)
     allowed = connection.scalar(
         text(
             "SELECT NOT EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace "
@@ -238,8 +241,13 @@ def verify_release(connection, revision, inspector):
             "ELSE has_table_privilege(:inspector,oid,'SELECT') END) "
             "AND NOT has_schema_privilege('otm_api','public','CREATE') "
             "AND NOT has_schema_privilege('otm_worker','public','CREATE') "
-            "AND NOT has_table_privilege('otm_api','public.procrastinate_jobs','INSERT') "
-            "AND NOT has_table_privilege('otm_api','public.otm_operation','INSERT')"
+            "AND has_table_privilege('otm_api','public.procrastinate_jobs','INSERT') "
+            "AND has_table_privilege('otm_api','public.otm_operation','INSERT') "
+            "AND NOT has_table_privilege('otm_api','public.procrastinate_jobs','UPDATE') "
+            "AND has_table_privilege('otm_worker','public.procrastinate_jobs','UPDATE') "
+            "AND NOT has_table_privilege('otm_worker','public.otm_local_credential','SELECT') "
+            "AND NOT has_column_privilege('otm_worker',"
+            "'public.otm_administrator','status','UPDATE')"
         ),
         {"inspector": inspector},
     )

@@ -450,7 +450,7 @@ def test_hosted_organization_source_rejects_invalid_scope_and_alert_mailbox(envi
         ApplicationSettings.model_validate(raw)
 
 
-# Real directory addresses remain identity values while staging SMTP and OCI route to one mailbox.
+# Real directory addresses remain identity values while staging email and OCI route to one mailbox.
 def test_hosted_staging_mail_uses_one_destination_for_organization_contacts():
     settings = load_settings(CONFIG / "staging.application.toml")
     raw = settings.model_dump()
@@ -571,7 +571,7 @@ def test_hosted_oci_parent_inventory_routes(hosted):
         discovery.compartments.assert_not_called()
 
 
-# The API launcher shares one OKE signer, passes the exact Vault scope, and keeps SMTP secrets lazy.
+# The API shares one OKE signer and withholds email signing authority.
 def test_hosted_oci_launcher_composition(hosted, monkeypatch):
     from pydantic import SecretStr
 
@@ -586,8 +586,6 @@ def test_hosted_oci_launcher_composition(hosted, monkeypatch):
     )
     raw["notifications"].update(
         enabled=True,
-        username="test-smtp",
-        password_secret_reference="ocid1.vaultsecret.oc1.iad.smtppassword",
     )
     settings = ApplicationSettings.model_validate(raw)
     values = {
@@ -625,11 +623,9 @@ def test_hosted_oci_launcher_composition(hosted, monkeypatch):
         )
         assert application.call_args.args[3].secret_ocid == values["OTM_MFA_SECRET_OCID"]
         vault.current.assert_not_called()
-        load = notify.call_args.kwargs["secret_loader"]
-        with pytest.raises(ValueError, match="HOSTED_SMTP_REFERENCE_CHANGED"):
-            load("ocid1.vaultsecret.oc1.iad.other")
-        assert load(settings.notifications.password_secret_reference) == "test-value"
-        vault.current.assert_called_once_with(settings.notifications.password_secret_reference)
+        assert notify.call_args.kwargs == {
+            "compartment": values["OTM_APPLICATION_VAULT_COMPARTMENT_OCID"]
+        }
 
     with pytest.raises(ValueError, match="HOSTED_OCI_API_PROFILE_REQUIRED"):
         runtime.compose_oci_api(hosted.settings, "staging")
@@ -700,7 +696,7 @@ def test_feed_rejects_invalid_pod_address(hosted, monkeypatch, address):
 
 # A staged browser can start sign-in without receiving the client secret or contacting Vault.
 def test_staging_login_composition(hosted, tmp_path, monkeypatch):
-    monkeypatch.setenv("OTM_STAGING_FLB_IP", "192.0.2.7")
+    monkeypatch.setenv("OTM_FLB_IP", "192.0.2.7")
     origin = "https://example.apigateway.us-ashburn-1.oci.customer-oci.com"
     raw = hosted.settings.model_dump()
     raw["notifications"]["application_origin"] = raw["hosted"]["public_origin"] = origin
@@ -864,3 +860,69 @@ def test_release_transaction(fault):
             assert connection.scalar.call_args_list[2].args[1] == {
                 "expected_database": "otm_staging"
             }
+
+
+# Exercise real registration with offline OCI clients and no laptop configuration or mail sends.
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_oke_worker_bindings(hosted, monkeypatch, environment):
+    from test_local_oci_creation import composition_case
+
+    c = composition_case(monkeypatch)
+    data = hosted.settings.model_dump()
+    data.update(
+        environment=environment,
+        provider_mode="oci",
+        oci=dict(
+            tenancy_ocid=c.settings.oci.tenancy_ocid,
+            region="us-ashburn-1",
+            auth_method="oke_workload_identity",
+        ),
+        oci_creation=c.settings.oci_creation.model_dump(
+            exclude={"local_signer_user_ocid", "local_signer_fingerprint"}
+        ),
+    )
+    data["oci_creation"].update(resource_environment=environment, billing_currency="USD")
+    data["hosted"]["organization_source"] = None
+    if environment == "production":
+        data["testing"] = None
+    data["notifications"].update(
+        enabled=True,
+    )
+    settings = ApplicationSettings.model_validate(data)
+    monkeypatch.delenv("OTM_DATABASE_URL", raising=False)
+    monkeypatch.setenv("OTM_APPLICATION_VAULT_OCID", "ocid1.vault.oc1.iad.synthetic")
+    monkeypatch.setenv("OTM_APPLICATION_VAULT_COMPARTMENT_OCID", "ocid1.compartment.oc1..synthetic")
+    queue = runtime.workspace_queue(settings.local_auth.workspace_id)
+    native = runtime.procrastinate.App(connector=runtime.procrastinate.SyncPsycopgConnector())
+    args = ["worker", "--config", str(hosted.path), "--expected-environment", environment]
+    with (
+        patch.object(runtime, "load_settings", return_value=settings) as loader,
+        patch.object(runtime, "platform_identity", return_value=c.identity) as identity,
+        patch.object(runtime, "configured_vault_reader") as reader,
+        patch.object(runtime, "workload_worker_engine", return_value=c.engine) as db,
+        patch.object(runtime, "run_hosted_worker") as run,
+        patch.object(runtime, "compose_notifications", wraps=compose_notifications) as notify,
+    ):
+        assert runtime.main(args) == 0
+        identity.assert_called_once_with(settings)
+        db.assert_called_once_with(
+            c.identity.signer, settings.hosted.database_pool_size, environment
+        )
+        run.call_args.args[-1](native, c.engine, queue)
+        assert {
+            name for name in native.tasks if name.startswith("otm.")
+        } == runtime.REQUIRED_OPERATION_TASKS
+        for name in runtime.REQUIRED_OPERATION_TASKS:
+            assert native.tasks[name].queue == queue and native.tasks[name].retry_strategy is None
+        reader.assert_not_called()
+        assert notify.call_args.kwargs["signer"] is c.identity.signer
+        guard = notify.call_args.kwargs["guard"]
+        loader.return_value = hosted.settings
+        with pytest.raises(ValueError, match="BINDING_CHANGED"):
+            guard()
+        c.org.create_child_tenancy.assert_not_called()
+        c.vault.create.assert_not_called()
+        monkeypatch.setenv("OTM_DATABASE_URL", "disallowed")
+        with pytest.raises(ValueError, match="PROFILE_REQUIRED"):
+            runtime.start_oci_worker(settings, environment, hosted.path)
+        assert identity.call_count == 1

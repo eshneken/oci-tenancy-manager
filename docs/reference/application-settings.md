@@ -13,7 +13,7 @@ files and idle limits greater than the absolute lifetime. It never guesses a sav
 reads arbitrary environment overrides for policy, or prints raw TOML/validation content on errors.
 The packaged local file covers sessions, explicit local recovery authentication, laptop HTTPS and
 branding. It intentionally retains 18 explicit scalar keys for offline compatibility. The new
-source schema additionally supports ten environment/email leaves, mapped below; omitted notification
+source schema additionally supports eleven environment/email leaves, mapped below; omitted notification
 settings remain disabled by default. All sample/configuration fields have adjacent purpose comments.
 It is separate from per-tenancy configuration baselines/overrides and contains no credentials.
 
@@ -263,7 +263,7 @@ remains null even when an explicit test route supplies an effective destination.
 
 The [accepted policy](../engineering-design/21-environment-email-policy.md) requires frozen
 original/effective route evidence, dispatch fingerprint revalidation and independent offline gates
-in both application/configuration deployments. The source contract below maps current fields. Full test, saved-instance, hosted SMTP/Vault and OCI
+in both application/configuration deployments. The source contract below maps current fields. Full test, saved-instance, hosted SDK/workload identity and OCI
 contact qualification remain pending; source validation alone is not production readiness.
 
 
@@ -281,12 +281,13 @@ are populated. The unchanged default local sample still explicitly contains 18, 
 | testing.email_override | null | One validated mailbox, at most 254 characters; required staging, optional for local startup but required for local egress. Entire testing section forbidden in production. |
 | notifications.enabled | false | Explicitly stages/registers delivery when true; disabled defaults retain offline behavior. Does not bypass contact safety for email-capable lifecycle actions. |
 | notifications.smtp_host | 127.0.0.1 | Nonblank operator endpoint; no path/user/header/control characters. Local cleartext requires loopback. |
-| notifications.smtp_port | 1025 | Integer TCP port 1–65,535; match the selected local capture instance or approved hosted service. |
+| notifications.smtp_port | 1025 | Integer TCP port 1–65,535; match the selected local capture instance only. |
 | notifications.sender_email | no-reply@otm.test | One validated envelope/header service sender; never inferred from employee records. |
-| notifications.tls_mode | local | local/starttls/implicit; local is cleartext only to loopback, enabled hosted notifications reject it. TLS modes verify the peer using system trust. |
+| notifications.sender_name | null | Optional printable From display name of 1–100 characters. |
+| notifications.tls_mode | local | local/starttls/implicit; local is cleartext only to loopback, hosted SDK delivery ignores this local option. TLS modes verify the peer using system trust. |
 | notifications.application_origin | null | Trusted HTTPS origin for operation links. Required when enabled without local_server; local serving derives public_origin and rejects an explicit conflict. Frozen into notice and rechecked before send. |
-| notifications.username | null | Optional SMTP login; must be paired with a password_secret_reference. Not an application/admin login. |
-| notifications.password_secret_reference | null | Nonsecret reference paired with username. Actual password comes from an injected loader and never enters TOML/records/UI. Vault adapter is unqualified. |
+| notifications.username | null | Local SMTP login only; must be paired with a password_secret_reference. Not an application/admin login. |
+| notifications.password_secret_reference | null | Nonsecret reference paired with username. Actual password comes from an injected loader and never enters TOML/records/UI. Hosted profiles reject SMTP credentials when enabled. |
 
 Loading a production profile rejects any testing section, even empty; unknown toggles are also
 rejected by the closed schema. Staging requires its override even when mail is disabled. Local
@@ -294,7 +295,7 @@ startup may remain offline without one, but MailPolicy.guard/guard_address deny 
 falling back to a known employee address. Original-null local-recovery contact is preserved.
 
 MailPolicy's fingerprint covers environment and override. The transport profile additionally
-binds SMTP endpoint/port/sender/TLS/login/secret reference (never the password), and notices retain
+binds hosted region, compartment, environment and sender or local SMTP endpoint/port/sender/TLS/login/secret reference (never the password), and notices retain
 application origin separately. The local worker compares freshly loaded notification/local-server
 settings with its startup composition before egress; edits block old sends until reviewed API/
 worker restart. Do not assume changing a file atomically reconfigures consumers or recalls mail.

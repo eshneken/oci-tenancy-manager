@@ -114,7 +114,10 @@ was queued. A definite OCI refusal restores the rotation at its original deadlin
 immediately if overdue. Unknown results keep reservations and suspend the cancelled job pending
 reconciliation. Neither result triggers a second termination request.
 
-The parent signer needs Organizations entity inspection and tenancy read. The child administrator
+The parent signer needs Organizations entity inspection and tenancy read.
+It receives no deletion authority from the family grants. The worker checks the configured
+parent before reading credentials and matches the signer tenancy, client tenancy and
+home region to the registered child before constructing the deletion client. The child administrator
 and home-region write route use `DeleteOrganizationTenancy`. OCI makes the final eligibility
 decision. Oracle requires a tenancy that started standalone and later joined by invitation to
 be remapped to its original subscription and detached before its administrator can request

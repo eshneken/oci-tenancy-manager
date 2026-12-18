@@ -14,12 +14,20 @@ control is missing, stop; do not invent a CLI, edit database rows or bypass a pr
 
 ## First administrator in staging and production
 
-Staging and production bootstrap grant the API workload both user and group inspection for the native
-`ListUserGroupMemberships` call. Domain-scoped reads alone returned 404 during enrollment.
-Native add and remove calls use the managed SSO group’s exact native OCID from Terraform.
-Keep Default-domain filters on directory reads and user creation. Do not carry them onto native
-membership calls. An OCI 404 can indicate an authorization failure even for an existing group. Development already covers this
-lookup through its broader user and group grants. Qualify the same lookup during production rollout.
+Staging and production bootstrap mirror development’s tenancy-wide `use users` and
+`use groups` grants. Only the exact hosted API workload in each cluster and namespace
+receives them. User creation stays limited to `CreateUser` in Default. These permissions
+allow updates to users, groups and privileged memberships across the tenancy. Protect the
+API service account accordingly. The enrollment code checks the exact domain, managed
+group and user before changing membership. IAM does not enforce that destination.
+Review [Oracle’s IAM permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/iampolicyreference.htm)
+before production rollout.
+
+During qualification, verify both `ListUserGroupMemberships` and the operator-approved
+`AddUserToGroup`. A successful directory lookup does not establish native IAM access.
+If the grant fails, check the API log for a preflight failure, rejected write or uncertain
+outcome. Verify membership and application grant state before any retry. Never replay a
+write with an unknown outcome.
 
 Start with the independent recovery administrator. Infrastructure
 creates the environment's sign-in application and assigns an empty access group. Do not

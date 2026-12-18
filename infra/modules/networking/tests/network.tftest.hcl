@@ -593,7 +593,7 @@ run "production_without_staging_issuer" {
   }
 }
 
-run "production_keeps_existing_health_policy" {
+run "production_matches_staging_health_policy" {
   command = plan
   variables {
     environment     = "production"
@@ -602,10 +602,10 @@ run "production_keeps_existing_health_policy" {
   }
   assert {
     condition = (
-      output.ingress.service.spec.externalTrafficPolicy == "Cluster" &&
-      !contains(keys(output.ingress.service.spec), "healthCheckNodePort") &&
-      oci_core_network_security_group_security_rule.frontend_in["health"].tcp_options[0].destination_port_range[0].min == 10256
+      output.ingress.service.spec.externalTrafficPolicy == "Local" &&
+      output.ingress.service.spec.healthCheckNodePort == 31081 &&
+      oci_core_network_security_group_security_rule.frontend_in["health"].tcp_options[0].destination_port_range[0].min == 31081
     )
-    error_message = "Staging local routing must not alter the production template."
+    error_message = "Production must preserve the same private listener peer and health port as staging."
   }
 }

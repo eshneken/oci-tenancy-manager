@@ -148,6 +148,8 @@ class MailPolicy(Contract):
 # Public to authenticated administrators only; connection settings and secret references stay
 # private.
 class EmailPolicyView(Contract):
+    # Reflect configuration only, independently of the redirect destination and SMTP health.
+    delivery_enabled: bool
     environment: Environment
     redirected: bool
     effective_test_email: str | None

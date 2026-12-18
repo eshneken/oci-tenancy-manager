@@ -37,8 +37,8 @@ resource "oci_core_network_security_group" "flb" {
 locals {
   ingress_links = {
     gateway = { from = oci_core_network_security_group.app["gateway"].id, to = one(oci_core_network_security_group.flb[*].id), port = 8080 }
-    # Staging preserves the FLB peer and checks local endpoints on its fixed health port.
-    health  = { from = one(oci_core_network_security_group.flb[*].id), to = oci_core_network_security_group.app["nodes"].id, port = var.environment == "staging" ? 31081 : 10256 }
+    # Local routing preserves the FLB peer and checks local endpoints on its fixed health port.
+    health  = { from = one(oci_core_network_security_group.flb[*].id), to = oci_core_network_security_group.app["nodes"].id, port = 31081 }
     workers = { from = one(oci_core_network_security_group.flb[*].id), to = oci_core_network_security_group.app["nodes"].id, port = 31080 }
   }
 }
@@ -153,12 +153,13 @@ output "ingress" {
           "service.beta.kubernetes.io/oci-load-balancer-shape-flex-max"                = "100"
         }
       }
-      spec = merge({
+      spec = {
         type                  = "LoadBalancer"
-        externalTrafficPolicy = var.environment == "staging" ? "Local" : "Cluster"
+        externalTrafficPolicy = "Local"
+        healthCheckNodePort   = 31081
         selector              = { "app.kubernetes.io/name" = "otm", "app.kubernetes.io/component" = "api" }
         ports                 = [{ name = "http", protocol = "TCP", port = 8080, targetPort = "http", nodePort = 31080 }]
-      }, var.environment == "staging" ? { healthCheckNodePort = 31081 } : {})
+      }
     }
   } : null
 }

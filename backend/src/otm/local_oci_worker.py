@@ -94,50 +94,16 @@ def run_laptop_oci_worker(settings, *, once=False):
                 max_size=2,
             )
         )
-        register_organization_task(native, composed.worker, queue)
-        if composed.management is None:
-            raise ValueError("OCI_MANAGEMENT_COMPOSITION_REQUIRED")
-        register_signing_key_task(native, composed.management.signing_worker, queue)
-        register_recovery_password_task(native, composed.management.password_worker, queue)
-        notifier, transport, email_enqueuer = compose_notifications(settings, queue)
-        if notifier is not None:
-            # Never deliver queued notices through a changed route or SMTP destination.
-            def mail_policy():
-                from otm.email_policy import EmailPolicyBlocked
-
-                current = current_settings()
-                if (
-                    current.notifications != settings.notifications
-                    or current.local_server != settings.local_server
-                    or current.mail_policy() != settings.mail_policy()
-                ):
-                    raise EmailPolicyBlocked("EMAIL_TRANSPORT_CHANGED")
-                return current.mail_policy()
-
-            register_notification_task(
-                native,
-                NotificationDeliveryWorker(
-                    engine,
-                    workspace,
-                    clock,
-                    mail_policy,
-                    transport,
-                    email_enqueuer,
-                    application_origin=settings.local_server.public_origin,
-                ),
-                queue,
-            )
-        if composed.presence_worker is None:
-            raise ValueError("OCI_PRESENCE_COMPOSITION_REQUIRED")
-        register_presence_task(native, composed.presence_worker, queue)
-        if getattr(composed, "recovery_network_worker", None) is not None:
-            register_recovery_network_task(native, composed.recovery_network_worker, queue)
-        if composed.configuration_check_worker is not None:
-            register_configuration_check_task(native, composed.configuration_check_worker, queue)
-        if composed.override_worker is not None:
-            register_configuration_task(native, composed.override_worker, queue)
-        if getattr(composed, "cost_worker", None) is not None:
-            register_cost_task(native, composed.cost_worker, queue)
+        register_oci_tasks(
+            native,
+            composed,
+            engine,
+            settings,
+            current_settings,
+            clock,
+            queue,
+            compose_notifications(settings, queue),
+        )
         native.run_worker(
             queues=[queue],
             concurrency=1,
@@ -149,3 +115,57 @@ def run_laptop_oci_worker(settings, *, once=False):
         )
     finally:
         engine.dispose()
+
+
+# Keep a single OCI task inventory across laptop and OKE without sharing database credentials.
+def register_oci_tasks(
+    native, composed, engine, settings, current_settings, clock, queue, notifications
+):
+    workspace = settings.local_auth.workspace_id
+    register_organization_task(native, composed.worker, queue)
+    if composed.management is None:
+        raise ValueError("OCI_MANAGEMENT_COMPOSITION_REQUIRED")
+    register_signing_key_task(native, composed.management.signing_worker, queue)
+    register_recovery_password_task(native, composed.management.password_worker, queue)
+    notifier, transport, email_enqueuer = notifications
+    if notifier is not None:
+        # Never deliver queued notices through a changed route or SMTP destination.
+        def mail_policy():
+            from otm.email_policy import EmailPolicyBlocked
+
+            current = current_settings()
+            if (
+                current.notifications != settings.notifications
+                or current.local_server != settings.local_server
+                or current.hosted != settings.hosted
+                or current.mail_policy() != settings.mail_policy()
+            ):
+                raise EmailPolicyBlocked("EMAIL_TRANSPORT_CHANGED")
+            return current.mail_policy()
+
+        register_notification_task(
+            native,
+            NotificationDeliveryWorker(
+                engine,
+                workspace,
+                clock,
+                mail_policy,
+                transport,
+                email_enqueuer,
+                application_origin=settings.local_server.public_origin
+                if settings.local_server
+                else settings.hosted.public_origin,
+            ),
+            queue,
+        )
+    if composed.presence_worker is None:
+        raise ValueError("OCI_PRESENCE_COMPOSITION_REQUIRED")
+    register_presence_task(native, composed.presence_worker, queue)
+    if getattr(composed, "recovery_network_worker", None) is not None:
+        register_recovery_network_task(native, composed.recovery_network_worker, queue)
+    if composed.configuration_check_worker is not None:
+        register_configuration_check_task(native, composed.configuration_check_worker, queue)
+    if composed.override_worker is not None:
+        register_configuration_task(native, composed.override_worker, queue)
+    if getattr(composed, "cost_worker", None) is not None:
+        register_cost_task(native, composed.cost_worker, queue)

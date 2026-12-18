@@ -57,10 +57,8 @@ resource "oci_identity_policy" "runtime_application" {
     ] : [], [
     "${local.local_application_subject} to inspect organizations-entity in tenancy",
     ], var.application_tenancy_onboarding ? [
-    # Adopt the Organizations authority already tested on the development runtime signer.
-    "${local.local_application_subject} to manage organizations-tenancy in tenancy",
-    "${local.local_application_subject} to read organizations-sender-invitation in tenancy",
-    "${local.local_application_subject} to manage organizations-sender-invitation in tenancy where all {request.operation = 'CreateSenderInvitation', request.permission = 'ORGANIZATIONS_SENDER_INVITATION_CREATE'}",
+    # Child deletion is signed in the child. Never authorize a parent DELETE or restore.
+    "${local.local_application_subject} to manage organizations-family in tenancy where any {request.operation = 'ListOrganizationTenancies', request.operation = 'GetOrganizationTenancy', request.operation = 'ListSenderInvitations', request.operation = 'GetSenderInvitation', request.operation = 'CreateSenderInvitation', request.operation = 'CreateChildTenancy', request.operation = 'GetWorkRequest'}",
     "${local.local_application_subject} to inspect tenancies in tenancy",
     "${local.local_application_subject} to use vaults in compartment otm-development where target.vault.id = '${oci_kms_vault.application.id}'",
     "${local.local_application_subject} to use keys in compartment otm-development where all {target.key.id = '${oci_kms_key.application_software.id}', any {request.permission = 'KEY_READ', request.permission = 'KEY_ENCRYPT', request.permission = 'KEY_DECRYPT'}}",

@@ -335,6 +335,20 @@
           "title": "Sender Email",
           "type": "string"
         },
+        "sender_name": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sender Name"
+        },
         "smtp_host": {
           "default": "127.0.0.1",
           "maxLength": 256,
@@ -729,6 +743,7 @@
         "enabled": false,
         "password_secret_reference": null,
         "sender_email": "no-reply@otm.test",
+        "sender_name": null,
         "smtp_host": "127.0.0.1",
         "smtp_port": 1025,
         "tls_mode": "local",

@@ -1,4 +1,4 @@
-"""Map only the staging private load balancer hop to the pinned public gateway."""
+"""Map only the hosted private load balancer hop to the pinned public gateway."""
 
 from ipaddress import IPv4Address, ip_network
 from urllib.parse import urlsplit

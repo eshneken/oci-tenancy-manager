@@ -3,6 +3,10 @@ variable "application_login" {
   type = object({
     # Ashburn application Vault OCID from the environment custody output.
     vault_id = string
+    # Allow signed mail submission independently of child provisioning.
+    email_delivery = optional(bool, false)
+    # Set the application encryption key OCID only when enabling the lifecycle worker.
+    worker_key_id = optional(string)
     # Exact staging OAuth client secret OCID, distinct from the public client ID.
     client_id = string
     # Recovery seed secret OCID in the same Vault.
@@ -36,6 +40,7 @@ data "oci_vault_secret" "login" {
     postcondition {
       condition = (
         self.compartment_id == oci_identity_compartment.hosting.id && self.vault_id == data.oci_kms_vault.login[0].id &&
+        (var.application_login.worker_key_id == null || self.key_id == var.application_login.worker_key_id) &&
         self.state == "ACTIVE" && self.secret_name == (each.key == "client" ? "otm-staging-sso-client" : "otm-staging-recovery-mfa")
       )
       error_message = "Use only the active staging application login bindings."
@@ -44,13 +49,15 @@ data "oci_vault_secret" "login" {
 }
 
 module "application_access" {
-  count                  = var.application_login == null ? 0 : 1
-  source                 = "../../../modules/workload-vault-access"
-  depends_on             = [module.staging_login, oci_identity_policy.database_workloads]
-  environment            = "staging"
-  tenancy_ocid           = var.target.tenancy_ocid
-  cluster_ocid           = data.oci_containerengine_cluster.database_target[0].id
-  application_vault_ocid = data.oci_kms_vault.login[0].id
-  login_group_ocid       = module.staging_login[0].users_group_ocid
-  login_secrets          = { for k, v in data.oci_vault_secret.login : k => v.id }
+  count                          = var.application_login == null ? 0 : 1
+  source                         = "../../../modules/workload-vault-access"
+  depends_on                     = [module.staging_login, oci_identity_policy.database_workloads]
+  environment                    = "staging"
+  tenancy_ocid                   = var.target.tenancy_ocid
+  cluster_ocid                   = data.oci_containerengine_cluster.database_target[0].id
+  application_vault_ocid         = data.oci_kms_vault.login[0].id
+  email_delivery                 = var.application_login.email_delivery
+  application_key_ocid           = var.application_login.worker_key_id
+  application_tenancy_onboarding = var.application_login.worker_key_id != null
+  login_secrets                  = { for k, v in data.oci_vault_secret.login : k => v.id }
 }

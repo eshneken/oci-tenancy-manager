@@ -178,7 +178,7 @@ class TestingSettings(Contract):
     email_override: str | None = None
 
 
-# Nonsecret SMTP connection policy; passwords are resolved from separately managed secret custody.
+# Shared sender settings for local SMTP capture and hosted OCI HTTPS submission.
 class NotificationSettings(Contract):
     # False preserves existing offline configurations; explicit enablement stages lifecycle email.
     enabled: bool = False
@@ -188,7 +188,9 @@ class NotificationSettings(Contract):
     smtp_port: Annotated[int, Field(ge=1, le=65535)] = 1025
     # Envelope/header sender, one mailbox only; it never comes from employee data.
     sender_email: str = "no-reply@otm.test"
-    # Cleartext is limited to explicit local loopback capture; hosted SMTP requires verified TLS.
+    # Optional From display name, 1–100 printable characters. Omit for a bare address.
+    sender_name: Annotated[str, Field(min_length=1, max_length=100)] | None = None
+    # Cleartext is limited to explicit local loopback capture; hosted delivery uses OCI HTTPS.
     tls_mode: Literal["local", "starttls", "implicit"] = "local"
     # Trusted HTTPS origin for operation links; local serving supplies its own origin.
     application_origin: HttpsOrigin | None = None
@@ -201,6 +203,10 @@ class NotificationSettings(Contract):
     @model_validator(mode="after")
     def safe_transport(self):
         mailbox(self.sender_email)
+        if self.sender_name is not None and (
+            not self.sender_name.isprintable() or self.sender_name.strip() != self.sender_name
+        ):
+            raise ValueError("INVALID_SENDER_NAME")
         if any(char in self.smtp_host for char in " /\\@\r\n\t"):
             raise ValueError("INVALID_SMTP_HOST")
         if self.tls_mode == "local" and self.smtp_host not in {"127.0.0.1", "localhost", "::1"}:
@@ -303,9 +309,9 @@ class ApplicationSettings(Contract):
         if (
             self.environment != "local"
             and self.notifications.enabled
-            and self.notifications.tls_mode == "local"
+            and (self.notifications.username or self.notifications.password_secret_reference)
         ):
-            raise ValueError("HOSTED_SMTP_REQUIRES_TLS")
+            raise ValueError("HOSTED_SMTP_CREDENTIALS_FORBIDDEN")
         return self
 
     # Ordinary Atlas messages share the environment's existing redirection policy.

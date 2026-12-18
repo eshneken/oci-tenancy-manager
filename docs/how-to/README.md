@@ -1,9 +1,12 @@
 # How-to and review procedures
 
+[Hosted lifecycle permissions and child deletion safeguards](oke-workload-identity.md#identities-and-authority)
+
+
 Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.
 
 - [One-time database bootstrap](database-bootstrap.md) — staging procedure and production prerequisites.
-- [Staging application rollout plan](staging-rollout.md) — recommended order and acceptance criteria for hosted deployment and scheduling.
+- [Staging application rollout plan](staging-rollout.md) — hosted deployment, [staging mailbox checks](lifecycle-email-runbook.md#staging-mailbox-qualification) and scheduling.
 
 - [External OCI tenancy import operator handoff](external-tenancy-import-operator.md) — invitation verification, bootstrap handoff and individual or shared owner mapping.
 

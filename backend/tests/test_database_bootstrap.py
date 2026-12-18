@@ -135,9 +135,11 @@ def test_migration_credential_scope(tmp_path, monkeypatch, fails):
     engine.dispose.assert_called_once()
 
 
-# An API pod cannot select the migration role or fall back to a second signer.
+# Each deployment must use its own login and one authorized read, even with a shared binding.
+@pytest.mark.parametrize("role", ["api", "worker"])
 @pytest.mark.parametrize("environment", ["staging", "production"])
-def test_hosted_api_credential_scope(tmp_path, monkeypatch, environment):
+def test_hosted_runtime_credential_scope(tmp_path, monkeypatch, environment, role):
+    build = job.workload_api_engine if role == "api" else job.workload_worker_engine
     refs = {
         name: "ocid1.vaultsecret.oc1.iad.synthetic" + str(i)
         for i, name in enumerate((*db.ROLES, "operator"))
@@ -155,7 +157,7 @@ def test_hosted_api_credential_scope(tmp_path, monkeypatch, environment):
     monkeypatch.setattr(job, "DIRECTORY", tmp_path)
     monkeypatch.setattr(job.os, "environ", {})
     client = Mock()
-    client.get_secret_bundle.return_value = bundle(refs["otm_api"])
+    client.get_secret_bundle.return_value = bundle(refs["otm_" + role])
     signer = Mock()
     sdk = Mock(return_value=client)
     monkeypatch.setattr(job.oci.secrets, "SecretsClient", sdk)
@@ -163,11 +165,12 @@ def test_hosted_api_credential_scope(tmp_path, monkeypatch, environment):
     monkeypatch.setattr(job, "hosted_engine", factory)
     other = "production" if environment == "staging" else "staging"
     with pytest.raises(ValueError, match="DATABASE_BINDING"):
-        job.workload_api_engine(signer, 4, other)
+        build(signer, 4, other)
     sdk.assert_not_called()
-    assert job.workload_api_engine(signer, 4, environment) is factory.return_value
+    assert build(signer, 4, environment) is factory.return_value
     assert factory.call_args.args[0].endswith("/otm_" + environment)
     assert sdk.call_args.kwargs["signer"] is signer
     assert client.get_secret_bundle.call_count == 1
-    assert client.get_secret_bundle.call_args.args == (refs["otm_api"],)
-    assert factory.call_args.kwargs == dict(role="api", pool_size=4)
+    assert client.get_secret_bundle.call_args.args == (refs["otm_" + role],)
+    assert factory.call_args.kwargs == dict(role=role, pool_size=4)
+    assert factory.call_args.args[0].startswith("postgresql+psycopg://otm_" + role + ":")

@@ -1,5 +1,8 @@
 # Implemented application reference
 
+[Hosted lifecycle permissions and child deletion safeguards](../how-to/oke-workload-identity.md#identities-and-authority)
+
+
 - [Manual automation access verification](oci-read-retry-audit.md#manual-automation-access-verification) — registered public-key replay, read-only verification and request counts.
 - [OCI recovery access repair](recovery-network-repair.md#full-oci-recovery-replacement) — exact account replacement, canonical Console resource names, detached graph cleanup, recovery write backoff and Vault CURRENT verification.
 
@@ -60,7 +63,7 @@ is in [the engineering chapters](../engineering-design/README.md).
 - [Canonical managed identity bindings](managed-object-bindings.md)
 - [Required-user presence boundary and responsive tenancy cards](required-user-presence.md)
 - [Internal tenancy inspection](inspection.md)
-- [Lifecycle email and environment contact routing](lifecycle-email.md), including [all supported lifecycle action/failure notices](lifecycle-email.md#lifecycle-notice-parity--6-november-2026)
+- [Lifecycle email and environment contact routing](lifecycle-email.md), including [delivery status](lifecycle-email.md#labels-and-original-activation-custody) and [all supported lifecycle action/failure notices](lifecycle-email.md#lifecycle-notice-parity--6-november-2026)
 - [Run the local application](local-application.md) — saved preview and separate [OCI development setup](local-application.md#local-oci-provider-development)
 - [Local recovery authentication](local-authentication.md)
 - [Read-only Operations list and detail](operations.md)

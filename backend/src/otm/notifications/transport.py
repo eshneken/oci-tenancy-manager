@@ -3,6 +3,7 @@
 import ipaddress
 import smtplib
 import ssl
+from email.headerregistry import Address
 from email.message import EmailMessage
 
 from otm.notifications.contracts import DeliveryResult, mailbox
@@ -18,6 +19,7 @@ class SmtpTransport:
         host,
         port,
         sender,
+        sender_name=None,
         start_tls=True,
         username=None,
         password_loader=None,
@@ -27,6 +29,9 @@ class SmtpTransport:
         password_secret_reference=None,
     ):
         mailbox(sender)
+        self.from_header = (
+            Address(display_name=sender_name, addr_spec=sender) if sender_name else sender
+        )
         if tls_mode is not None:
             if tls_mode not in {"local", "starttls", "implicit"}:
                 raise ValueError("INVALID_SMTP_TLS_MODE")
@@ -53,6 +58,8 @@ class SmtpTransport:
                 "host": host,
                 "port": port,
                 "sender": sender,
+                # Preserve existing queued profiles for installations using a bare address.
+                **({"sender_name": sender_name} if sender_name else {}),
                 "tls_mode": "implicit" if implicit else "starttls" if start_tls else "local",
                 "username": username,
                 "password_secret_reference": password_secret_reference,
@@ -62,7 +69,7 @@ class SmtpTransport:
     # Once DATA might have been submitted, failures are uncertain and may not be blindly retried.
     def send(self, envelope):
         message = EmailMessage()
-        message["From"], message["To"] = self.sender, envelope.recipient
+        message["From"], message["To"] = self.from_header, envelope.recipient
         message["Subject"] = envelope.subject
         message["Message-ID"] = f"<{envelope.notification_id}@otm.invalid>"
         message.set_content(envelope.body)

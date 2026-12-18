@@ -37,8 +37,8 @@ registration. Keep production rollout disabled until these differences are resol
 | Platform | The 16 December 2026 staging replacement checks recorded three Ready ARM64 workers, IMDSv2, the private FLB subnet as the OKE default, active PostgreSQL, Bastion and API Gateway, and a clean Terraform plan. This historical infrastructure check does not establish current access, controller behavior, application TLS or sensor health. Recheck the replacement cluster ID everywhere. |
 | Delivery | [Publication and verification](application-releases.md) produce and check signed AMD64 artifacts. [Staging preflight](../../.github/workflows/deploy-staging.yml) has no deploy credentials or write step. A successful build does not establish staging eligibility or acceptance. |
 | Workloads | The [renderer](../../backend/src/otm/kubernetes_release.py) holds commands, sets zero replicas and suspends migration. The [image](../../Dockerfile) defaults to laptop startup. Use explicit hosted commands. No activation by simply increasing replicas. |
-| Application | [Hosted startup](../../backend/src/otm/hosted_runtime.py) has migration, API, local authentication, organization, audit, operations and limited parent discovery. Its worker function expects task registration, but the CLI has no worker command. The [pilot worker](../../backend/src/otm/local_oci_worker.py) binds laptop-specific dependencies. Extract shared registration and provider composition. |
-| Identity and configuration | [Workload IAM](oke-workload-identity.md) is reusable source. The [current staging root](../../infra/environments/staging/infrastructure/security.tf) provisions custody and the database administrator secret. It does not attach the workload policy. The [settings template](../../backend/config/staging.application.toml) omits real OCI and recovery bindings. SMTP is disabled. |
+| Application | [Hosted startup](../../backend/src/otm/hosted_runtime.py) has migration, API, local authentication, organization, audit, operations and limited parent discovery. The hosted worker CLI shares the [pilot worker's task registration](../../backend/src/otm/local_oci_worker.py) with separate workload identity. Hosted execution and mail delivery still need live qualification. |
+| Identity and configuration | [Workload IAM](oke-workload-identity.md) is reusable source. The [current staging root](../../infra/environments/staging/infrastructure/security.tf) provisions custody and the database administrator secret. It does not attach the workload policy. The [settings template](../../backend/config/staging.application.toml) omits real OCI and recovery bindings. Mail defaults to disabled. |
 
 ## Ownership and operating model
 
@@ -116,8 +116,7 @@ Run the first privileged Job only after the deployment boundary is verified.
   human ingress. Proxy trust is a separate setting. Reject laptop paths and simulator fallbacks.
 - Provision dedicated workload bindings to the verified cluster, namespace and service accounts.
   Test allowed reads and denial across roles and environments. Prefer in-cluster Vault retrieval.
-  Specify how the migration credential reaches its Job before enabling it. Today migration lacks
-  projected OCI identity. Keep the provisioning password outside API, worker and ordinary migration
+  The migration Job uses its projected OKE identity to read only its own credential. Keep the provisioning password outside API, worker and ordinary migration
   access. Restrict who can launch privileged Jobs or impersonate their service accounts.
 - Run a separately approved, idempotent database bootstrap Job once per environment.
   Create only the dedicated database, migration owner, restricted API and worker logins,
@@ -174,14 +173,18 @@ audit history and sign out after a pod replacement. Recovery works without corpo
 
 ### 4. Bring up the worker and exercise one complete workflow
 
-- Add explicit hosted worker startup. Share the pilot's task registration and OCI workflows
+- Qualify [hosted worker startup](hosted-startup.md#worker-activation). Share the pilot's task registration and OCI workflows
   without its laptop signer, demo setup, local database or Mailpit. Validate the registered
   task set against the queue before starting. Begin with one worker and controlled concurrency.
-- Prove OCI Email Delivery through the staging SMTP route, approved sender, Vault credentials
+- The operator confirmed receipt of the one-time staging SDK test on 18 December 2026.
+  This qualified the sender and inbox. Worker delivery remains a separate check.
+- Prove OCI Email Delivery through the OCI SDK, approved sender, worker identity
   and [test routing](../engineering-design/21-environment-email-policy.md). Use the verified
   initiating administrator where supported and the designated test administrator otherwise.
   Scheduled mail and provider contacts use the controlled destination. Fail closed on missing
   routing. Verify one captured delivery and its operation record before email-capable mutations.
+  Complete the [staging mailbox checks](lifecycle-email-runbook.md#staging-mailbox-qualification)
+  with the operator for every application notice type before closing this milestone.
 - Publish an administrator-reviewed baseline. Use a disposable, approved staging child and
   test identities. Exercise create or import, handoff, setup, finalization, permanent access,
   baseline application and bootstrap retirement. Confirm operator and audit evidence.

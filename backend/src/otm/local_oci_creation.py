@@ -1,4 +1,4 @@
-"""Explicit laptop OCI creation composition, with no simulator or administrator-profile fallback."""
+"""Shared OCI creation composition, with no simulator or administrator-profile fallback."""
 
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -69,7 +69,10 @@ def creation_policy(settings_loader, original):
     # SQL callers read only local configuration; OCI discovery stays outside their transaction.
     def require(connection, intent, *, writing=True):
         current = settings_loader()
-        validate_local_oci(current)
+        if original.environment == "local":
+            validate_local_oci(current)
+        elif current != original:
+            raise ValueError("OCI_CREATION_CONFIGURATION_CHANGED")
         profile = current.oci_creation
         if (
             profile is None
@@ -163,6 +166,16 @@ def compose_laptop_creation(store, settings_loader, clock, enqueuer, *, expected
     )
     if identity.signer.api_key != expected_signer:
         raise OciAuthenticationUnavailable("OCI_CREATION_SIGNER_CHANGED")
+    notifier, _, _ = compose_notifications(settings, workspace_queue(workspace))
+    return compose_oci_workflows(
+        store, settings_loader, clock, enqueuer, settings, identity, notifier
+    )
+
+
+# Both trusted entry points supply their own verified signer, queue and mail policy.
+def compose_oci_workflows(store, settings_loader, clock, enqueuer, settings, identity, notifier):
+    profile = settings.oci_creation
+    workspace = settings.local_auth.workspace_id
     options = dict(
         signer=identity.signer,
         timeout=(5, 10),
@@ -192,7 +205,6 @@ def compose_laptop_creation(store, settings_loader, clock, enqueuer, *, expected
 
     scope = VaultWriteScope(**profile.vault.model_dump(), key_ocid=profile.key_ocid)
     vault = configured_vault_writer(settings, scope, identity=identity)
-    notifier, _, _ = compose_notifications(settings, workspace_queue(workspace))
     authority = OciCreationDispatch(
         store.engine,
         workspace,
@@ -345,8 +357,12 @@ def compose_laptop_creation(store, settings_loader, clock, enqueuer, *, expected
         management.policy,
         signing_enqueuer,
         provider_mode="oci",
-        manual_requests=settings.local_server.oci_signing_manual_rotation_enabled,
-        qualification_operation=settings.local_server.oci_signing_qualification_operation,
+        manual_requests=settings.local_server.oci_signing_manual_rotation_enabled
+        if settings.local_server
+        else True,
+        qualification_operation=settings.local_server.oci_signing_qualification_operation
+        if settings.local_server
+        else None,
     )
     workflows.automation_recovery = OciAutomationRecovery(
         workflows.signing_key_rotations, management

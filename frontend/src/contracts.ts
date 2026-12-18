@@ -358,6 +358,7 @@ export type State8 =
   | "prior_cycle"
   | "unavailable"
   | "unqualified";
+export type DeliveryEnabled = boolean;
 export type EffectiveTestEmail = string | null;
 export type Environment = "local" | "staging" | "production";
 export type Redirected = boolean;
@@ -1810,6 +1811,7 @@ export interface BudgetCycleFacts {
   start_date?: StartDate;
 }
 export interface EmailPolicyView {
+  delivery_enabled: DeliveryEnabled;
   effective_test_email: EffectiveTestEmail;
   environment: Environment;
   redirected: Redirected;

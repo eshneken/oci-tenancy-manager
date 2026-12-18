@@ -1,7 +1,6 @@
 # Hosted startup foundation
 
-The Milestone 3 staging release runs the migration Job and three API replicas. Keep the
-worker and organization feed stopped until their separate qualifications.
+The Milestone 3 staging release runs the migration Job and three API replicas. The worker requires the separate activation below. The organization feed remains a later milestone.
 
 ## Review the settings before release
 
@@ -34,7 +33,7 @@ selected implicitly. Secrets must come from explicit runtime dependencies, never
 | Field | Meaning |
 | --- | --- |
 | `public_origin` | Required exact public HTTPS origin; loopback/unspecified addresses are rejected; notification links must agree |
-| `trusted_proxy_cidrs` | Required 1–64 bounded CIDRs; forwarded headers are trusted only from these proxies, never all sources |
+| `trusted_proxy_cidrs` | Required 1–64 bounded CIDRs. Corporate sign-in validates the private FLB peer here and discards forwarding headers. Only the legacy proxy path accepts them from trusted peers. |
 | `database_pool_size` | 1–16 connections per API, worker or receiver SQLAlchemy pool, default 2; no overflow |
 | `worker_shutdown_seconds` | 1–240 seconds, default 120, within the worker pod's 300-second termination grace |
 
@@ -54,7 +53,7 @@ review. A CSV marked complete cannot confer that authority by itself.
 
 - **Staging** mirrors the approved real directory and organization mapping in its own database.
   Set `testing.email_override` to the controlled test mailbox. The source policy uses that mailbox
-  for its alert address. Keep SMTP disabled until the notifier and worker are qualified with the
+  for its alert address. Keep delivery disabled until the notifier and worker are qualified with the
   same routing policy as the hosted app. The existing OCI email builders enforce that policy in
   local tests. Hosted OCI activation and contact integration still require qualification.
 - **Production** uses its approved directory export, mapping, and non-personal operations mailbox
@@ -158,11 +157,35 @@ inventory. One unpaginated inventory takes four reads: `GetTenancy`, `ListOrgani
 `ListOrganizationTenancies`, and `ListRegionSubscriptions`. Additional pages repeat only the
 relevant list call. Bounded backoff applies to the affected read, under the existing 30-second
 inventory deadline. The IAM statement for parent and region reads is enabled independently of
-onboarding. The hosted API still holds child compartment discovery and OCI mutations.
+onboarding. A sign-in-only deployment keeps child compartment discovery and OCI mutations disabled.
 
-When SMTP is enabled, the launcher can resolve the configured password reference from application
-Vault. This does not register the hosted notification delivery worker or qualify SMTP delivery.
-Keep hosted mail disabled until worker registration and the staging inbox test pass.
+### Worker activation
+
+1. Use the same reviewed private application TOML for the API and worker. Configure the
+   hosted organization source, recovery console, parent, USD creation profile and custody
+   key. Exclude laptop signer settings. Keep new child creation disabled until mail passes.
+   Confirm the worker service account can read its own database password and can submit email
+   through OCI workload identity. Verify it cannot read login credentials. Verify parent and child custody access
+   before admitting any child operation.
+2. Follow the [sender setup](lifecycle-email-runbook.md#staging-mailbox-qualification).
+   Enable notifications with the approved sender, OCI SDK submission over HTTPS and the application
+   origin. For staging, confirm the designated test mailbox. Production has no override.
+3. Set the protected staging Actions variable `OTM_WORKER_ENABLED` to `true` for each
+   worker release. The default `false` skips rollout and leaves any running worker unchanged.
+   To stop an existing worker, pause admissions and drain it before scaling to zero.
+   The release migrates first, rolls out one `otm-worker` using Recreate, then the API
+   with the same signed digest. The migration grants [workflow privileges](../../backend/src/otm/lifecycle_grants.py)
+   to both roles. The API enqueues jobs. Only the worker updates queue state. Neither
+   runtime can perform schema DDL. Verify the worker cannot read recovery login credentials.
+4. Confirm the worker remains available for 30 seconds. Check consumption separately with
+   one controlled queued operation, matching its receipt to the mailbox and operation page.
+   Confirm drain and redelivery do not repeat side effects before opening admissions.
+
+Worker startup reads one CURRENT database bundle. Enable submission with `application_login.email_delivery`. Separately enable child provisioning grants with
+`application_login.worker_key_id` set to the application encryption key in the matching
+bootstrap root. One message requires one signed HTTPS SubmitEmail call, no Vault reads,
+no pagination and no polling. The SDK cannot replay the submission. Suppression and
+explicit refusals stop delivery. Ambiguous responses require review before any further action.
 
 `serve_hosted_api` binds one process to port 8080 inside the pod, disables Uvicorn's implicit proxy
 trust and access logging, and allows 90 seconds for graceful shutdown within the 120-second pod grace.
@@ -183,7 +206,7 @@ slot per pod, polling and signal handling. SQLAlchemy remains a separate bounded
 Native job records are retained. Graceful shutdown finishes within the configured drain deadline
 and releases both pools; deployed signal behavior still requires qualification.
 
-Three staging API pods with four connections each allow twelve API connections. With two future worker pods at default pool sizes, budget four more SQLAlchemy and four native queue connections. Budget additional
+Three staging API pods with four connections each allow twelve API connections. One worker at default pool size adds two SQLAlchemy and two native queue connections. Budget additional
 connections for migrations, maintenance, rollout surge and operators.
 
 ## Qualification and remaining work
@@ -196,7 +219,7 @@ are involved. These tests do not replace the full milestone integration gate.
 
 Before activation, qualify managed PostgreSQL grants/CA delivery, Vault readers and the
 [implemented token/IAM source](oke-workload-identity.md), OCI handlers,
-SMTP notification composition, ingress trust boundaries, network failures, signal drain, migration
+OCI notification composition, ingress trust boundaries, network failures, signal drain, migration
 release sequencing and restore in staging. Track those in the
 [real OCI manifest](real-oci-test-manifest.md#hosted-startup-and-database-qualification).
 No database tables or ER relationships were added by this checkpoint.
