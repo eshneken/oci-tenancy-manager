@@ -56,6 +56,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # Enable infrastructure access explicitly for new admissions. Cleanup stays available.
           OTM_INFRASTRUCTURE_ENABLED: ${{ vars.OTM_INFRASTRUCTURE_ENABLED || 'false' }}
+          # Fresh 12-digit hexadecimal revision for each private application configuration.
+          OTM_APPLICATION_BINDING_REVISION: ${{ vars.OTM_APPLICATION_BINDING_REVISION }}
           # Start the singleton only after runtime bindings and sender qualification.
           OTM_WORKER_ENABLED: ${{ vars.OTM_WORKER_ENABLED || 'false' }}
           OTM_PROBE_MODE: ${{ inputs.operation }}

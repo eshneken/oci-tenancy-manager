@@ -393,8 +393,15 @@ def check_service(existing, manifest):
     )
 
 
+# Never reuse a deleted immutable ConfigMap name while kubelets still mount its old contents.
+def application_binding(values):
+    revision = values.get("OTM_APPLICATION_BINDING_REVISION", "")
+    require(re.fullmatch("[a-f0-9]{12}", revision), "application_binding_revision")
+    return f"otm-api-binding-{revision}"
+
+
 # Run the same signed image on all three replicas. Secret values come only from workload identity.
-def api_manifest(image, private_ip):
+def api_manifest(image, private_ip, config_name):
     obj = workload(image, "v1")
     labels = {**LABELS, "otm.io/release": "api"}
     obj["metadata"].update(name="otm-api", labels=labels)
@@ -408,8 +415,8 @@ def api_manifest(image, private_ip):
         automountServiceAccountToken=True,
         terminationGracePeriodSeconds=110,
         volumes=[
-            {"name": name, "configMap": {"name": f"otm-{name}-binding"}}
-            for name in ("database", "api")
+            dict(name="database", configMap={"name":"otm-database-binding"}),
+            dict(name="api", configMap={"name":config_name}),
         ],
         topologySpreadConstraints=[
             dict(
@@ -454,7 +461,7 @@ def api_manifest(image, private_ip):
         + [
             dict(
                 name=name,
-                valueFrom={"configMapKeyRef": {"name": "otm-api-binding", "key": name}},
+                valueFrom={"configMapKeyRef": {"name": config_name, "key": name}},
             )
             for name in (
                 "OTM_MFA_SECRET_OCID",
@@ -477,7 +484,7 @@ def api_manifest(image, private_ip):
 
 
 # The worker consumes the same signed image but never matches the web Service selector.
-def worker_manifest(image):
+def worker_manifest(image, config_name):
     obj = workload(image, "v1")
     labels = {
         **LABELS,
@@ -503,7 +510,7 @@ def worker_manifest(image):
             dict(
                 name="worker",
                 configMap={
-                    "name": "otm-api-binding",
+                    "name": config_name,
                     "items": [{"key": "application.toml", "path": "application.toml"}],
                 },
             ),
@@ -537,7 +544,7 @@ def worker_manifest(image):
         + [
             dict(
                 name=name,
-                valueFrom={"configMapKeyRef": {"name": "otm-api-binding", "key": name}},
+                valueFrom={"configMapKeyRef": {"name": config_name, "key": name}},
             )
             for name in (
                 "OTM_APPLICATION_VAULT_OCID",
@@ -553,9 +560,9 @@ def worker_manifest(image):
 
 
 # Reject an unrelated deployment before applying the same migration-tested release to the worker.
-def deploy_worker(binding, ca, image):
+def deploy_worker(binding, ca, image, config_name):
     path = f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments/otm-worker"
-    obj = worker_manifest(image)
+    obj = worker_manifest(image, config_name)
     current = kube(binding, ca, path)
     if current:
         require(
@@ -590,7 +597,7 @@ def deploy_worker(binding, ca, image):
 
 
 # Fail closed on a retained migration, service drift or a different Deployment owner.
-def deploy_application(binding, ca, manifest, image, *, worker=False):
+def deploy_application(binding, ca, manifest, image, config_name, *, worker=False):
     existing = kube(binding, ca, SERVICE)
     require(existing is not None, "service_missing")
     require(
@@ -634,7 +641,7 @@ def deploy_application(binding, ca, manifest, image, *, worker=False):
     check_service(existing, manifest)
     path = f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments/otm-api"
     current = kube(binding, ca, path)
-    obj = api_manifest(image, binding["private_ip"])
+    obj = api_manifest(image, binding["private_ip"], config_name)
     if current:
         require(
             current["spec"]["selector"] == obj["spec"]["selector"]
@@ -656,7 +663,7 @@ def deploy_application(binding, ca, manifest, image, *, worker=False):
         "service_address",
     )
     if worker:
-        deploy_worker(binding, ca, image)
+        deploy_worker(binding, ca, image, config_name)
     applied = kube(binding, ca, path, "PATCH", obj)
 
     # Observe only the exact acknowledged generation and digest.
@@ -977,6 +984,8 @@ def run(values):
         )
         require(report["staging_eligibility"] == "eligible", "eligibility")
         image = "ghcr.io/" + REPOSITORY + "@" + report["image_digest"]
+    if mode == "deploy-application":
+        config_name = application_binding(values)
     if mode in {"bootstrap-database", "deploy-application"}:
         build = values["OTM_DATABASE_BUILD"]
         fingerprint = values["OTM_DATABASE_FINGERPRINT"]
@@ -1024,7 +1033,7 @@ def run(values):
                 worker = values.get("OTM_WORKER_ENABLED", "false")
                 require(worker in {"true", "false"}, "worker_setting")
                 deploy_application(
-                    binding, ca, manifest, image, worker=worker == "true"
+                    binding, ca, manifest, image, config_name, worker=worker == "true"
                 )
             else:
                 deploy(binding, ca, manifest, mode, image)
