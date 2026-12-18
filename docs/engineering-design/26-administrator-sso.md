@@ -80,6 +80,24 @@ and use local recovery in staging
 until an operator approves additional capacity in the same domain. Reuse the existing federation
 and preserve the workload client. Keep distinct audiences and credentials. [OCI IAM domain types and limits](https://docs.oracle.com/en-us/iaas/Content/Identity/sku/overview.htm) · [Changing a domain's type](https://docs.oracle.com/en-us/iaas/Content/Identity/domains/to-change-identity-domain-type.htm)
 
+### Hosted callback storage
+
+Migration 0084 creates `otm_oidc_attempt`, a transient table independent of administrator
+and session records. The API receives SELECT, INSERT and DELETE. Each row stores a digest
+bound to the installation, provider, state and random browser cookie, an encrypted nonce
+and PKCE verifier, and a five-minute expiry. The cookie supplies key material for AES-GCM.
+A short database lock serializes cleanup and admission up to 128 pending rows. Either
+replica can consume the matching unexpired row with DELETE RETURNING. Commit before
+decrypting or exchanging the code. An interrupted callback requires a new sign-in.
+The laptop pilot continues to use process-local state.
+
+Migration 0084 also stores hashed enrollment targets in `otm_enrollment_hold` with
+an independent reservation UUID and an optional acknowledged membership direction.
+Each reservation commits before dispatch. A lost response or replica failure leaves
+the target blocked. Only the same UUID can release it. Reconcile a recorded direction
+against both OCI membership views before admitting another change. A missing direction
+requires operator reconciliation. Never infer that the request was rejected from age.
+
 ## Add and manage an administrator
 
 ### Enrollment fields

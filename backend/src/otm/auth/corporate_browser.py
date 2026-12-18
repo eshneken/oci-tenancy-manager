@@ -1,6 +1,7 @@
-"""Browser-bound single-use Oracle SSO attempts for the single-process laptop pilot."""
+"""Browser-bound single-use Oracle SSO attempts for laptop and hosted deployments."""
 
 import hashlib
+import json
 import logging
 import re
 import secrets
@@ -8,14 +9,18 @@ from dataclasses import dataclass, field
 from threading import Lock
 from time import monotonic
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Request
+from sqlalchemy import text
 from starlette.responses import JSONResponse, RedirectResponse
 
+from otm.auth.corporate_enrollment import EnrollmentTarget
 from otm.auth.corporate_exchange import OracleCodeExchange
 from otm.auth.corporate_oidc import (
     CALLBACK_PATH,
     START_PATH,
     OidcAttemptMaterial,
+    OracleOidcBinding,
 )
 from otm.auth.http import COOKIE_NAME
 from otm.storage.corporate_sessions import SqlCorporateSessions
@@ -74,10 +79,82 @@ class LaptopOidcAttempts:
             return row.material
 
 
-# Inject only the capabilities needed by the laptop routes; no default identity or writer exists.
+# Use a browser-held random key so database inspection never exposes the PKCE verifier.
+# Bind the single-use row to the full installation, provider, state and initiating browser.
+class HostedOidcAttempts:
+    # Reject accidental use of a different gateway, issuer or identity domain.
+    def __init__(self, engine, target: EnrollmentTarget, binding: OracleOidcBinding):
+        if (
+            target.environment not in {"staging", "production"}
+            or target.oidc_client_id != binding.client_id
+            or target.group != binding.group
+            or not re.fullmatch(
+                r"https://[a-z0-9-]+[.]apigateway[.]us-ashburn-1[.]oci[.]customer-oci[.]com",
+                binding.installation_origin,
+            )
+            or not re.fullmatch(r"idcs-[a-z0-9]+", binding.domain_claim)
+            or binding.provider_origin != f"https://{binding.domain_claim}.identity.oraclecloud.com"
+            or binding.wire_issuer != "https://identity.oraclecloud.com/"
+        ):
+            raise ValueError("INVALID_HOSTED_OIDC_TARGET")
+        self.engine, self.target, self.binding = engine, target, binding
+
+    # Use separate hash domains for the public lookup digest and private encryption key.
+    def _keys(self, state, browser):
+        context = json.dumps(
+            [self.target.model_dump(), self.binding.model_dump(), state, browser], sort_keys=True
+        ).encode()
+        return hashlib.sha256(b"lookup" + context).digest(), AESGCM(
+            hashlib.sha256(b"seal" + context).digest()
+        )
+
+    # Serialize only the bounded admission check, never remote calls or callback handling.
+    def begin(self):
+        material = OidcAttemptMaterial.generate()
+        browser = secrets.token_urlsafe(32)
+        digest, cipher = self._keys(material.state, browser)
+        iv = secrets.token_bytes(12)
+        payload = json.dumps([material.nonce, material.verifier.get_secret_value()]).encode()
+        sealed = iv + cipher.encrypt(iv, payload, digest)
+        with self.engine.begin() as db:
+            db.execute(text("SELECT pg_advisory_xact_lock(172933,84)"))
+            db.execute(
+                text("DELETE FROM public.otm_oidc_attempt WHERE expires_at <= clock_timestamp()")
+            )
+            if db.scalar(text("SELECT count(*) FROM public.otm_oidc_attempt")) >= ATTEMPT_LIMIT:
+                raise ValueError("OIDC_ATTEMPTS_BUSY")
+            db.execute(
+                text(
+                    "INSERT INTO public.otm_oidc_attempt (binding,sealed,expires_at) "
+                    "VALUES (:binding,:sealed,clock_timestamp()+make_interval(secs=>:ttl))"
+                ),
+                dict(binding=digest, sealed=sealed, ttl=ATTEMPT_TTL),
+            )
+        return material, browser
+
+    # Commit the deletion before decrypting or exchanging the code, including on failure.
+    def consume(self, state, browser):
+        if not CORRELATION.fullmatch(state) or not CORRELATION.fullmatch(browser):
+            raise ValueError("OIDC_ATTEMPT_INVALID")
+        digest, cipher = self._keys(state, browser)
+        with self.engine.begin() as db:
+            sealed = db.scalar(
+                text(
+                    "DELETE FROM public.otm_oidc_attempt WHERE binding=:binding "
+                    "AND expires_at>clock_timestamp() RETURNING sealed"
+                ),
+                dict(binding=digest),
+            )
+        if sealed is None:
+            raise ValueError("OIDC_ATTEMPT_INVALID")
+        nonce, verifier = json.loads(cipher.decrypt(sealed[:12], sealed[12:], digest))
+        return OidcAttemptMaterial(state=state, nonce=nonce, verifier=verifier)
+
+
+# Inject only the capabilities needed by the browser routes; no default identity or writer exists.
 @dataclass(frozen=True, repr=False)
 class CorporateSignIn:
-    attempts: LaptopOidcAttempts
+    attempts: LaptopOidcAttempts | HostedOidcAttempts
     exchange: OracleCodeExchange
     issuer: SqlCorporateSessions
 

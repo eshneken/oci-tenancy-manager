@@ -1,8 +1,29 @@
 # Hosted startup foundation
 
-This source checkpoint supplies database, API and worker startup mechanics. It does not activate
-hosted workloads. The Kubernetes bundle remains at zero replicas with a suspended migration Job
-and held commands until Vault/OCI composition and staging qualification are complete.
+The Milestone 3 staging release runs the migration Job and two API replicas. Keep the
+worker and organization feed stopped until their separate qualifications.
+
+## Review the settings before release
+
+Compare the [staging template](../../backend/config/staging.application.toml) or
+[production template](../../backend/config/production.application.toml) with the private
+render for that environment. Only the templates belong in Git. The application image
+ships with generic defaults. The deployment explicitly selects the mounted file.
+
+1. Check the OCI tenancy, region, OKE workload identity, local recovery workspace and
+   issuer. Match the public HTTPS origin to the gateway and the sign-in callback.
+2. Check the private proxy sources separately from the approved recovery networks.
+   Verify the recovery ranges against the environment's current `OTM_ALLOWED_CIDRS`.
+   Keep notifications disabled while the sender and test recipient are placeholders.
+3. Compare the reviewed file byte for byte with the `application.toml` entry in the
+   immutable `otm-api-binding` ConfigMap. Review `login.json` for the same environment.
+   Only references to Vault credentials belong in these bindings. Keep the render and
+   any local manifests under ignored `.local-dev/`. Never print them in Actions.
+4. Install the reviewed binding before deploying. Actions mounts the ConfigMap
+   read-only at `/etc/otm/api`. Editing a template or deploying a new image alone
+   leaves the binding unchanged. For a settings change, drain the API first, retain
+   the prior binding privately for rollback, replace the exact environment's binding,
+   and restart both replicas. Verify readiness and sign-in before reopening traffic.
 
 ## Explicit settings and dependencies
 
@@ -79,7 +100,14 @@ The migration role must own the application schema without being a superuser or 
 
 Bootstrap establishes [inspection grants](staging-pgadmin.md#database-bootstrap-checklist) before any tables exist. Each application deployment runs Alembic and verifies the grants before starting the application.
 
-The migration entry point is:
+The staged deployment template uses `python -I -B -m otm.database_job` with
+`OTM_DATABASE_TASK=migrate` and service account `otm-migration`. Its read-only
+database binding supplies the primary hostname, CA, inspection login and secret IDs.
+It reads only the migration password from Vault. The Actions deployment trigger is implemented. Live qualification is pending.
+Never substitute the bootstrap task or use a second password source on failure.
+
+The existing standalone migration command below runs Alembic alone. It does not
+perform the staging release's grant checks and cannot authorize a rollout.
 
 ```sh
 python -m otm.hosted_runtime migrate --config /etc/otm/application.toml --expected-environment staging
@@ -103,7 +131,19 @@ python -m otm.hosted_runtime api --config /etc/otm/application.toml --expected-e
 
 Supply the following bindings for that API process:
 
-- `OTM_DATABASE_URL` and `OTM_DATABASE_CA_FILE` select the restricted API role and TLS CA.
+- For hosted SSO set `OTM_HOSTED_LOGIN_FILE` to a read-only immutable
+  JSON mount. Its `target` contains `environment` (staging or production), `workspace`, `domain`
+  (Default OCID), `issuer` (application namespace), `app`, `group` (SCIM GUIDs) and
+  `oidc_client_id`. Its `oidc` contains `provider_origin`, `installation_origin` (gateway),
+  `wire_issuer`, `client_id`, `domain_claim`, `corporate_idp` and `group`. Match the
+  registered client, group and provider against the environment assignment before rollout.
+  The final field `client_secret_id` is an application Vault secret OCID distinct from MFA.
+  Grant the API workload metadata and bundle reads on those exact secrets. Read the
+  client secret at callback only. Keep credentials out of files and deployment logs.
+- With this mount the Ashburn hosted API reads its own database password from Vault
+  using the immutable `/etc/otm/database/binding.json` and sibling `ca.pem`. Supplying
+  `OTM_DATABASE_URL` simultaneously stops startup. The original profile without that
+  mount uses `OTM_DATABASE_URL` and `OTM_DATABASE_CA_FILE` for the API role and TLS CA.
 - `OTM_APPLICATION_VAULT_OCID` and `OTM_APPLICATION_VAULT_COMPARTMENT_OCID` select the exact
   application Vault and compartment. The release profile supplies the OCI region and configured
   parent tenancy. OKE projects the token and region for that environment.
@@ -172,3 +212,17 @@ publication and credential checks passed. Independent documentation/security rev
 stale implementation-status wording and the CLI example were corrected. No UI was changed, so
 no UI review was required. The full integration/Playwright suite remains a milestone/PR gate, not
 a result claimed by this source checkpoint. Saved Atlas 8443 was not updated.
+
+## Grant release access
+
+Verify the signed build and protected workflow revision. Check the staging namespace
+has no probe or bootstrap delegation. Install the [staging release role](../../infra/kubernetes/staging-release.yaml)
+only for the approved run. Its subject can change pod templates and therefore select
+workload identities. Treat it as privileged. Keep other dispatches stopped and revoke
+the RoleBinding immediately after success, cancellation or failure. Verify the subject
+can no longer patch either resource. Production needs its own reviewed subject and
+namespace with equivalent controls.
+
+The migration Job uses the signed API image with the migration identity. Actions removes
+only the acknowledged successful Job by UID. A failed or uncertain Job blocks rollout.
+Inspect the Job and schema revision before authorizing cleanup or another release.

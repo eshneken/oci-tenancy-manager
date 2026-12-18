@@ -9,6 +9,27 @@ The first operational release adds the worker and completes a controlled child l
 Declare parity only after the capability matrix below passes. Record each result against the
 exact release in the [OCI qualification manifest](real-oci-test-manifest.md).
 
+## Production parity
+
+Treat each staging decision as the production default. For every milestone, update the
+shared implementation, both sets of inputs, tests and operator instructions together.
+Record exceptions here before promotion. Use the same signed image digest, independently
+approved production deployment and freshly verified production bindings. A staging
+qualification never authorizes a production change.
+
+| Capability | Both environments | What must differ |
+| --- | --- | --- |
+| Ingress | CIDR-restricted browser HTTPS, no public HTTP, private HTTP from gateway through private FLB to API. Confirm proxy trust and deny bypass paths. | Gateway, CIDRs, cluster, Service, private addresses and callbacks. |
+| Deployment | Protected Actions, short-lived identity, isolated one-time database bootstrap, signed Alembic Job before API rollout, two replicas. | Trust subject, approvals, state, namespace, service accounts, database, TLS CA and Vault bindings. |
+| Administrator access | [Recovery first](hosted-administration.md#first-administrator-in-staging-and-production). Look up the exact work email in Default. Reuse a verified account or create a federated one after review. Grant only this environment's group and application role. | Independent recovery password and pinned MFA seed, OAuth client, group, issuer, upstream binding, workspace and audit history. |
+| Session continuity | Shared PostgreSQL sessions, single-use cross-replica callbacks, durable reservations for unresolved account and group changes. | No shared database, encryption material or session authority. |
+| Delivery and data | Exercise the same workflows before promotion. | Staging routes mail only to test administrators and uses approved test data. Production delivers to intended recipients. |
+
+Production readiness requires a separate rehearsal of bootstrap, migration, enrollment,
+replica replacement and revocation. Both registrations belong to operator bootstrap. Verify the exact gateway and
+Default domain before promotion. Check for legacy infrastructure state first. Never let two roots manage one
+registration. Keep production rollout disabled until these differences are resolved.
+
 ## Starting point
 
 | Area | Evidence and outstanding work |
@@ -78,8 +99,8 @@ pass. A merge alone must never trigger a staging mutation.
 5. Remove the responder before attaching the real API. Retain the Service. Replan for drift.
    Verify the Service selects no unrelated pods. Prove sensitive transport before real sign-in.
    The [current internal hops](../engineering-design/25-https-ingress-and-certificates.md)
-   use HTTP. Prefer authenticated TLS for sensitive traffic. Resolve the internal transport
-   decision before sending credentials, cookies or recovery data.
+   use private HTTP in staging and production. Verify gateway-only access to the private
+   listener and FLB-only access to the NodePort before sending credentials.
 
 **Exit** — Actions alone can deploy, verify, roll back and clean up. A denied release leaves
 no changed workloads or open runner access. No real identities or business data are needed.
@@ -113,6 +134,23 @@ or creates, migrates or removes application objects.
 
 ### 3. Deliver the first usable web application
 
+**Local qualification in progress.** Staging bootstrap is complete. The operator verified
+both default inspection grants in pgAdmin. No schema deployment is implied by bootstrap.
+The first migration uses the `otm-migration` service account with the signed image's
+`otm.database_job` entry point and `OTM_DATABASE_TASK=migrate`. It checks the staging
+database and owner before Alembic. In the same transaction it checks the bundled head,
+grants initial sign-in and audit access, and verifies inspection privileges. It leaves
+queue submission disabled. The Job template alone cannot deploy an application.
+Verify the private ingress boundary before admitting credentials. Keep the live release gate
+closed until the protected workflow and roll-forward checks are qualified.
+
+Before dispatch, [review the private settings](hosted-startup.md#review-the-settings-before-release)
+and [check release access](hosted-startup.md#grant-release-access). Run the staging
+infrastructure workflow on protected master with `deploy-application`. Supply the
+signed application build run ID and reviewed release fingerprint in `database_build`
+and `database_fingerprint`. Both workloads use the same verified digest. The workflow
+does not upload a local TOML or copy secrets from the operator's machine.
+
 - Every application deployment, including the first, runs the signed image's Alembic Job
   before rollout. Use the dedicated migration owner, verified TLS and no automatic replay.
   The first release creates the schema. Subsequent releases apply pending revisions only.
@@ -120,7 +158,7 @@ or creates, migrates or removes application objects.
   head, runtime grants, Procrastinate access and administrator inspection of current and
   future tables. A release at head still checks privileges and readiness.
 - Keep review rendering held by default. Add an explicit protected activation path for the
-  approved roles. Start one API replica, then two across nodes. Serve the packaged UI and
+  approved roles. Start two API replicas across nodes. Serve the packaged UI and
   trusted origin. Test readiness, drain, static assets, session persistence and replica loss.
 - Bootstrap the independent recovery administrator, pinned Vault MFA seed and audited access
   through a restricted procedure. Configure the separate staging SSO client, assignment group,
@@ -210,7 +248,7 @@ rollback and a second deployment without laptop assistance before considering pr
 
 ## Decisions before activation
 
-- Confirm the internal TLS design before credential-bearing traffic. Keep the public gateway
+- Verify the private HTTP boundary before credential-bearing traffic. Keep the public gateway
   name and service-managed certificate for the first staging release.
 - Select the staging test administrator mailbox and approve the first disposable child and
   synthetic identities before provider mutations. Decide when to import the real directory.

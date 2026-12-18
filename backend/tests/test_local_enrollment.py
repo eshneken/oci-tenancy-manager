@@ -647,3 +647,35 @@ def test_membership_rejection_logs_only_safe_diagnostics(adapter_case, caplog):
     assert "private provider details" not in caplog.text
     assert GUID not in caplog.text
     assert not list(c.holds.iterdir())
+
+
+# A delegated hosted administrator must never update a same-tenant group in another environment.
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_hosted_enrollment_reuses_only_matching_group(adapter_case, environment):
+    from unittest.mock import patch
+
+    from otm import local_enrollment as enrollment
+
+    c = adapter_case
+    target = c.target.model_copy(update=dict(environment=environment))
+    identity = SimpleNamespace(signer=Mock(), client_config={"region": "us-ashburn-1"})
+    settings = SimpleNamespace(oci=SimpleNamespace(tenancy_ocid=TENANCY))
+    corporate = SimpleNamespace(
+        target=target,
+        oidc=SimpleNamespace(provider_origin="https://idcs-example.identity.oraclecloud.com"),
+    )
+    store = SimpleNamespace(engine=Mock(), local_issuer="local", trusted_issuers={target.issuer})
+    with (
+        patch.object(oci.identity_domains, "IdentityDomainsClient", return_value=c.client),
+        patch.object(oci.identity, "IdentityClient", return_value=c.iam),
+        patch.object(enrollment, "harden_write_transport", side_effect=lambda client: client),
+    ):
+        workflow = enrollment.hosted_enrollment(identity, corporate, settings, store)
+    adapter = workflow.membership.__self__
+    assert workflow.create == adapter.create
+    with pytest.raises(ValueError, match="GROUP_MISMATCH"):
+        adapter.check_scope()
+    c.client.get_group.return_value.data.display_name = f"otm-{environment}-users"
+    adapter.check_scope()
+    assert adapter._hold_path("membership", GUID).engine is store.engine
+    c.iam.add_user_to_group.assert_not_called()

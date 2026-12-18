@@ -24,7 +24,12 @@ from otm.auth.corporate_administrator_http import (
     administrator_body,
     corporate_administrator_router,
 )
-from otm.auth.corporate_browser import LAPTOP_PILOT_ORIGIN, CorporateSignIn, corporate_router
+from otm.auth.corporate_browser import (
+    LAPTOP_PILOT_ORIGIN,
+    CorporateSignIn,
+    HostedOidcAttempts,
+    corporate_router,
+)
 from otm.auth.http import (
     COOKIE_NAME,
     BrowserBoundaryMiddleware,
@@ -101,8 +106,18 @@ def create_app(
         or sessions is None
         or browser is None
         or sessions.corporate is None
-        or sessions.corporate.target.environment != "development"
-        or browser.public_origin != LAPTOP_PILOT_ORIGIN
+        or not (
+            (
+                sessions.corporate.target.environment == "development"
+                and browser.public_origin == LAPTOP_PILOT_ORIGIN
+            )
+            or (
+                sessions.corporate.target.environment in {"staging", "production"}
+                and isinstance(corporate_sign_in.attempts, HostedOidcAttempts)
+                and corporate_sign_in.attempts.target == sessions.corporate.target
+                and corporate_sign_in.attempts.binding == corporate_sign_in.exchange.binding
+            )
+        )
         or corporate_sign_in.issuer.authority is not sessions.corporate
         or corporate_sign_in.exchange.binding.client_id != sessions.corporate.target.oidc_client_id
         or corporate_sign_in.exchange.binding.group != sessions.corporate.target.group

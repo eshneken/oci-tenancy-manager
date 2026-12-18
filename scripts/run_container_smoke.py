@@ -3,14 +3,13 @@
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import tomllib
-from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
@@ -18,7 +17,6 @@ from docker_test_resources import docker_failure, remove_owned
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
-from otm.artifact_release import SQLITE_EXCEPTION_EXPIRES_AT
 from otm.disposable_images import verification_image
 from otm.local_development import database_url, docker, read_state, setup
 from otm.maintenance import maintenance_engine
@@ -54,41 +52,17 @@ def read_scan_report(directory):
     return json.loads(report.read_text())
 
 
-# The application probes reject the SQLite CLI. Retain the full Trivy report and accept
-# only the reviewed library build until Alpine's ARM64 package catches up.
-def reviewed_findings(report, now):
+# Both local qualification and publishing reject every HIGH or CRITICAL finding.
+def reviewed_findings(report):
     results = report["Results"]
     for result in results:
         findings = result.get("Vulnerabilities")
         if findings is not None and (
-            not isinstance(findings, list)
-            or any(not isinstance(item, dict) for item in findings)
+            not isinstance(findings, list) or any(not isinstance(item, dict) for item in findings)
         ):
             raise ValueError("RELEASE_SCAN_FINDINGS_INVALID")
-    findings = [
-        item for result in results for item in result.get("Vulnerabilities") or []
-    ]
-    if not findings:
-        return ()
-    target = next(result for result in results if result.get("Vulnerabilities"))
-    item = findings[0]
-    if not (
-        len(findings) == 1
-        and now < SQLITE_EXCEPTION_EXPIRES_AT
-        and target.get("Class") == "os-pkgs"
-        and target.get("Type") == "alpine"
-        and isinstance(report.get("Metadata"), dict)
-        and isinstance(report["Metadata"].get("ImageConfig"), dict)
-        and report["Metadata"]["ImageConfig"].get("architecture") == "arm64"
-        and item.get("VulnerabilityID") == "CVE-2026-119586"
-        and item.get("Severity") == "HIGH"
-        and item.get("PkgName") == "sqlite-libs"
-        and item.get("InstalledVersion") == "3.54.1-r0"
-        and item.get("FixedVersion") == "3.54.1-r1"
-        and isinstance(item.get("PkgIdentifier"), dict)
-        and item["PkgIdentifier"].get("PURL")
-        == "pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4"
-    ):
+    findings = [item for result in results for item in result.get("Vulnerabilities") or []]
+    if findings:
         # Log only advisory IDs. Keep paths and package metadata private.
         advisories = sorted(
             {
@@ -101,13 +75,8 @@ def reviewed_findings(report, now):
                 )
             }
         )
-        print(
-            json.dumps(
-                {"blocked_findings": len(findings), "advisories": advisories[:20]}
-            )
-        )
+        print(json.dumps({"blocked_findings": len(findings), "advisories": advisories[:20]}))
         raise ValueError("RELEASE_IMAGE_VULNERABILITIES")
-    return ("CVE-2026-119586",)
 
 
 # Reject asset paths outside their declared source/package trees before reading checkout content.
@@ -225,6 +194,8 @@ def main():
             [
                 client,
                 "build",
+                "--platform",
+                "linux/amd64",
                 "--pull",
                 "--no-cache",
                 "--label",
@@ -234,10 +205,19 @@ def main():
                 str(ROOT),
             ]
         )
+        # Hosts may be Apple Silicon. Check the image itself before any probe or scan.
+        target = command(
+            [client, "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", image]
+        )
+        if target.stdout.strip() != b"linux/amd64":
+            raise RuntimeError("APPLICATION_PLATFORM_MISMATCH")
         stage = "installed-image"
+        probe_flags = ["--emulated"] if platform.machine().lower() in {"arm64", "aarch64"} else []
         flags = [
             client,
             "run",
+            "--platform",
+            "linux/amd64",
             "--name",
             container,
             "--label",
@@ -263,6 +243,7 @@ def main():
                 image,
                 "python",
                 "/probe.py",
+                *probe_flags,
             ],
             input=json.dumps(expected_assets(ROOT)).encode(),
         )
@@ -311,6 +292,8 @@ def main():
             [
                 client,
                 "run",
+                "--platform",
+                "linux/amd64",
                 "--name",
                 container,
                 "--label",
@@ -348,6 +331,8 @@ def main():
             [
                 client,
                 "run",
+                "--platform",
+                "linux/amd64",
                 "--name",
                 container,
                 "--label",
@@ -372,6 +357,7 @@ def main():
                 image,
                 "python",
                 "/runtime_probe.py",
+                *probe_flags,
             ],
             env=environment,
         )
@@ -436,11 +422,9 @@ def main():
         targets = {item.get("Class") for item in report.get("Results", [])}
         if not {"os-pkgs", "lang-pkgs"}.issubset(targets):
             raise RuntimeError("IMAGE_SCAN_COVERAGE_MISSING")
-        accepted = reviewed_findings(report, datetime.now(UTC))
-        if bool(accepted) != (scan_result.returncode == 42):
+        reviewed_findings(report)
+        if scan_result.returncode != 0:
             raise RuntimeError("IMAGE_SCAN_EXIT_MISMATCH")
-        if accepted:
-            print(json.dumps({"smoke_only_exception": accepted}), file=sys.stderr)
         passed = True
     except Exception:
         pass

@@ -1,4 +1,4 @@
-"""Restricted OCI Identity Domains operations for the isolated development pilot."""
+"""Restricted OCI Identity Domains operations for laptop and hosted administrator enrollment."""
 
 import json
 import logging
@@ -30,6 +30,7 @@ from otm.operations.contracts import canonical_hash
 from otm.platform_auth import api_key_signer, private_text, reject_public_oci_profile
 from otm.providers.oci_write_transport import harden_write_transport, retry_rejected_write
 from otm.storage.corporate_administrators import CorporateAdministrators, FederatedCreateConflict
+from otm.storage.enrollment_hold import EnrollmentHold
 
 LOGGER = logging.getLogger(__name__)
 USER_ATTRIBUTES = "id,domainOcid,userName,displayName,active,deleteInProgress," + FEDERATED_USER
@@ -350,7 +351,7 @@ class LaptopEnrollment:
         if (
             response.data.id != group
             or response.data.domain_ocid != self.target.domain
-            or response.data.display_name != "otm-development-users"
+            or response.data.display_name != f"otm-{self.target.environment}-users"
             or (deleted is not None and deleted is not False)
         ):
             raise ValueError("ENROLLMENT_GROUP_MISMATCH")
@@ -511,3 +512,37 @@ def laptop_enrollment_identity(config, corporate, settings, frontend):
     ):
         return None
     return identity
+
+
+# Use the same exact user, group, write and reconciliation rules as the pilot.
+class HostedEnrollment(LaptopEnrollment):
+    # Bind durable reservations to one workspace and target, never a shared local path.
+    def _hold_path(self, operation, subject):
+        return EnrollmentHold(
+            self.holds,
+            canonical_hash(dict(target=self.target.model_dump(), kind=operation, subject=subject)),
+        )
+
+
+# Construct both clients from the API workload signer with no access to operator profiles.
+def hosted_enrollment(identity, corporate, settings, store):
+    options = dict(
+        signer=identity.signer,
+        retry_strategy=oci.retry.NoneRetryStrategy(),
+        timeout=(1, 2),
+        log_requests=False,
+    )
+    client = oci.identity_domains.IdentityDomainsClient(
+        dict(identity.client_config), service_endpoint=corporate.oidc.provider_origin, **options
+    )
+    native = oci.identity.IdentityClient(dict(identity.client_config), **options)
+    adapter = HostedEnrollment(
+        harden_write_transport(client),
+        harden_write_transport(native),
+        settings.oci.tenancy_ocid,
+        corporate.target,
+        store.engine,
+    )
+    return CorporateAdministrators(
+        store, corporate.target, adapter.lookup, adapter.membership, adapter.create
+    )

@@ -1,16 +1,14 @@
-# This environment owns its database provisioning group; no external group handoff.
-resource "oci_identity_group" "database_provisioners" {
-  compartment_id = var.target.tenancy_ocid
-  name           = "otm-${var.target.environment}-database-provisioners"
-  description    = "Read initial database provisioning secrets for OCI Tenancy Manager."
-  lifecycle { prevent_destroy = true }
+# Never destroy a legacy group or its memberships during the ownership transition.
+removed {
+  from = oci_identity_group.database_provisioners
+  lifecycle { destroy = false }
 }
 
 module "secrets" {
   source                          = "../../../modules/secret-foundation"
   environment                     = "production"
   hosting_compartment_ocid        = var.hosting_compartment_ocid
-  database_provisioner_group_name = oci_identity_group.database_provisioners.name
+  database_provisioner_group_name = null
   depends_on                      = [data.oci_objectstorage_namespace.target]
 }
 # No secret content is exposed or shared through Terraform remote-state reads.

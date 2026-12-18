@@ -44,7 +44,7 @@ jobs:
           enable-cache: false
       - run: uv sync --project backend --locked
       # Only ephemeral read credentials; the action logs out during its cleanup step.
-      - if: inputs.operation == 'bootstrap-database' || inputs.operation == 'deploy-probe' || inputs.operation == 'upgrade-probe'
+      - if: inputs.operation == 'bootstrap-database' || inputs.operation == 'deploy-application' || inputs.operation == 'deploy-probe' || inputs.operation == 'upgrade-probe'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

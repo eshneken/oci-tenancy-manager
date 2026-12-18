@@ -27,7 +27,7 @@ The multi-stage [Dockerfile](../../Dockerfile) pins Node, Python and uv by image
 frontend contracts and installs frozen Python dependencies without editable imports. Both Python
 stages use the same official Python3.12 Alpine3.24 digest; the backend environment is built on
 Alpine rather than copied across C-library families. Distribution updates are installed through
-the supported package manager. System libraries come from Alpine packages. See the [temporary SQLite exception](#temporary-sqlite-exception). The final
+the supported package manager. System libraries come from Alpine packages. See the [application image target](#application-image-target). The final
 image includes the built UI and the wheel's migration/settings assets. It excludes development
 packages, source checkout, Node and uv. UID/GID10001 runs the application. The deny-by-default
 [build context](../../.dockerignore) excludes local feeds, private settings, keys and credentials;
@@ -74,18 +74,13 @@ findings block the check; there is no blanket unfixed-vulnerability exclusion. D
 any scoped vulnerability disposition require review. Registry/metadata failures are failures,
 not clean scan results.
 
-### Temporary SQLite exception
+### Application image target
 
-Through December 29, 2026 UTC, the smoke and application release checks accept only the
-HIGH finding [CVE-2026-119586](https://nvd.nist.gov/vuln/detail/CVE-2026-119586) for Alpine
-3.24.4 ARM64 `sqlite-libs` 3.54.1-r0 with fix 3.54.1-r1. Both installed-image probes reject
-a `sqlite3` executable on the runtime PATH. The application uses PostgreSQL.
-
-Only local ARM64 smoke checks can use this allowance. [AMD64 publication](../reference/artifact-releases.md#sqlite-publication-exception) rejects every finding.
-The raw Trivy report retains the finding. The checks report the exception when used.
-The exception expires at 00:00 UTC on December 30, 2026. A different advisory, package,
-architecture, version or severity is outside its scope. Remove the exception after an
-uncached ARM64 build installs the patched package and passes without invoking it.
+Local and hosted checkpoints build and scan only the deployed `linux/amd64` application.
+Apple Silicon needs Docker support for running AMD64 containers. The smoke check verifies
+the built image architecture before starting any application probe. Tooling and disposable
+test databases may run natively. Both smoke and publication reject every HIGH or CRITICAL
+finding. The former local SQLite exception has been removed.
 
 ## Remaining deployment work
 
@@ -144,7 +139,6 @@ external-tool boundaries; they do not substitute for actual installed-image or a
 
 The full application integration suite remains independently required before a milestone PR;
 targeted image compatibility is not application milestone/PR
-qualification. Supported architecture claims must match actual results: local ARM64 execution does
-not qualify AMD64, which requires its own CI execution. The updated CI gate is source configuration,
+qualification. Hosted CI must still qualify the native AMD64 build. The updated CI gate is source configuration,
 not an already observed hosted CI pass.
 No container PR, registry publication, hosted qualification or saved-demo update is implied.

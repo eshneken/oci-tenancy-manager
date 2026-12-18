@@ -19,7 +19,7 @@ uses the same opt-in topology and retains its separate approved SSO callback che
 The public subnet has an internet gateway route. The private FLB subnet has no internet route.
 Both use the closed security list. There is no public HTTP listener or challenge exception.
 Internal hops use plaintext HTTP. Network controls restrict reachability but do not encrypt
-traffic. Review internal TLS before admitting sensitive sessions. The VCN-native cluster also
+traffic. Staging and production accept this exposure on both private hops, including session cookies and sign-in data. Require HTTPS at the browser and verified TLS to PostgreSQL. The VCN-native cluster also
 has internal CNI permissions. These rules do not isolate one pod from another.
 
 The root and wildcard routes use one fixed backend address. The gateway is a transport proxy.

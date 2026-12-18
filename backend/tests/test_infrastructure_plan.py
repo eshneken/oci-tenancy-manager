@@ -87,7 +87,7 @@ def mock_hosted_variables(monkeypatch):
     monkeypatch.setattr(
         module,
         "hosted_variables",
-        lambda values, environment: {
+        lambda values, environment, legacy_callback=False: {
             "OTM_ALLOWED_CIDRS": values["OTM_ALLOWED_CIDRS"],
             "OTM_PUBLIC_HOSTNAME": f"{environment}.example.test",
             "OTM_WORKER_CLOUD_INIT": values["OTM_WORKER_CLOUD_INIT"],
@@ -177,10 +177,11 @@ def test_staging_infrastructure_ignores_legacy_sso_inputs(tmp_path):
     assert {"atlas_sso", "sso_identity_domain_url", "identity_domain_url"}.isdisjoint(rendered)
 
 
-# A changed staging exchange origin invalidates review even with identical Terraform inputs.
-def test_staging_plan_digest_binds_exchange_origin(tmp_path):
-    values = environment_values()
-    inputs = module.context("staging", "infrastructure", values)
+# Both operator-owned login roots keep exchange binding independent of infrastructure tfvars.
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_hosted_plan_digest_binds_exchange_origin(tmp_path, environment):
+    values = environment_values(environment)
+    inputs = module.context(environment, "infrastructure", values)
     original, changed = tmp_path / "original", tmp_path / "changed"
     original.mkdir()
     changed.mkdir()
@@ -1201,13 +1202,16 @@ def test_workflow_contract(environment):
     if environment == "staging":
         expected += (
             " && !endsWith(inputs.operation, '-probe') && inputs.operation != 'bootstrap-database'"
+            " && inputs.operation != 'deploy-application'"
             " && inputs.operation != 'close-admission'"
         )
         ingress = workflow["jobs"]["ingress"]
         assert ingress["uses"] == "./.github/workflows/qualify-staging.yml"
         assert ingress["if"] == (
             "github.ref == 'refs/heads/master' && (endsWith(inputs.operation, '-probe')"
-            " || inputs.operation == 'bootstrap-database' || inputs.operation == 'close-admission')"
+            " || inputs.operation == 'bootstrap-database'"
+            " || inputs.operation == 'deploy-application'"
+            " || inputs.operation == 'close-admission')"
         )
     assert job["environment"] == environment and job["if"] == expected
     assert (
@@ -1248,6 +1252,7 @@ def test_workflow_contract(environment):
             "remove-probe",
             "close-admission",
             "bootstrap-database",
+            "deploy-application",
         ]
         if environment == "staging"
         else ["plan", "apply"]
@@ -1610,3 +1615,40 @@ def test_saved_gateway_switch(old, conflict):
     else:
         normalized = module.context("staging", "infrastructure", values)
         assert normalized["gateway_enabled"] is old and "caddy_ingress_enabled" not in normalized
+
+
+# No legacy login dependency remains during a fresh production gateway deployment.
+def test_fresh_production_gateway_inputs(tmp_path, monkeypatch):
+    values = environment_values("production")
+    raw = json.loads(values["OTM_INFRASTRUCTURE_INPUTS_JSON"])
+    del raw["atlas_sso"]
+    values["OTM_INFRASTRUCTURE_INPUTS_JSON"] = json.dumps(raw)
+    inputs = module.context("production", "infrastructure", values)
+    reader = Mock(return_value={"OTM_ALLOWED_CIDRS": "192.0.2.4/32"})
+    monkeypatch.setattr(module, "hosted_variables", reader)
+    module.render_inputs(tmp_path, inputs, values)
+    reader.assert_called_once_with(values, "production", False)
+    assert {"atlas_sso", "identity_domain_url"}.isdisjoint(
+        json.loads((tmp_path / "inputs.tfvars.json").read_bytes())
+    )
+
+
+# A legacy production binding must be handed over deliberately before protected rollout.
+@pytest.mark.parametrize(
+    "address",
+    [
+        "module.atlas_sso.oci_identity_group.users",
+        "oci_identity_group.database_provisioners",
+        "module.secrets.oci_identity_policy.database_reader[0]",
+    ],
+)
+def test_production_operator_handoff(address):
+    with pytest.raises(ValueError, match="PRODUCTION_OPERATOR_HANDOFF_REQUIRED"):
+        module.validate_staging_infrastructure_scope(
+            {
+                "resource_changes": [
+                    {"mode": "managed", "address": address, "change": {"actions": ["forget"]}}
+                ]
+            },
+            "production",
+        )

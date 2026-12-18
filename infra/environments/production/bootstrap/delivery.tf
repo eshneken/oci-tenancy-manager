@@ -1,14 +1,3 @@
-# Enable direct bundle reads only after the operator binds the database provisioning Vault.
-variable "database_provisioning_vault_ocid" {
-  description = "Exact hosting database Vault OCID, or null to withhold the bundle grant."
-  type        = string
-  default     = null
-  validation {
-    condition     = var.database_provisioning_vault_ocid == null || can(regex("^ocid1[.]vault[.]", var.database_provisioning_vault_ocid))
-    error_message = "The database provisioning binding must identify an OCI Vault."
-  }
-}
-
 # The operator verifies the exact environment, domain and GitHub identifiers before enabling this module.
 variable "github_delivery" {
   description = "Immutable GitHub identity, exact OCI domain and rollout settings for production workload federation."
@@ -66,7 +55,7 @@ module "delivery" {
     repository_id       = var.github_delivery.repository_id
     repository_owner_id = var.github_delivery.repository_owner_id
   }
-  database_provisioning_vault_ocid = var.database_provisioning_vault_ocid
+  database_provisioning_vault_ocid = try(data.oci_kms_vault.database_provisioning[0].id, null)
   storage_policy = {
     compartment_ocid = oci_identity_compartment.hosting.id
     bucket_name      = nonsensitive(module.state.state_backend.bucket)

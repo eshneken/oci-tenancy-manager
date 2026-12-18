@@ -24,7 +24,10 @@ select the staging tenancy in the browser.
 oci session authenticate --region us-ashburn-1 --profile-name otm-staging-pgadmin
 ```
 
-Run this each time. Paste the compartment OCID at the prompt.
+Open a terminal in the repository root, where `backend/pyproject.toml` and
+`scripts/staging_pgadmin.py` exist. If you are in a subdirectory, run
+`cd "$(git rev-parse --show-toplevel)"` first. Paste the staging compartment OCID
+at the prompt.
 
 ```sh
 printf 'Staging compartment OCID: '
@@ -35,7 +38,9 @@ uv run --project backend --frozen python scripts/staging_pgadmin.py \
 
 Wait for SSH to connect. On first use verify the regional Bastion host key fingerprint
 with a trusted administrator before accepting it. Stop on a mismatch. Keep the terminal
-open. SSH normally stays silent. The script refreshes the database CA at the same
+open. SSH normally stays silent. A new session may briefly reject its key even
+after OCI marks it Active. The helper retries only that rejection after 2, 4, 8 and
+16 seconds, using the same key and session. Wait for the listener before connecting. The script refreshes the database CA at the same
 ignored path on every launch. It creates a temporary SSH key, not a database certificate.
 
 ## Register once
@@ -137,7 +142,13 @@ Alembic. Use these checks for independent verification or authorized repair.
 ## Reconnect or troubleshoot
 
 - Restart the helper and reconnect to the saved server. Use the same checkout so
-  the certificate path stays valid. Recheck the hostname after a database replacement.
+  the certificate path stays valid. Recently closed connections can drain while
+  the helper reopens the same local port. An active listener still blocks startup.
+  Recheck the hostname after a database replacement.
+- If uv cannot find `backend`, return to the repository root.
+- If all five SSH attempts fail, confirm your current network is allowed and inspect
+  the Bastion session. Do not weaken SSH algorithms or host-key checking. A host-key
+  mismatch, occupied port or dropped connection stops the helper immediately.
 - Connection refused: confirm SSH is running and pgAdmin uses 15432, not remote port 5432.
   Check the listener with `lsof -nP -iTCP:15432 -sTCP:LISTEN`. Do not kill an unknown process.
 - OCI errors: check the session, compartment, permissions and approved source network.

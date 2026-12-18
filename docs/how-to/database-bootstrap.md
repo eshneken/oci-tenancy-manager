@@ -17,6 +17,12 @@ root, trusted workflow, namespace and image promotion are qualified. Never point
 the staging Job at production. Bind fresh IDs, CA, credentials and approvals in
 production. Development keeps its local database and has no hosted bootstrap.
 
+Both operator bootstrap roots own the provisioning group, reader policy, routine database
+credentials and workload grants. Before the first production plan verify no previous
+infrastructure state owns the provisioning group or reader policy. If either exists,
+stop and plan a separately reviewed state transfer without deleting either live object.
+Never apply an infrastructure plan that would destroy an existing binding.
+
 ## Prepare the environment
 
 1. Verify the exact cluster, compartment, database, primary DNS endpoint, CA and
@@ -39,7 +45,9 @@ production. Development keeps its local database and has no hosted bootstrap.
    [the staging manifest](../../infra/kubernetes/staging-database-bootstrap.yaml).
    Review the named Job delegation and install the RoleBinding last.
 4. Mount an immutable ConfigMap named `otm-database-binding` in that namespace.
-   Supply `ca.pem` and `binding.json`. The JSON contains `host` (primary FQDN),
+   Supply `ca.pem` and `binding.json`. Match `OTM_DATABASE_ENVIRONMENT` to the
+   independent deployment target. The JSON contains `environment` (staging or production),
+   `host` (primary FQDN),
    `administrator` (provisioning login) and `secrets` mapping the four login names
    to exact secret OCIDs. Never include passwords. Verify TLS with the database CA
    and hostname. Reserve two concurrent database connections for bootstrap and run

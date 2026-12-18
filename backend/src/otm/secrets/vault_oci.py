@@ -7,6 +7,7 @@ import oci
 from pydantic import SecretStr, TypeAdapter
 
 from otm.platform_auth import platform_identity
+from otm.providers.read_backoff_oci import retry_refresh_read
 from otm.secrets.contracts import SecretOcid, VaultReadScope, VaultSecretValue, VaultUnavailable
 from otm.settings import ApplicationSettings
 
@@ -24,8 +25,8 @@ class OciVaultReader:
         self.bundle_client = bundle_client
 
     # CURRENT is resolved for every read, so rotations never depend on a cached version pointer.
-    def current(self, secret_ocid):
-        return self._read(secret_ocid, None)
+    def current(self, secret_ocid, *, guard=None):
+        return self._read(secret_ocid, None, guard=guard)
 
     # Immutable consumers such as MFA may request only an explicit positive numeric version.
     def version(self, secret_ocid, version_number):
@@ -34,12 +35,17 @@ class OciVaultReader:
         return self._read(secret_ocid, version_number)
 
     # Reject wrong scope/state/identity/version and malformed or oversized content without logging.
-    def _read(self, secret_ocid, version_number):
+    def _read(self, secret_ocid, version_number, *, guard=None):
         try:
             secret_ocid = SECRET_ID.validate_python(secret_ocid, strict=True)
-            metadata = self.metadata_client.get_secret(
-                secret_ocid, retry_strategy=oci.retry.NoneRetryStrategy()
-            ).data
+
+            # Opt in only at a boundary that owns its retries and can recheck authority.
+            def metadata_read():
+                return self.metadata_client.get_secret(
+                    secret_ocid, retry_strategy=oci.retry.NoneRetryStrategy()
+                ).data
+
+            metadata = retry_refresh_read(metadata_read, guard) if guard else metadata_read()
             if (
                 metadata.id != secret_ocid
                 or metadata.vault_id != self.scope.vault_ocid
@@ -47,22 +53,27 @@ class OciVaultReader:
                 or metadata.lifecycle_state != "ACTIVE"
             ):
                 raise ValueError("VAULT_SCOPE_MISMATCH")
-            return self._read_bundle(secret_ocid, version_number)
+            return self._read_bundle(secret_ocid, version_number, guard=guard)
         except Exception:
             raise VaultUnavailable("VAULT_SECRET_UNAVAILABLE") from None
 
     # Called only after this reader or the writer verifies exact secret metadata in this attempt.
     # Bundle identity, immutable version and payload validation remain mandatory on every read.
-    def _read_bundle(self, secret_ocid, version_number):
+    def _read_bundle(self, secret_ocid, version_number, *, guard=None):
         try:
             selection = (
                 {"stage": "CURRENT"}
                 if version_number is None
                 else {"version_number": version_number}
             )
-            bundle = self.bundle_client.get_secret_bundle(
-                secret_ocid, retry_strategy=oci.retry.NoneRetryStrategy(), **selection
-            ).data
+
+            # Keep verified metadata on a throttled bundle read. Never repeat a token POST.
+            def bundle_read():
+                return self.bundle_client.get_secret_bundle(
+                    secret_ocid, retry_strategy=oci.retry.NoneRetryStrategy(), **selection
+                ).data
+
+            bundle = retry_refresh_read(bundle_read, guard) if guard else bundle_read()
             if (
                 bundle.secret_id != secret_ocid
                 or type(bundle.version_number) is not int
