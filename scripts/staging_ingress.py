@@ -406,6 +406,9 @@ def api_manifest(image, private_ip):
             dict(
                 maxSkew=1,
                 topologyKey="kubernetes.io/hostname",
+                # Count only this revision. Old pods disappear after surge scheduling.
+                matchLabelKeys=["pod-template-hash"],
+                minDomains=3,
                 whenUnsatisfiable="DoNotSchedule",
                 labelSelector={"matchLabels": labels},
             )

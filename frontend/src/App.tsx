@@ -2,7 +2,7 @@ import { ConfigurationDrift } from "./ConfigurationDrift";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
-import { Brand, useBranding } from "./Branding";
+import { Brand, EnvironmentLabel, useBranding } from "./Branding";
 import { SignIn } from "./SignIn";
 import { Administrators } from "./Administrators";
 import { AuditHistory } from "./AuditHistory";
@@ -139,7 +139,9 @@ export function App() {
     return (
       <main className="session-status">
         <h1>Unable to verify your session</h1>
-        <p>Check that the local application and database are running.</p>
+        {branding.environment === "local" && (
+          <p>Check that the local application and database are running.</p>
+        )}
         <button
           className="button secondary"
           onClick={() => void session.refetch()}
@@ -278,7 +280,7 @@ export function App() {
             Administrators
           </a>
         </nav>
-        <span className="environment">LOCAL ENVIRONMENT</span>
+        <EnvironmentLabel branding={branding} />
       </aside>
       <div className="workspace">
         <header className="topbar">

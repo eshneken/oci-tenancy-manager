@@ -24,7 +24,8 @@ def test_branding_defaults_and_explicit_instance():
     del values["branding"]
     fallback = ApplicationSettings.model_validate(values).branding
     assert fallback == BrandingSettings()
-    assert BrandingView(**fallback.model_dump()).model_dump() == {
+    assert BrandingView(environment="local", **fallback.model_dump()).model_dump() == {
+        "environment": "local",
         "display_name": "OCI Tenancy Manager",
         "logo_url": None,
         "icon_url": None,
@@ -79,6 +80,7 @@ def test_public_branding_has_only_display_fields(session_case, ui):
     with TestClient(app, base_url=ORIGIN) as client:
         response = client.get("/api/branding", headers={"cookie": "malformed"})
         assert response.status_code == 200 and response.json() == {
+            "environment": "local",
             "display_name": "Example control plane",
             "logo_url": "/branding-assets/instance.png",
             "icon_url": None,

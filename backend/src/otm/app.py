@@ -41,7 +41,7 @@ from otm.auth.http import (
 )
 from otm.auth.local import LocalAuthFailure, LocalLogin, LocalSignIn
 from otm.auth.service import AdminPrincipal, SessionFailure, SessionService
-from otm.email_policy import EmailPolicyView, MailPolicy
+from otm.email_policy import EmailPolicyView, Environment, MailPolicy
 from otm.operations.contracts import Acceptance
 from otm.operations.sandbox import (
     InspectionSubmission,
@@ -90,6 +90,7 @@ def create_app(
     readiness=None,
     corporate_sign_in: CorporateSignIn | None = None,
     corporate_administrators: CorporateAdministrators | None = None,
+    environment: Environment = "local",
 ) -> FastAPI:
     if (
         configuration_rollouts is not None
@@ -575,7 +576,7 @@ def create_app(
         # Public sign-in identity contains only allowlisted presentation fields, never settings.
         @app.get("/api/branding", response_model=BrandingView)
         def instance_branding():
-            return BrandingView(**branding.model_dump())
+            return BrandingView(environment=environment, **branding.model_dump())
 
         # The public shell contains no user data; every directory/session API keeps its
         # normal guards.

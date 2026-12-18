@@ -69,8 +69,9 @@ function Changes({ row }: { row: ReviewView }) {
   if (row.kind === "LIFECYCLE_COMPLETED")
     return (
       <span>
-        Registry and access association changes were verified by the local
-        simulator.
+        {row.data.provider_mode === "simulated"
+          ? "Registry and access association changes were verified by the local simulator."
+          : "Registry and access association changes were completed."}
       </span>
     );
   const before = row.data.before as Record<string, unknown> | undefined;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
-import { Brand, defaultBranding } from "./Branding";
-import type { BrandingView, SessionView } from "./contracts";
+import { Brand, defaultBranding, EnvironmentLabel, type DisplayBranding } from "./Branding";
+import type { SessionView } from "./contracts";
 
 // Give all wrong factors/cooldowns the same guidance, without exposing credential/provider details.
 function failureMessage(error: unknown) {
@@ -20,7 +20,7 @@ export function SignIn({
 }: {
   onSuccess: (session: SessionView) => void | Promise<void>;
   notice: string;
-  branding?: BrandingView;
+  branding?: DisplayBranding;
   corporateEnabled?: boolean;
   corporateFailed?: boolean;
 }) {
@@ -135,15 +135,17 @@ export function SignIn({
           {pending ? "Signing in…" : "Sign in"}
         </button>
       </form>
-      <details className="setup-help">
-        <summary>First-time local setup</summary>
-        <p>Run the protected bootstrap command in your terminal:</p>
-        <code>uv run --project backend otm-local bootstrap</code>
-        <p>
-          Enroll your authenticator there, then wait for a fresh code. Do
-          not share your password or code in chat.
-        </p>
-      </details>
+      {branding.environment === "local" && (
+        <details className="setup-help">
+          <summary>First-time local setup</summary>
+          <p>Run the protected bootstrap command in your terminal:</p>
+          <code>uv run --project backend otm-local bootstrap</code>
+          <p>
+            Enroll your authenticator there, then wait for a fresh code. Do
+            not share your password or code in chat.
+          </p>
+        </details>
+      )}
     </>
   );
   return (
@@ -164,7 +166,7 @@ export function SignIn({
             organization.
           </p>
         </div>
-        <span className="environment">LOCAL ENVIRONMENT</span>
+        <EnvironmentLabel branding={branding} />
       </section>
       <section className="signin-panel">
         <div className="signin-form">

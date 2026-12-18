@@ -84,3 +84,8 @@ resource "oci_identity_domains_grant" "atlas_assignment" {
   }
   lifecycle { prevent_destroy = true }
 }
+
+# Native IAM membership grants must identify this exact group across identity domains.
+output "users_group_ocid" {
+  value = oci_identity_group.users.id
+}

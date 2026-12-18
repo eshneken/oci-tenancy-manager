@@ -19,7 +19,7 @@ const operation:OperationDetail={operation:{id,kind:"inspect_import",state:"fail
 function shell(policy:EmailPolicyView={environment:"staging",redirected:true,effective_test_email:testEmail},session=true){
  history.replaceState(null,"","/operations/"+id);
  vi.spyOn(api,"session").mockResolvedValue(session?{display_name:"Recovery administrator",workspace_id:"synthetic",expires_at:""}:null);
- vi.spyOn(api,"branding").mockResolvedValue({display_name:"Atlas",icon_url:null,logo_url:null});
+ vi.spyOn(api,"branding").mockResolvedValue({environment:policy.environment,display_name:"Atlas",icon_url:null,logo_url:null});
  vi.spyOn(api,"operations").mockRejectedValue(new Error("count unavailable"));vi.spyOn(api,"organizationReviews").mockRejectedValue(new Error("count unavailable"));vi.spyOn(api,"operation").mockResolvedValue(operation);vi.spyOn(api,"logout").mockResolvedValue(undefined);
  const read=vi.spyOn(api,"emailPolicy").mockResolvedValue(policy),client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity}}});
  render(<QueryClientProvider client={client}><App/></QueryClientProvider>);return {read,client};
@@ -62,7 +62,7 @@ it("never renders arbitrary delivery diagnostics or unsafe addresses as markup",
 });
 
 it("loads non-production routing only after authentication and purges it on logout",async()=>{
- const c=shell();await screen.findByText(/Non-production email routing/);expect(screen.getByText("Recovery administrator")).toBeVisible();expect(screen.getByText(/previously recorded activation contacts remain unchanged/)).toBeVisible();expect(c.read).toHaveBeenCalledWith(expect.any(AbortSignal));expect(c.client.getQueryData(["email-policy"])).toBeDefined();await userEvent.click(screen.getByRole("button",{name:"Sign out"}));await screen.findByRole("heading",{name:"Sign in"});expect(c.client.getQueryData(["email-policy"])).toBeUndefined();expect(screen.queryByText(testEmail)).toBeNull();
+ const c=shell();await screen.findByText(/Non-production email routing/);expect(await screen.findByText("STAGING ENVIRONMENT")).toBeVisible();expect(screen.getByText("Recovery administrator")).toBeVisible();expect(screen.getByText(/previously recorded activation contacts remain unchanged/)).toBeVisible();expect(c.read).toHaveBeenCalledWith(expect.any(AbortSignal));expect(c.client.getQueryData(["email-policy"])).toBeDefined();await userEvent.click(screen.getByRole("button",{name:"Sign out"}));await screen.findByRole("heading",{name:"Sign in"});expect(c.client.getQueryData(["email-policy"])).toBeUndefined();expect(screen.queryByText(testEmail)).toBeNull();
 });
 
 it("keeps policy contacts out of the public sign-in screen",async()=>{

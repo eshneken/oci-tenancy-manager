@@ -158,7 +158,7 @@ it("uses drift/check endpoints with encoded identities and a guarded JSON body",
 it.each([null,id])("routes a direct drift view and purges its private cache: %s",async(identifier)=>{
  history.replaceState(null,"",identifier?`/configuration/drift/${identifier}?category=policy`:"/configuration/drift?tab=checks");
  vi.spyOn(api,"session").mockResolvedValue({display_name:"Example administrator",workspace_id:"unit",expires_at:""});
- vi.spyOn(api,"branding").mockResolvedValue({display_name:"Atlas",logo_url:null,icon_url:null});
+ vi.spyOn(api,"branding").mockResolvedValue({environment:"local",display_name:"Atlas",logo_url:null,icon_url:null});
  vi.spyOn(api,"operations").mockRejectedValue(new Error("not requested"));
  vi.spyOn(api,"organizationReviews").mockRejectedValue(new Error("not requested"));
  vi.spyOn(api,"configurationDrift").mockResolvedValue(directory);vi.spyOn(api,"configurationCheck").mockResolvedValue(child);vi.spyOn(api,"logout").mockResolvedValue(undefined);

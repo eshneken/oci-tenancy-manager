@@ -560,7 +560,9 @@ run "application_bound" {
   }
 
   override_module {
-    target = module.production_login
+    target          = module.production_login
+    override_during = plan
+    outputs         = { users_group_ocid = "ocid1.group.oc1..syntheticproduction" }
   }
   override_data {
     target          = data.oci_apigateway_gateway.login[0]
@@ -648,7 +650,9 @@ run "reject_wrong_login_custody" {
   }
 
   override_module {
-    target = module.production_login
+    target          = module.production_login
+    override_during = plan
+    outputs         = { users_group_ocid = "ocid1.group.oc1..syntheticproduction" }
   }
   override_data {
     target          = data.oci_apigateway_gateway.login[0]
@@ -737,7 +741,9 @@ run "reject_privileged_bootstrap" {
   }
 
   override_module {
-    target = module.production_login
+    target          = module.production_login
+    override_during = plan
+    outputs         = { users_group_ocid = "ocid1.group.oc1..syntheticproduction" }
   }
   override_data {
     target          = data.oci_apigateway_gateway.login[0]

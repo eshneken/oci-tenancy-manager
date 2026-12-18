@@ -1,21 +1,27 @@
 # Hosted Atlas administration
 
-13 November 2026 · Design-stage operator runbooks · Not yet qualified for live execution
+Staging qualification in progress · Production procedures pending qualification
 
 [Documentation home](../README.md) · [How-to index](README.md) ·
 [Environment/release contract](../engineering-design/24-environments-and-promotion.md)
 
-These procedures describe the intended staging/production operations. The held infrastructure
-plan/review/apply workflows are implemented as source; live qualification remains pending. The staging application
-workflow checks release eligibility only. Rollout, hosted maintenance controls and environment
-links still need implementation and qualification.
+Staging uses the [signed application release](hosted-startup.md) for migrations and
+API rollout through Actions. Bootstrap IAM, temporary deployment permissions and initial
+recovery enrollment are operator tasks. Later maintenance procedures remain design guidance.
 Before go-live, replace proposed entry-point names with actual links and tested instructions, and
 have an administrator other than the author complete each procedure in staging. If a referenced
 control is missing, stop; do not invent a CLI, edit database rows or bypass a protection rule.
 
 ## First administrator in staging and production
 
-Qualification pending. Start with the independent recovery administrator. Infrastructure
+Staging and production bootstrap grant the API workload both user and group inspection for the native
+`ListUserGroupMemberships` call. Domain-scoped reads alone returned 404 during enrollment.
+Native add and remove calls use the managed SSO group’s exact native OCID from Terraform.
+Keep Default-domain filters on directory reads and user creation. Do not carry them onto native
+membership calls. An OCI 404 can indicate an authorization failure even for an existing group. Development already covers this
+lookup through its broader user and group grants. Qualify the same lookup during production rollout.
+
+Start with the independent recovery administrator. Infrastructure
 creates the environment's sign-in application and assigns an empty access group. Do not
 seed a corporate grant, add yourself in the OCI Console or reuse another environment's grant.
 
@@ -33,9 +39,15 @@ seed a corporate grant, add yourself in the OCI Console or reuse another environ
    profile and tunnel when qualifying production. Verify the target before proceeding.
 
    ```sh
+   oci session validate --profile otm-staging-bootstrap --auth security_token
    uv run --project backend --frozen python scripts/hosted_recovery.py \
      --environment staging --bindings .local-dev/m3 --profile otm-staging-bootstrap
    ```
+
+   The tunnel and operator token expire independently. If validation fails, authenticate
+   with `oci session authenticate --region us-ashburn-1 --profile-name otm-staging-bootstrap`
+   and validate again before enrollment. An OCI service error before the password prompt
+   can indicate failed Vault access even when PostgreSQL is reachable.
 
    Choose a unique password and enter the setup key directly into your authenticator.
    Confirm a code, then clear terminal scrollback and close the tunnel. The helper uses

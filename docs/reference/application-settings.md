@@ -216,8 +216,11 @@ icon_url = "/branding-assets/atlas-icon.png"
 
 Only reviewed raster image filenames are accepted; external URLs, data URLs, scripts, traversal,
 queries and fragments are rejected. These are public assets: never place HR data or secrets in the
-branding directory. `GET /api/branding` returns only these three nonsecret values before sign-in;
-it does not expose authentication policy, workspace configuration or credentials. All privileged
+branding directory. `GET /api/branding` returns these three nonsecret values and the validated
+top-level `environment` before sign-in. The sign-in page and sidebar share this label.
+Only an explicit `local` response exposes the local bootstrap command. Missing or unavailable
+branding leaves the label and setup command hidden. The response
+does not expose authentication policy, workspace configuration or credentials. All privileged
 APIs retain their session/current-grant checks. Text is escaped and the existing same-origin CSP
 remains in force. An image that fails to load in the browser falls back to the configured name. A configured
 asset that is missing or a symlink at process startup fails configuration validation instead;

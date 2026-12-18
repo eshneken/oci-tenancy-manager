@@ -222,6 +222,7 @@ def create_hosted_application(
             operations=SqlOperationDirectory(engine),
             audit_history=SqlAuditDirectory(engine),
             audit_export=SqlAuditExport(engine, clock) if corporate is None else None,
+            environment=settings.environment,
             branding=settings.branding,
             email_policy=mail,
             readiness=readiness,

@@ -44,7 +44,7 @@ is in [the engineering chapters](../engineering-design/README.md).
 - [Existing-account adoption for imports](tenancy-onboarding.md#existing-account-adoption-for-imports) — map a verified administrator to the accountable owner and optionally adopt additional accounts for shared tenancies.
 - [Shared-root and verified owner-promotion source follow-up](../engineering-design/24-imported-membership-adoption.md#transfer-privilege-evidence-local-source-follow-up-and-real-adapter-gate) — [targeted local checkpoint and saved8443 publication](../engineering-design/24-imported-membership-adoption.md#root-membership-and-owner-promotion-follow-up--17-november-2026); focused retry passed after initial full-run failures; fresh app1564f8c integration481 PASS, hosted checks require the [exact approved audit policy](../reference/frontend-security-exception.md)
 - [Internal operation admission](admission.md)
-- [Application settings and session cleanup](application-settings.md)
+- [Application settings, environment labels and session cleanup](application-settings.md)
 - [Audit History read directory](audit-history.md)
 - [Session verification and request authorization](authentication.md)
 - [Atlas corporate sign-in, Terraform ownership and administrator onboarding](corporate-sso.md)

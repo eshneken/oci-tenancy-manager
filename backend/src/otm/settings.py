@@ -163,8 +163,10 @@ class BrandingSettings(Contract):
     icon_url: BrandingAsset | None = None
 
 
-# Serialize only the three public presentation fields, never the complete application configuration.
+# Serialize only public presentation fields, never the complete application configuration.
 class BrandingView(Contract):
+    # Runtime environment controls the public label and local-only enrollment guidance.
+    environment: Environment
     display_name: Text
     logo_url: BrandingAsset | None
     icon_url: BrandingAsset | None
