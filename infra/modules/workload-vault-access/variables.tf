@@ -49,3 +49,21 @@ variable "application_key_ocid" {
     error_message = "Provide an exact application encryption key OCID."
   }
 }
+
+# Exact administrator sign-in secrets. Omit only in legacy configurations.
+variable "login_secrets" {
+  type = object({
+    # OAuth client credential in the verified environment Vault.
+    client = string
+    # Recovery MFA seed, pinned to a numeric version in the database.
+    mfa = string
+  })
+  default = null
+  validation {
+    condition = var.login_secrets == null ? true : (
+      var.login_secrets.client != var.login_secrets.mfa &&
+      alltrue([for id in values(var.login_secrets) : can(regex("^ocid1[.]vaultsecret[.]oc1[.]iad[.][a-z0-9]+$", id))])
+    )
+    error_message = "Use two distinct Ashburn sign-in secret OCIDs."
+  }
+}

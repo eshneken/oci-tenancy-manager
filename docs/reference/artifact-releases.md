@@ -104,8 +104,7 @@ silently rebuild a selected release to make partial publication look complete.
 
 ### SQLite publication exception
 
-The AMD64 publisher rejects every HIGH or CRITICAL finding, including any result accepted by
-the [legacy local ARM64 SQLite rule](../how-to/container-development.md#temporary-sqlite-exception).
+The [local and hosted AMD64 scans](../how-to/container-development.md#application-image-target) reject every HIGH or CRITICAL finding.
 Existing signed ARM64 descriptors retain their original marker and expiry for the pre-cutover probe.
 They cannot be relabeled as AMD64 or run on E5. Requalify a native build before migration.
 Scan coverage and the signed SBOM remain mandatory.

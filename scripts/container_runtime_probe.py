@@ -4,6 +4,7 @@ import json
 import os
 import ssl
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -115,7 +116,8 @@ def main():
             )
             stage = "configured-api-startup"
             trusted = ssl.create_default_context(cafile=str(certificate))
-            deadline = time.monotonic() + 25
+            # Match the installed-image probe on emulated AMD64 while preserving native CI.
+            deadline = time.monotonic() + (120 if "--emulated" in sys.argv else 25)
             while True:
                 try:
                     with urlopen(

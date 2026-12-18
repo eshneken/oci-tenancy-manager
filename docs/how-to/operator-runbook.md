@@ -2,6 +2,10 @@
 
 Choose the task below and confirm the target environment before starting. The database bootstrap procedure covers staging and production readiness. Desktop pgAdmin instructions apply to staging.
 
+Use the [production parity checklist](staging-rollout.md#production-parity) for each
+release and the [first administrator procedure](hosted-administration.md#first-administrator-in-staging-and-production)
+for a fresh environment.
+
 ## Hosted infrastructure
 
 Review the [staging application rollout plan](staging-rollout.md) for the proposed deployment sequence and acceptance checks.

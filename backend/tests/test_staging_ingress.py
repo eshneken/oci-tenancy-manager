@@ -371,3 +371,81 @@ def test_bootstrap_dispatch(monkeypatch):
     with pytest.raises(probe.ScopeError, match="database_job_exists"):
         probe.provision({}, None, "signed")
     assert len([c for c in request.call_args_list if "PATCH" in c.args]) == 1
+
+
+# Application releases must never execute a migration with the isolated bootstrap identity.
+def test_release_migration_template():
+    job = probe.database_job("signed", "migrate")
+    assert job["metadata"] == {"name": "otm-migrate", "namespace": "otm-staging"}
+    pod = job["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == "otm-migration"
+    assert job["spec"]["backoffLimit"] == 0 and pod["restartPolicy"] == "Never"
+    (container,) = pod["containers"]
+    assert container["image"] == "signed"
+    assert {"name": "OTM_DATABASE_TASK", "value": "migrate"} in container["env"]
+    assert "secretKeyRef" not in str(job)
+
+
+# The protected release must run the migration before updating the API using the same digest.
+@pytest.mark.parametrize("failed", [False, True])
+def test_release_rollout_sequence(monkeypatch, failed):
+    manifest = {"metadata": {"annotations": {}}, "spec": {"ports": [{"port": 8080}]}}
+    live = {
+        "metadata": {"annotations": {}, "uid": "edge"},
+        "spec": {
+            "ports": [{"port": 8080}],
+            "selector": probe.LABELS,
+            "type": "LoadBalancer",
+            "externalTrafficPolicy": "Cluster",
+        },
+        "status": {"loadBalancer": {"ingress": [{"ip": "10.0.0.1"}]}},
+    }
+    api = probe.api_manifest("signed")
+    pod = api["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == "otm-api"
+    assert pod["containers"][0]["image"] == "signed"
+    assert pod["containers"][0]["command"][-1] == "staging"
+    assert all("password" not in str(item).lower() for item in pod["containers"][0]["env"])
+    api["metadata"].update(uid="new", generation=1)
+    api["status"] = dict(observedGeneration=1, updatedReplicas=2, availableReplicas=2, replicas=2)
+    job = {"metadata": {"uid": "job"}, "status": {"failed": 1} if failed else {"succeeded": 1}}
+    request = Mock(side_effect=[live, None, None, job, job, {}, None, live, api, api])
+    monkeypatch.setattr(probe, "kube", request)
+    binding = {"private_ip": "10.0.0.1"}
+    if failed:
+        with pytest.raises(probe.ScopeError, match="database_job_failed"):
+            probe.deploy_application(binding, None, manifest, "signed")
+    else:
+        probe.deploy_application(binding, None, manifest, "signed")
+    changes = [c.args[4] for c in request.call_args_list if "PATCH" in c.args]
+    assert [v["kind"] for v in changes] == (["Job"] if failed else ["Job", "Deployment"])
+    assert changes[0] == probe.database_job("signed", "migrate")
+    deletes = [c.args[4]["preconditions"] for c in request.call_args_list if "DELETE" in c.args]
+    assert deletes == ([] if failed else [{"uid": "job"}])
+
+
+# The release delegate cannot amend its bindings, the Service or unrelated workloads.
+def test_release_delegate():
+    role, binding = yaml.safe_load_all((ROOT / "infra/kubernetes/staging-release.yaml").read_text())
+    assert (
+        binding["metadata"]
+        == role["metadata"]
+        == dict(namespace="otm-staging", name="otm-staging-release")
+    )
+    assert binding["roleRef"]["name"] == role["metadata"]["name"]
+    assert [s["name"] for s in binding["subjects"]] == ["otm-staging-ingress:1447218976"]
+    assert role["rules"] == [
+        dict(apiGroups=[""], resources=["services"], resourceNames=["otm-edge"], verbs=["get"]),
+        dict(
+            apiGroups=["apps"],
+            resources=["deployments"],
+            resourceNames=["otm-api"],
+            verbs=["get", "create", "patch"],
+        ),
+        dict(
+            apiGroups=["batch"],
+            resources=["jobs"],
+            resourceNames=["otm-migrate"],
+            verbs=["get", "create", "patch", "delete"],
+        ),
+    ]

@@ -182,6 +182,9 @@ def context(environment, component, values, *, verify_exchange=False):
         inputs.pop("sso_identity_domain_url", None)
         inputs.pop("atlas_sso", None)
         return inputs
+    # New production inputs omit SSO. Validate legacy metadata before discarding it.
+    if environment == "production" and "atlas_sso" not in inputs:
+        return inputs
     refs = inputs.get("atlas_sso")
     if (
         not isinstance(refs, dict)
@@ -343,7 +346,7 @@ def federate(directory, target, environment, values, *, lifetime_minutes=60):
 
 # Fetch operator-visible values from a fixed GitHub API endpoint without expanding them in a step.
 # Missing cloud-init or a staging image pin is allowed; other failed reads stop the plan.
-def hosted_variables(values, environment):
+def hosted_variables(values, environment, legacy_callback=False):
     token = values.get("OTM_HOSTED_INPUT_READER_TOKEN", "")
     if not token or len(token) > 8192 or any(char.isspace() for char in token):
         raise ValueError("HOSTED_INPUT_READER_REQUIRED")
@@ -357,11 +360,9 @@ def hosted_variables(values, environment):
     optional = ("OTM_WORKER_CLOUD_INIT",)
     if environment == "staging":
         optional += ("OTM_STAGING_QUALIFIED_NODE_IMAGE",)
-    required = (
-        ("OTM_ALLOWED_CIDRS",)
-        if environment == "staging"
-        else ("OTM_ALLOWED_CIDRS", "OTM_PUBLIC_HOSTNAME")
-    )
+    required = ("OTM_ALLOWED_CIDRS",)
+    if legacy_callback:
+        required += ("OTM_PUBLIC_HOSTNAME",)
     for name in (*required, *optional):
         try:
             result = request_json(prefix + name, headers)
@@ -386,7 +387,7 @@ def render_inputs(directory, inputs, values):
     environment = inputs["target"]["environment"]
     candidate = {**inputs, "oci_auth": "ResourcePrincipal"}
     if environment != "development":
-        hosted = hosted_variables(values, environment)
+        hosted = hosted_variables(values, environment, "atlas_sso" in inputs)
         operator_pin = hosted.get("OTM_STAGING_QUALIFIED_NODE_IMAGE")
         if environment == "staging" and operator_pin is not None:
             pin = decode_json(operator_pin.encode(), limit=1024)
@@ -400,11 +401,15 @@ def render_inputs(directory, inputs, values):
                 raise ValueError("OPERATOR_IMAGE_PIN_INVALID")
             candidate["operator_qualified_node_image"] = pin
         hostname = hosted.get("OTM_PUBLIC_HOSTNAME")
-        if environment == "production" and (
-            inputs["atlas_sso"]["callback_url"] != f"https://{hostname}/api/auth/sso/callback"
+        if (
+            environment == "production"
+            and "atlas_sso" in inputs
+            and (inputs["atlas_sso"]["callback_url"] != f"https://{hostname}/api/auth/sso/callback")
         ):
             raise ValueError("HOSTED_CALLBACK_HOST_MISMATCH")
-    if environment != "staging":
+    if environment != "development":
+        candidate.pop("atlas_sso", None)
+    else:
         candidate["identity_domain_url"] = values["OTM_INFRA_IDENTITY_DOMAIN_URL"]
     private_write(directory / "inputs.tfvars.json", canonical(candidate))
     render_hosting_input(
@@ -421,10 +426,12 @@ def render_inputs(directory, inputs, values):
             render_worker_inputs(directory / "worker.tfvars.json", hosted["OTM_WORKER_CLOUD_INIT"])
     files = sorted(directory.glob("*.tfvars.json"))
     context_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
-    if environment == "staging":
-        context_hashes["staging-exchange-origin"] = hashlib.sha256(
+    if environment != "development":
+        context_hashes[f"{environment}-exchange-origin"] = hashlib.sha256(
             values["OTM_INFRA_IDENTITY_DOMAIN_URL"].encode()
         ).hexdigest()
+    if environment == "production" and "atlas_sso" in inputs:
+        context_hashes["legacy-login"] = hashlib.sha256(canonical(inputs["atlas_sso"])).hexdigest()
     digest = hashlib.sha256(canonical(context_hashes)).hexdigest()
     return files, digest
 
@@ -692,6 +699,24 @@ def change_counts(plan, *, allow_retired_development_key=False, adopt_group_ocid
 
 # Keep deferred application identity work out of both saved staging plans and their consumers.
 def validate_staging_infrastructure_scope(plan, environment):
+    # A legacy production registration or reader needs a reviewed state handoff.
+    if environment == "production" and any(
+        item.get("mode") == "managed"
+        and any(
+            item.get(field, "").startswith(
+                (
+                    "module.atlas_sso.",
+                    "module.atlas_sso[",
+                    "oci_identity_group.database_provisioners",
+                    "module.secrets.oci_identity_policy.database_reader",
+                    "module.workload_vault_access.",
+                )
+            )
+            for field in ("address", "previous_address")
+        )
+        for item in plan.get("resource_changes", [])
+    ):
+        raise ValueError("PRODUCTION_OPERATOR_HANDOFF_REQUIRED")
     if environment == "staging" and any(
         item.get("mode") == "managed"
         and (

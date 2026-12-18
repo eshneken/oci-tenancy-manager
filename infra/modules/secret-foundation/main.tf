@@ -38,6 +38,8 @@ moved {
 # Only existing DB provisioning readers gain this narrowly scoped authority. This does not grant
 # Terraform deployment, secret writes/deletion, application access or a speculative service principal.
 resource "oci_identity_policy" "database_reader" {
+  # Require an operator state handoff before changing ownership of any existing reader.
+  lifecycle { prevent_destroy = true }
   count          = var.database_provisioner_group_name == null ? 0 : 1
   compartment_id = var.hosting_compartment_ocid
   name           = "otm-${var.environment}-database-provisioning-read"

@@ -977,3 +977,45 @@ or Kubernetes write is inside a retry callback. Verify the acknowledged Job UID
 through status reads. Reconcile an interrupted Job before a new dispatch.
 Live IAM propagation, managed PostgreSQL privileges and denial codes need
 independent qualification in each environment.
+
+## Staging tunnel and release migration
+
+The pgAdmin helper lists database systems and Bastions once per page, then reads one
+connection detail. One CreateSession is followed by up to 60 work-request polls and
+one GetSession. After matching the returned key, session and target, only SSH can
+retry. One initial attempt and up to four retries share the same key and exact
+session, with waits of 2, 4, 8 and 16 seconds only on explicit public-key rejection.
+The helper sends one DeleteSession on exit after validating the creation receipt.
+SSH retries add no OCI reads or writes. Do not rerun an ambiguous create.
+In staging, the same session connected after two rejections and 2- and 4-second
+waits. PostgreSQL hostname and CA validation succeeded over TLS 1.3.
+
+The staging migration task reads the migration secret's CURRENT bundle once, with
+the same per-ID transient retry limit as bootstrap. It never performs bootstrap's
+administrator or runtime password reads. Migration and SQL checks are outside all
+read retries. The deployment must reconcile any ambiguous Job result. Verify live
+before activating the web application.
+
+
+### Hosted sign-in and administrator enrollment
+
+The API uses one exact CURRENT database bundle read on startup. OAuth callbacks use
+provider discovery, one Vault metadata read, one CURRENT bundle read, one code exchange
+and a signing-key read. Each Vault GET has its own bounded retry budget and checks
+the installation binding. Bundle throttling preserves verified metadata. Do not retry
+the authorization code exchange. An interrupted callback requires a fresh sign-in.
+The hosted adapter uses the development enrollment sequence with database reservations
+instead of files. Confirm identity and membership against the exact Default domain and
+environment group. Live IAM and replica failure qualification remain pending.
+
+## Hosted first recovery enrollment
+
+The operator helper reads only the pinned migration and recovery credentials. Per
+credential, one Vault metadata GET verifies the environment name and compartment,
+then the custody reader checks the immutable Vault and secret bindings with one
+metadata GET immediately before its bundle GET. The human password prompt can
+separate the initial MFA check from use. Six GETs total, sequential, no list,
+pagination, fan-out, authentication retry or OCI mutation. Both SDK and reader
+retries are disabled for this interactive procedure. An unavailable read ends
+the session before enrollment. Verify account state after uncertain database
+commit. Never replay a password write or rotate a seed to resolve uncertainty.

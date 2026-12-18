@@ -1,0 +1,33 @@
+# Bind only for an approved staging release. Remove the binding after rollout.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: otm-staging-release
+  namespace: otm-staging
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    resourceNames: ["otm-edge"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["otm-api"]
+    verbs: ["get", "create", "patch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    resourceNames: ["otm-migrate"]
+    verbs: ["get", "create", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: otm-staging-release
+  namespace: otm-staging
+roleRef:
+  kind: Role
+  name: otm-staging-release
+  apiGroup: rbac.authorization.k8s.io
+subjects:
+  - kind: User
+    name: "otm-staging-ingress:1447218976"
+    apiGroup: rbac.authorization.k8s.io

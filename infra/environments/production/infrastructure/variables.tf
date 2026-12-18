@@ -233,7 +233,11 @@ variable "application_tenancy_onboarding" {
   type        = bool
   default     = false
   nullable    = false
-  description = "Enable the exact worker's parent onboarding and application Vault write permissions."
+  description = "Must remain false during infrastructure deployment; application IAM is provisioned separately."
+  validation {
+    condition     = !var.application_tenancy_onboarding
+    error_message = "Application onboarding permissions belong to the later application deployment."
+  }
 }
 
 

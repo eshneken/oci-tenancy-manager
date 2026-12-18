@@ -1,4 +1,4 @@
-"""Staging-only one-shot access proof and database provisioning entrypoint."""
+"""Separate hosted bootstrap, access qualification and release migration tasks."""
 
 import base64
 import json
@@ -8,8 +8,10 @@ from pathlib import Path
 
 import oci
 import psycopg
+from sqlalchemy import URL
 
 from otm.database_bootstrap import ROLES, bootstrap, require
+from otm.hosted_database import hosted_engine, migrate_database
 from otm.platform_auth import oke_signer
 from otm.providers.read_backoff_oci import retry_refresh_read
 
@@ -46,12 +48,12 @@ def password(client, secret, guard):
 
 # Probe only the role's own login first, then prove the same live client is denied the
 # other three exact IDs. Never accept a connectivity failure as evidence of isolation.
-def qualify(client, refs, role, guard, connect):
+def qualify(client, refs, role, guard, connect, environment="staging"):
     value = password(client, refs[role], guard)
-    with connect(role, "otm_staging", value) as db:
+    with connect(role, "otm_" + environment, value) as db:
         require(
             db.execute("SELECT current_user,current_database()").fetchone()
-            == (role, "otm_staging"),
+            == (role, "otm_" + environment),
             "LOGIN_SCOPE",
         )
     for name, ref in refs.items():
@@ -71,8 +73,8 @@ def qualify(client, refs, role, guard, connect):
 
 # Verify future inspection ACLs using the real migration owner. The test transaction always
 # rolls back, including on a failed assertion. Never drop, replace or migrate application data.
-def inspect_access(connect, administrator):
-    with connect(ROLES[0], "otm_staging") as db, db.transaction(force_rollback=True):
+def inspect_access(connect, administrator, environment):
+    with connect(ROLES[0], "otm_" + environment) as db, db.transaction(force_rollback=True):
         require(
             db.execute(
                 "SELECT NOT EXISTS (SELECT FROM pg_class "
@@ -91,7 +93,7 @@ def inspect_access(connect, administrator):
             == (True, True),
             "INSPECTION_ACL",
         )
-    with connect(administrator, "otm_staging") as db:
+    with connect(administrator, "otm_" + environment) as db:
         require(
             db.execute(
                 "SELECT to_regclass('public.otm_inspection_check') IS NULL,"
@@ -102,9 +104,8 @@ def inspect_access(connect, administrator):
         )
 
 
-# Only the isolated bootstrap service account may obtain the provisioning password.
-# Other accounts run a separate limited proof using the same immutable endpoint metadata.
-def run(role):
+# Validate the same immutable binding for the API and each Job. Pin the signer to its pod.
+def database_binding(role, environment, signer=None):
     path = DIRECTORY / "binding.json"
     original = path.read_bytes()
     settings = json.loads(original)
@@ -112,7 +113,9 @@ def run(role):
     admin = settings["administrator"]
     host = settings["host"]
     require(
-        role in (*ROLES, "bootstrap")
+        environment in {"staging", "production"}
+        and settings.get("environment", "staging") == environment
+        and role in (*ROLES, "bootstrap", "migrate")
         and set(refs) == {*ROLES, admin}
         and len(set(refs.values())) == 4
         and all(re.fullmatch(r"ocid1\.vaultsecret\.oc1\.iad\.[a-z0-9.]+", x) for x in refs.values())
@@ -122,7 +125,7 @@ def run(role):
     )
     client = oci.secrets.SecretsClient(
         {"region": REGION},
-        signer=oke_signer(REGION),
+        signer=oke_signer(REGION) if signer is None else signer,
         retry_strategy=oci.retry.NoneRetryStrategy(),
         timeout=(5, 10),
     )
@@ -130,6 +133,35 @@ def run(role):
     # Re-read only local metadata on retries. The Job pins an immutable ConfigMap.
     def guard():
         require(path.read_bytes() == original, "DATABASE_HANDOFF_CHANGED")
+
+    return client, refs, admin, host, guard
+
+
+# Resolve the API credential only in memory under its own workload identity.
+def workload_api_engine(signer, pool_size, environment):
+    client, refs, _, host, guard = database_binding("otm_api", environment, signer)
+    value = password(client, refs["otm_api"], guard)
+    guard()
+    url = URL.create(
+        "postgresql+psycopg",
+        username="otm_api",
+        password=value,
+        host=host,
+        port=5432,
+        database="otm_" + environment,
+    )
+    return hosted_engine(
+        url.render_as_string(hide_password=False),
+        str(DIRECTORY / "ca.pem"),
+        role="api",
+        pool_size=pool_size,
+    )
+
+
+# Only the isolated bootstrap service account may obtain the provisioning password.
+# Other accounts run a separate limited proof using the same immutable endpoint metadata.
+def run(role, environment="staging"):
+    client, refs, admin, host, guard = database_binding(role, environment)
 
     # Never construct a connection URL or expose credentials in process arguments.
     def connect(user, database, value=None):
@@ -146,18 +178,40 @@ def run(role):
             options="-c statement_timeout=30000 -c lock_timeout=5000",
         )
 
+    if role == "migrate":
+        # The migration service account can read only its own credential. The release
+        # never uses the administrator secret, even to verify inspection privileges.
+        value = password(client, refs["otm_migration"], guard)
+        guard()
+        url = URL.create(
+            "postgresql+psycopg",
+            username="otm_migration",
+            password=value,
+            host=host,
+            port=5432,
+            database="otm_" + environment,
+        )
+        engine = hosted_engine(
+            url.render_as_string(hide_password=False), str(DIRECTORY / "ca.pem"), role="migration"
+        )
+        try:
+            revision = migrate_database(engine, release_inspector=admin, environment=environment)
+            print("HOSTED_MIGRATION_COMPLETE:" + revision)
+        finally:
+            engine.dispose()
+        return
     if role != "bootstrap":
-        qualify(client, refs, role, guard, connect)
+        qualify(client, refs, role, guard, connect, environment)
         return
     values = {name: password(client, ref, guard) for name, ref in refs.items()}
     require(len(set(values.values())) == 4, "DUPLICATE_CREDENTIAL")
-    bootstrap(connect, "staging", admin, {name: values[name] for name in ROLES})
-    inspect_access(connect, admin)
+    bootstrap(connect, environment, admin, {name: values[name] for name in ROLES})
+    inspect_access(connect, admin, environment)
 
 
 if __name__ == "__main__":
     try:
-        run(os.environ["OTM_DATABASE_TASK"])
+        run(os.environ["OTM_DATABASE_TASK"], os.environ["OTM_DATABASE_ENVIRONMENT"])
     except Exception as exc:
         # Restrict logs to exception classes and numeric provider/SQL status.
         print(

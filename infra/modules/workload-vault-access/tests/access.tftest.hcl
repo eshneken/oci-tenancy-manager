@@ -134,3 +134,28 @@ run "reject_wrong_key_type" {
   variables { application_key_ocid = "ocid1.vault.oc1..a" }
   expect_failures = [var.application_key_ocid]
 }
+
+run "isolated_administrator_login" {
+  command = plan
+  variables {
+    login_secrets = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.mfa" }
+  }
+  assert {
+    condition = (
+      length(oci_identity_policy.application.statements) == 10 &&
+      alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "request.principal.service_account = 'otm-api'") && strcontains(grant, "request.principal.namespace = 'otm-staging'") && strcontains(grant, var.cluster_ocid)]) &&
+      alltrue([for id in values(var.login_secrets) : length([for grant in oci_identity_policy.application.statements : grant if strcontains(grant, "target.secret.id = '${id}'")]) == 1]) &&
+      alltrue([for grant in oci_identity_policy.application.statements : strcontains(grant, "target.group.name = 'otm-staging-users'") if strcontains(grant, "to use groups")]) &&
+      !contains(keys(output.access.service_accounts), "worker")
+    )
+    error_message = "Only the API may use the application login secrets and staging membership."
+  }
+}
+
+run "reject_aliased_credentials" {
+  command = plan
+  variables {
+    login_secrets = { client = "ocid1.vaultsecret.oc1.iad.client", mfa = "ocid1.vaultsecret.oc1.iad.client" }
+  }
+  expect_failures = [var.login_secrets]
+}

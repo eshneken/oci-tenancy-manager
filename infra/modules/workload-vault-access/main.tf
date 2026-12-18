@@ -14,9 +14,18 @@ resource "oci_identity_policy" "application" {
   compartment_id = var.tenancy_ocid
   name           = "otm-${var.environment}-application"
   description    = "Runtime access for OCI Tenancy Manager"
-  statements = concat([
+  statements = concat(var.login_secrets == null ? [] : [
+    for id in values(var.login_secrets) :
+    "Allow any-user to read secret-family in compartment otm-${var.environment} where all {${local.workload_subjects.api}, target.secret.id = '${id}', any {request.operation = 'GetSecret', request.operation = 'GetSecretBundle'}}"
+    ], var.login_secrets == null ? [] : [
+    "Allow any-user to read users in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default'}",
+    "Allow any-user to read groups in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default'}",
+    "Allow any-user to manage users in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default', request.operation = 'CreateUser'}",
+    "Allow any-user to use users in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default', any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}",
+    "Allow any-user to use groups in tenancy where all {${local.workload_subjects.api}, target.resource.domain.name = 'Default', target.group.name = 'otm-${var.environment}-users', any {request.operation = 'AddUserToGroup', request.operation = 'RemoveUserFromGroup'}}",
+    ], [
     for role in local.readers :
-    "Allow any-user to read secret-family in compartment otm-${var.environment} where all {${local.workload_subjects[role]}, target.vault.id = '${var.application_vault_ocid}'}" if !var.application_tenancy_onboarding || role == "api"
+    "Allow any-user to read secret-family in compartment otm-${var.environment} where all {${local.workload_subjects[role]}, target.vault.id = '${var.application_vault_ocid}'}" if var.login_secrets == null && (!var.application_tenancy_onboarding || role == "api")
     ], [
     "Allow any-user to inspect organizations-entity in tenancy where all {${local.workload_subjects.api}}",
     "Allow any-user to inspect organizations-tenancy in tenancy where all {${local.workload_subjects.api}}",
@@ -67,7 +76,7 @@ output "access" {
     cluster_ocid           = var.cluster_ocid
     namespace              = local.namespace
     application_vault_ocid = var.application_vault_ocid
-    service_accounts       = { for role in local.readers : role => "otm-${role}" }
-    policy_ocids           = { for role in local.readers : role => oci_identity_policy.application.id }
+    service_accounts       = { for role in local.readers : role => "otm-${role}" if var.login_secrets == null || role == "api" || var.application_tenancy_onboarding }
+    policy_ocids           = { for role in local.readers : role => oci_identity_policy.application.id if var.login_secrets == null || role == "api" || var.application_tenancy_onboarding }
   }
 }

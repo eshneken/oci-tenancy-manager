@@ -295,3 +295,21 @@ def test_real_sdk_read_dispatch(monkeypatch, custody):
     assert metadata.call_args.kwargs["method"] == bundle.call_args.kwargs["method"] == "GET"
     reader.metadata_client.base_client.session.close()
     reader.bundle_client.base_client.session.close()
+
+
+# Preserve successful metadata through throttling and recheck the immutable binding for each GET.
+@pytest.mark.parametrize("throttle", ["metadata", "bundle"])
+def test_login_secret_retries_only_throttled_read(custody, throttle, monkeypatch):
+    monkeypatch.setattr("otm.providers.read_backoff_oci.read_sleep", Mock())
+    metadata = custody.metadata_client.get_secret
+    bundle = custody.bundle_client.get_secret_bundle
+    affected = metadata if throttle == "metadata" else bundle
+    affected.side_effect = [
+        oci.exceptions.ServiceError(429, "TooManyRequests", {}, "busy"),
+        affected.return_value,
+    ]
+    guard = Mock()
+    assert custody.reader.current(TARGET_OCID, guard=guard).version_number == 7
+    assert guard.call_count == 3
+    assert metadata.call_count == 1 + (throttle == "metadata")
+    assert bundle.call_count == 1 + (throttle == "bundle")

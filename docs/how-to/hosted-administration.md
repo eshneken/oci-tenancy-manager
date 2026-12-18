@@ -13,6 +13,46 @@ Before go-live, replace proposed entry-point names with actual links and tested 
 have an administrator other than the author complete each procedure in staging. If a referenced
 control is missing, stop; do not invent a CLI, edit database rows or bypass a protection rule.
 
+## First administrator in staging and production
+
+Qualification pending. Start with the independent recovery administrator. Infrastructure
+creates the environment's sign-in application and assigns an empty access group. Do not
+seed a corporate grant, add yourself in the OCI Console or reuse another environment's grant.
+
+1. Retain the database workload inputs and supply the private operator bootstrap
+   `staging_login` or `production_login` object on every subsequent plan. Set `domain_id` to Default in the
+   hosting tenancy, `corporate_idp_id` to its approved enabled upstream and `gateway_id`
+   to the deployed environment gateway. Verify the derived callback against the HTTPS origin.
+   Omit the object only before initial activation. Stop if a prior infrastructure state already owns the registration.
+   Review a state handoff before planning. Never reuse staging identifiers in production.
+2. From a private, unrecorded terminal, open the [Bastion tunnel](staging-pgadmin.md#open-a-tunnel).
+   In a second private terminal at the repository root, authenticate the environment's
+   bootstrap operator and run the [first enrollment helper](../../scripts/hosted_recovery.py).
+   The private bindings directory contains the reviewed `application.toml`, `api.json` and
+   `database.json` from the installed ConfigMaps. Use a separate production directory,
+   profile and tunnel when qualifying production. Verify the target before proceeding.
+
+   ```sh
+   uv run --project backend --frozen python scripts/hosted_recovery.py \
+     --environment staging --bindings .local-dev/m3 --profile otm-staging-bootstrap
+   ```
+
+   Choose a unique password and enter the setup key directly into your authenticator.
+   Confirm a code, then clear terminal scrollback and close the tunnel. The helper uses
+   the original MFA version and refuses an existing account. If interrupted during commit,
+   check account state before any retry. Wait for the next code and verify sign-in through the
+   environment's HTTPS gateway. Keep the recovery session available until SSO works.
+3. As the recovery administrator, use the application’s administrator management
+   workflow to add the first corporate administrator. Verify the full work email,
+   existing identity and destination environment before confirming. If the exact login
+   is absent, confirm the given and family names to create a federated user in Default.
+   Verify only the target application group and environment administrator grant changed.
+   Existing unrelated memberships remain intact. Follow the
+   [enrollment checks](../engineering-design/26-administrator-sso.md#add-and-manage-an-administrator).
+4. From a separate browser session, sign in through corporate SSO. Verify the intended
+   administrator grant and audit history, sign out, and check that the session is revoked.
+   If enrollment fails, retain independent recovery access and reconcile the existing attempt.
+
 ## Choose the procedure
 
 | What is changing? | Use this procedure |

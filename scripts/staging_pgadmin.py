@@ -20,17 +20,34 @@ HOST = "host.bastion.us-ashburn-1.oci.oraclecloud.com"
 # Wait only for this create receipt; never replay an ambiguous session creation.
 def wait_for_session(client, receipt):
     for _ in range(60):
-        status = client.get_work_request(
-            receipt.headers["opc-work-request-id"]
-        ).data.status
+        status = client.get_work_request(receipt.headers["opc-work-request-id"]).data.status
         if status == "SUCCEEDED":
             return
         if status in {"FAILED", "CANCELED"}:
             break
         time.sleep(5)
-    raise SystemExit(
-        "Session not confirmed. Inspect staging Bastion sessions before retrying."
-    )
+    raise SystemExit("Session not confirmed. Inspect staging Bastion sessions before retrying.")
+
+
+# An ACTIVE session can precede public-key propagation at the SSH endpoint. Retry only
+# the exact initial rejection on this verified session. Never recreate it or retry a
+# dropped tunnel, host-key failure, port conflict or user cancellation.
+def open_tunnel(command):
+    denial = f"{command[-1]}: Permission denied (publickey).".encode()
+    for delay in (2, 4, 8, 16, None):
+        result = subprocess.run(command, stderr=subprocess.PIPE, check=False)
+        if result.returncode == 0:
+            return
+        if result.returncode != 255 or result.stderr.splitlines()[-1:] != [denial]:
+            sys.stderr.buffer.write(result.stderr)
+            raise SystemExit("SSH stopped. Check the host key, local port and network.")
+        if delay is None:
+            raise SystemExit(
+                "Bastion rejected the session key after five attempts. "
+                "Check the approved network and Bastion session before reconnecting."
+            )
+        print(f"Waiting for Bastion SSH readiness. Retrying in {delay}s.", flush=True)
+        time.sleep(delay)
 
 
 # Bind the tunnel and cleanup to the exact new public key, private endpoint and Bastion.
@@ -66,7 +83,7 @@ def forward(client, bastion, endpoint, key):
             or HOST not in str(session.ssh_metadata)
         ):
             raise SystemExit("Unexpected session binding. Inspect the staging Bastion.")
-        subprocess.run(
+        open_tunnel(
             [
                 "ssh",
                 "-F",
@@ -86,10 +103,21 @@ def forward(client, bastion, endpoint, key):
                 f"127.0.0.1:15432:{endpoint.ip_address}:5432",
                 f"{session.id}@{HOST}",
             ],
-            check=True,
         )
     finally:
         client.delete_session(session_id)
+
+
+# Mirror SSH's loopback bind so a recently closed connection does not block a new
+# tunnel. Never use SO_REUSEPORT or displace an existing listener.
+def check_listener(port):
+    with socket.socket() as probe:
+        try:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(("127.0.0.1", port))
+            probe.listen(1)
+        except OSError:
+            raise SystemExit(f"Port {port} unavailable. Check for an existing tunnel.") from None
 
 
 # Require a named browser session and an operator-supplied compartment, never default auth.
@@ -99,13 +127,7 @@ def main():
     parser.add_argument("--compartment", required=True)
     args = parser.parse_args()
     os.umask(0o077)
-    with socket.socket() as probe:
-        try:
-            probe.bind(("127.0.0.1", 15432))
-        except OSError:
-            raise SystemExit(
-                "Port 15432 unavailable. Check for an existing tunnel."
-            ) from None
+    check_listener(15432)
     config = oci.config.from_file(profile_name=args.profile)
     config["region"] = "us-ashburn-1"
     signer = oci.auth.signers.SecurityTokenSigner(
@@ -174,10 +196,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     except oci.exceptions.ServiceError as exc:
-        sys.exit(
-            f"OCI {exc.status} {exc.code}. Check session, permissions and Bastion status."
-        )
+        sys.exit(f"OCI {exc.status} {exc.code}. Check session, permissions and Bastion status.")
     except Exception as exc:  # noqa: BLE001 - redact SDK and subprocess details
-        sys.exit(
-            f"{type(exc).__name__}: check profile, staging resources and session status."
-        )
+        sys.exit(f"{type(exc).__name__}: check profile, staging resources and session status.")

@@ -164,7 +164,7 @@ def database_ready(engine):
 
 
 # Reuse Alembic's owned-connection transaction; no downgrade, reset, alternate revision or API DDL.
-def migrate_database(engine):
+def migrate_database(engine, *, release_inspector=None, environment=None):
     configuration = migration_configuration()
     with engine.begin() as connection:
         allowed = connection.scalar(
@@ -180,5 +180,68 @@ def migrate_database(engine):
         if connection.scalar(text("SELECT pg_try_advisory_xact_lock(5198925,1)")) is not True:
             raise ValueError("SCHEMA_MIGRATION_ALREADY_RUNNING")
         configuration.attributes["connection"] = connection
+        if release_inspector is not None:
+            if environment not in {"staging", "production"}:
+                raise ValueError("HOSTED_MIGRATION_ENVIRONMENT_REQUIRED")
+            correct = connection.scalar(
+                text(
+                    "SELECT current_database()=:expected_database AND current_user='otm_migration' "
+                    "AND session_user=current_user AND pg_get_userbyid(datdba)=current_user "
+                    "AND (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()) "
+                    "FROM pg_database WHERE datname=current_database()"
+                ),
+                {"expected_database": "otm_" + environment},
+            )
+            if correct is not True:
+                raise ValueError("HOSTED_MIGRATION_TARGET_MISMATCH")
         command.upgrade(configuration, "head")
-    return ScriptDirectory.from_config(configuration).get_current_head()
+        revision = ScriptDirectory.from_config(configuration).get_current_head()
+        if release_inspector is not None:
+            verify_release(connection, revision, release_inspector)
+    return revision
+
+
+# Keep access changes and revision checks under the same advisory lock and transaction.
+# Allow administrator enrollment and sign-in, while keeping tenancy work disabled.
+def verify_release(connection, revision, inspector):
+    if not revision or connection.exec_driver_sql(
+        "SELECT version_num FROM public.alembic_version"
+    ).scalars().all() != [revision]:
+        raise ValueError("STAGING_MIGRATION_HEAD_MISMATCH")
+    for statement in (
+        "GRANT SELECT ON public.alembic_version,public.otm_administrator TO otm_api,otm_worker",
+        "GRANT SELECT ON public.otm_local_credential,public.otm_admin_session,"
+        "public.audit_event,public.otm_tenancy,public.otm_operation,"
+        "public.otm_operation_step TO otm_api",
+        # Operation filters and recovery progress need only these associations and timestamps.
+        "GRANT SELECT(id,workspace_id,pending_operation_id) ON public.org_person TO otm_api",
+        "GRANT SELECT(first_disclosure_attempt_at,due_at,workspace_id,accepted_operation_id,"
+        "credential_id,tenancy_id,exposure_generation) ON public.otm_human_access_grant TO otm_api",
+        # The protected administrator trigger reserves local recovery changes for the owner.
+        "GRANT INSERT(id,workspace_id,identity_kind,issuer,subject,display_name,email,status,"
+        "authorization_revision,created_at,updated_at,revoked_at), UPDATE(status,display_name,"
+        "email,authorization_revision,updated_at,revoked_at,group_cleanup_complete) "
+        "ON public.otm_administrator TO otm_api",
+        "GRANT SELECT,INSERT,UPDATE(action),DELETE ON public.otm_enrollment_hold TO otm_api",
+        "GRANT UPDATE(last_totp_step,failed_attempts,failure_window_started_at,retry_after) "
+        "ON public.otm_local_credential TO otm_api",
+        "GRANT SELECT,INSERT,DELETE ON public.otm_oidc_attempt TO otm_api",
+        "GRANT INSERT ON public.otm_admin_session,public.audit_event TO otm_api",
+        "GRANT UPDATE(last_seen_at,revoked_at) ON public.otm_admin_session TO otm_api",
+    ):
+        connection.exec_driver_sql(statement)
+    allowed = connection.scalar(
+        text(
+            "SELECT NOT EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace "
+            "AND relkind IN ('r','p','v','m','f','S') AND NOT CASE WHEN relkind='S' "
+            "THEN has_sequence_privilege(:inspector,oid,'SELECT') "
+            "ELSE has_table_privilege(:inspector,oid,'SELECT') END) "
+            "AND NOT has_schema_privilege('otm_api','public','CREATE') "
+            "AND NOT has_schema_privilege('otm_worker','public','CREATE') "
+            "AND NOT has_table_privilege('otm_api','public.procrastinate_jobs','INSERT') "
+            "AND NOT has_table_privilege('otm_api','public.otm_operation','INSERT')"
+        ),
+        {"inspector": inspector},
+    )
+    if allowed is not True:
+        raise ValueError("STAGING_DATABASE_ACCESS_MISMATCH")

@@ -4,7 +4,6 @@ import importlib.util
 import json
 import subprocess
 from contextlib import nullcontext
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -227,7 +226,9 @@ def smoke_boundary(tmp_path, monkeypatch):
             nonlocal scanned
             calls.append(arguments)
             code, stdout, stderr = 0, b"", b""
-            if arguments[1] == "inspect":
+            if arguments[1:3] == ["image", "inspect"]:
+                stdout = b"linux/arm64" if fault == "wrong_arch" else b"linux/amd64"
+            elif arguments[1] == "inspect":
                 owner = (
                     "foreign"
                     if fault == "foreign_image" and arguments[3] == "image"
@@ -339,8 +340,14 @@ def test_qualification_rejects_unavailable_assets(smoke_boundary, fault):
 
 
 # Successful scans leave their reports and logs in the private run directory.
-def test_qualification_cleans_successful_scan_inputs(smoke_boundary):
-    summary, _ = smoke_boundary("scan_success")
+@pytest.mark.parametrize("machine", ["arm64", "x86_64"])
+def test_qualification_cleans_successful_scan_inputs(smoke_boundary, monkeypatch, machine):
+    monkeypatch.setattr(MODULE.platform, "machine", lambda: machine)
+    summary, calls = smoke_boundary("scan_success")
+    for path in ("/probe.py", "/runtime_probe.py"):
+        probe = next(call for call in calls if path in call)
+        assert probe[probe.index("--platform") + 1] == "linux/amd64"
+        assert ("--emulated" in probe) == (machine == "arm64")
     assert summary["stage"] == "complete"
 
 
@@ -401,60 +408,17 @@ def test_qualification_rejects_cleanup_failure(smoke_boundary, fault):
     assert any(command[1:3] == ["image", "rm"] for command in calls) == (fault == "cleanup_failure")
 
 
-# Only one exact Alpine library finding can pass before expiry. Other findings still block.
-@pytest.mark.parametrize(
-    "change",
-    [
-        "approved",
-        "expired",
-        "critical",
-        "mixed",
-        "arch",
-        "purl",
-        "package",
-        "version",
-        "id",
-        "class",
-        "fix",
-    ],
-)
-def test_sqlite_library_exception(change):
-    finding = {
-        "PkgName": "sqlite-libs",
-        "PkgIdentifier": {
-            "PURL": "pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4"
-        },
-        "InstalledVersion": "3.54.1-r0",
-        "FixedVersion": "3.54.1-r1",
-        "Severity": "HIGH",
-        "VulnerabilityID": "CVE-2026-119586",
-    }
-    findings = [finding]
-    report = {
-        "Metadata": {"ImageConfig": {"architecture": "amd64" if change == "arch" else "arm64"}},
-        "Results": [
-            {
-                "Type": "alpine",
-                "Class": "lang-pkgs" if change == "class" else "os-pkgs",
-                "Vulnerabilities": findings,
-            }
-        ],
-    }
-    now = datetime(2026, 12, 30 if change == "expired" else 29, tzinfo=UTC)
-    if change == "approved":
-        assert MODULE.reviewed_findings(report, now) == ("CVE-2026-119586",)
-        return
-    if change == "mixed":
-        findings.append({"VulnerabilityID": "CVE-2099-0001"})
-    finding.update(
-        {
-            "critical": {"Severity": "CRITICAL"},
-            "purl": {"PkgIdentifier": {}},
-            "package": {"PkgName": "sqlite"},
-            "version": {"InstalledVersion": "3.54.1-r1"},
-            "id": {"VulnerabilityID": "CVE-2099-0001"},
-            "fix": {"FixedVersion": "3.54.2-r0"},
-        }.get(change, {})
-    )
-    with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
-        MODULE.reviewed_findings(report, now)
+# No host-dependent application image or former exception may qualify a deployment.
+def test_enforce_deployment_architecture(smoke_boundary):
+    summary, calls = smoke_boundary("wrong_arch")
+    assert summary["stage"] == "image-build"
+    assert not any(MODULE.SCANNER in call for call in calls)
+    build = next(call for call in calls if call[1] == "build" and "--tag" in call)
+    assert build[build.index("--platform") + 1] == "linux/amd64"
+
+
+# Findings block even when Trivy exits zero. Invalid report entries also fail closed.
+@pytest.mark.parametrize("findings", [[{"VulnerabilityID": "CVE-2026-119586"}], [None], "bad"])
+def test_no_smoke_exceptions(findings):
+    with pytest.raises(ValueError, match="RELEASE_"):
+        MODULE.reviewed_findings({"Results": [{"Vulnerabilities": findings}]})

@@ -282,7 +282,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 
 - [Hosted Kubernetes workload bundle](how-to/kubernetes-workloads.md) — disabled API/worker/migration manifests, immutable settings, credential references and strict schema checks; hosted runtime/activation pending.
 
-- [Hosted startup](how-to/hosted-startup.md) — explicit TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](how-to/hosted-startup.md#api-and-worker-composition), and [initial organization setup](how-to/hosted-startup.md#initial-organization-mapping-and-import).
+- [Hosted startup](how-to/hosted-startup.md) — [private settings review](how-to/hosted-startup.md#review-the-settings-before-release), TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](how-to/hosted-startup.md#api-and-worker-composition), and [initial organization setup](how-to/hosted-startup.md#initial-organization-mapping-and-import).
 
 - [Schema-changing release maintenance](how-to/hosted-administration.md#schema-changing-application-release) — approved V1 drain/migrate/start/reopen procedure; unchanged-schema releases roll normally.
 
@@ -304,7 +304,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 
 - [Immutable AMD64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — staging deployment preflight, SQLite eligibility and release failure diagnostics, candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.
 
-- [Staging pgAdmin access](how-to/staging-pgadmin.md) — Bastion, TLS and [pre-migration inspection grants](how-to/staging-pgadmin.md#database-bootstrap-checklist).
+- [Staging pgAdmin access](how-to/staging-pgadmin.md) — Bastion SSH readiness, TLS and [pre-migration inspection grants](how-to/staging-pgadmin.md#database-bootstrap-checklist).
 - [Private infrastructure plan contract](reference/infrastructure-plans.md) and
   [operator procedure](how-to/infrastructure-plans.md) — staging infrastructure scope, security-rule reconciliation and fixed-environment
   plan/review/apply workflows, short-lived federation, private plan custody and permanent single-attempt

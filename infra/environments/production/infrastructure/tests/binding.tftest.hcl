@@ -43,12 +43,6 @@ mock_provider "oci" {
     }
   }
 }
-override_module { target = module.atlas_sso }
-override_resource {
-  override_during = plan
-  target          = oci_identity_group.database_provisioners
-  values          = { id = "ocid1.group.oc1..syntheticprovisioners" }
-}
 override_resource {
   override_during = plan
   target          = oci_vault_secret.database_admin
@@ -60,8 +54,6 @@ override_resource {
   values          = { id = "ocid1.vault.oc1.iad.syntheticapplication", management_endpoint = "https://management.example.test" }
 }
 variables {
-  identity_domain_url      = "https://idcs-synthetic.identity.oraclecloud.com"
-  atlas_sso                = { corporate_idp_id = "dddddddddddddddddddddddddddddddd", callback_url = "https://atlas.example.test/api/auth/sso/callback" }
   hosting_compartment_ocid = "ocid1.compartment.oc1..syntheticproduction"
   database_administrator   = { username = "otm_provisioner" }
   database                 = { backup_start_utc = "07:00", maintenance_start_utc = "SUN 09:00" }
@@ -175,15 +167,6 @@ run "reject_invalid_hosting_compartment" {
   command = plan
   variables { hosting_compartment_ocid = "not-a-compartment" }
   expect_failures = [var.hosting_compartment_ocid]
-}
-
-# Scope the role policy to the very cluster and application Vault composed by this root.
-run "workload_identity_composition" {
-  command = plan
-  assert {
-    condition     = output.workload_vault_access.cluster_ocid == output.cluster.id && output.workload_vault_access.application_vault_ocid == module.secrets.custody.domains["application-secrets"].vault_ocid && output.workload_vault_access.namespace == "otm-production"
-    error_message = "Runtime Vault IAM must use the exact environment cluster and custody handoff."
-  }
 }
 
 run "gateway_handoff_composition" {

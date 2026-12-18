@@ -625,7 +625,7 @@ def test_hosted_native_worker_tls(migrated, tmp_path):
 # Exercise PostgreSQL's real non-superuser role creation rules and future-object inspection
 # against a separate empty server. Repeated provisioning must leave the schema untouched.
 @pytest.mark.parametrize("tls_database", ["bootstrap"], indirect=True)
-def test_database_bootstrap_separate_from_release(tls_database):
+def test_database_bootstrap_separate_from_release(tls_database, factors, tmp_path):
     c = tls_database
     admin = "otm_provisioner"
     passwords = {r: c.passwords[r] for r in ROLES}
@@ -669,3 +669,168 @@ def test_database_bootstrap_separate_from_release(tls_database):
             pytest.raises(psycopg.errors.InsufficientPrivilege),
         ):
             runtime.execute("CREATE TABLE denied(id integer)")
+
+    # The next milestone uses only the migration owner and must preserve unrelated data.
+    url = URL.create(
+        "postgresql+psycopg",
+        username="otm_migration",
+        password=passwords["otm_migration"],
+        host=HOST,
+        port=c.port,
+        database="otm_staging",
+    )
+    engine = loopback_dns(
+        hosted_engine(
+            url.render_as_string(hide_password=False), str(c.directory / "ca.crt"), role="migration"
+        )
+    )
+    try:
+        revision = migrate_database(engine, release_inspector=admin, environment="staging")
+        assert (
+            revision
+            and migrate_database(engine, release_inspector=admin, environment="staging") == revision
+        )
+        with connect(admin, "otm_staging") as inspector:
+            assert inspector.execute("SELECT version_num FROM alembic_version").fetchone() == (
+                revision,
+            )
+            assert inspector.execute("SELECT id FROM future_data").fetchone() == (1,)
+        api_url = url.set(username="otm_api", password=passwords["otm_api"])
+        replicas = loopback_dns(
+            hosted_engine(
+                api_url.render_as_string(hide_password=False),
+                str(c.directory / "ca.crt"),
+                role="api",
+            )
+        )
+        try:
+            check_replica_race(replicas)
+            check_enrollment_hold(replicas)
+            check_release_sign_in(engine, replicas, factors, tmp_path)
+        finally:
+            replicas.dispose()
+        with connect("otm_api", "otm_staging") as api:
+            assert api.execute("SELECT count(*) FROM otm_tenancy").fetchone() == (0,)
+            assert api.execute(
+                "SELECT has_table_privilege('otm_operation','INSERT')"
+            ).fetchone() == (False,)
+        with connect("otm_migration", "otm_staging") as owner:
+            owner.execute("REVOKE SELECT ON public.future_data FROM otm_provisioner")
+        with pytest.raises(ValueError, match="ACCESS_MISMATCH"):
+            migrate_database(engine, release_inspector=admin, environment="staging")
+    finally:
+        engine.dispose()
+
+
+# Competing API replicas may consume each valid callback exactly once under the runtime grants.
+def check_replica_race(engine):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from otm.auth.corporate_browser import HostedOidcAttempts
+    from otm.auth.corporate_enrollment import EnrollmentTarget
+    from otm.auth.corporate_oidc import OracleOidcBinding
+
+    target = EnrollmentTarget(
+        environment="staging",
+        workspace="example",
+        domain="example",
+        issuer="example",
+        app="a" * 32,
+        group="b" * 32,
+        oidc_client_id="example",
+    )
+    binding = OracleOidcBinding(
+        installation_origin="https://example.apigateway.us-ashburn-1.oci.customer-oci.com",
+        provider_origin="https://idcs-example.identity.oraclecloud.com",
+        wire_issuer="https://identity.oraclecloud.com/",
+        domain_claim="idcs-example",
+        corporate_idp="example",
+        group=target.group,
+        client_id="example",
+    )
+    attempt, cookie = HostedOidcAttempts(engine, target, binding).begin()
+    with pytest.raises(ValueError, match="INVALID"):
+        HostedOidcAttempts(engine, target, binding).consume(attempt.state, "x" * 43)
+
+    # Each callback opens its own transaction and holds no process-local coordination.
+    def redeem(_):
+        try:
+            return (
+                HostedOidcAttempts(engine, target, binding).consume(attempt.state, cookie)
+                == attempt
+            )
+        except ValueError as error:
+            assert str(error) == "OIDC_ATTEMPT_INVALID"
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(redeem, range(2))) == [False, True]
+
+
+# Failed or uncertain dispatch survives API rollback. A stale reconciler cannot release a new hold.
+def check_enrollment_hold(engine):
+    from otm.storage.enrollment_hold import EnrollmentHold
+
+    first = EnrollmentHold(engine, "a" * 64)
+    second = EnrollmentHold(engine, "a" * 64)
+    assert not first.exists()
+    first.touch(mode=0o600, exist_ok=False)
+    assert second.exists()
+    with pytest.raises(FileExistsError):
+        second.touch(mode=0o600, exist_ok=False)
+    assert second.read_text() is None
+    first.write_text("add")
+    assert second.read_text() == "add"
+    second.unlink()
+    second.touch(mode=0o600, exist_ok=False)
+    with pytest.raises(ValueError, match="CHANGED"):
+        first.unlink()
+    with pytest.raises(ValueError, match="CHANGED"):
+        first.write_text("remove")
+    second.unlink()
+
+
+# Authenticate through the release role with its actual restricted grants, never the fixture owner.
+def check_release_sign_in(owner, api, factors, tmp_path):
+    environment = "staging"
+    config = Path(__file__).resolve().parents[1] / "config"
+    path = tmp_path / "application.toml"
+    path.write_text(
+        (config / f"{environment}.application.toml").read_text()
+        + '\n[recovery_console]\nallowed_cidrs=["198.51.100.0/24"]\n'
+    )
+    policy = load_settings(config / "application.toml").local_auth.model_copy(
+        update={"workspace_id": "hosted-" + uuid4().hex, "issuer": "urn:otm:hosted:" + uuid4().hex}
+    )
+    settings = load_settings(path).model_copy(update={"local_auth": policy})
+    now = datetime.now(UTC)
+    clock = Mock(return_value=now)
+    custody = FakeMfa()
+    repository = SqlLocalAuth(owner, settings, clock)
+    existing, operator = repository.operator_status()
+    seed = pyotp.random_base32()
+    reference = custody.put(seed)
+    step = totp_step(seed, pyotp.TOTP(seed).at(now), now, -1)
+    repository.enroll(factors.verifier, reference, step, operator, existing)
+    clock.return_value = now + timedelta(seconds=30 * (step - int(now.timestamp()) // 30 + 1))
+    frontend = tmp_path / "public"
+    (frontend / "assets").mkdir(parents=True)
+    (frontend / "index.html").write_text("<html>synthetic hosted shell</html>")
+    app = runtime.create_hosted_application(
+        settings, environment, api, custody, frontend=frontend, clock=clock
+    )
+    origin = settings.hosted.public_origin
+    with TestClient(app, base_url=origin) as client:
+        assert client.get("/health/ready").status_code == 200
+        response = client.post(
+            "/api/auth/local/sign-in",
+            json={
+                "username": "recovery-admin",
+                "password": factors.password,
+                "totp_code": pyotp.TOTP(seed).at(clock()),
+            },
+            headers={"origin": origin, "x-otm-request": "1"},
+        )
+        assert response.status_code == 200
+        assert client.get("/api/session").status_code == 200
+        assert client.get("/api/administrators").status_code == 200

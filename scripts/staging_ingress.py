@@ -51,13 +51,18 @@ def require(valid, reason):
 # locked pod template with each routine identity, without authorizing Actions there.
 def database_job(image, role="bootstrap"):
     require(
-        role in ("bootstrap", "otm_api", "otm_worker", "otm_migration"), "database_role"
+        role in ("bootstrap", "otm_api", "otm_worker", "otm_migration", "migrate"), "database_role"
     )
-    name = "otm-database-bootstrap" if role == "bootstrap" else "otm-check-" + role[4:]
+    if role == "bootstrap":
+        name = account = "otm-database-bootstrap"
+    elif role == "migrate":
+        name, account = "otm-migrate", "otm-migration"
+    else:
+        name, account = "otm-check-" + role[4:], role.replace("_", "-")
     namespace = "otm-staging-bootstrap" if role == "bootstrap" else NAMESPACE
     spec = workload(image, "v1")["spec"]["template"]["spec"]
     spec.update(
-        serviceAccountName=name if role == "bootstrap" else role.replace("_", "-"),
+        serviceAccountName=account,
         restartPolicy="Never",
         automountServiceAccountToken=True,
         volumes=[{"name": "binding", "configMap": {"name": "otm-database-binding"}}],
@@ -70,11 +75,10 @@ def database_job(image, role="bootstrap"):
         env=[
             {"name": "OCI_OKE_WORKLOAD_REFRESH_ENABLED", "value": "false"},
             {"name": "OTM_DATABASE_TASK", "value": role},
+            {"name": "OTM_DATABASE_ENVIRONMENT", "value": "staging"},
             {"name": "OCI_RESOURCE_PRINCIPAL_REGION", "value": "us-ashburn-1"},
         ],
-        volumeMounts=[
-            {"name": "binding", "mountPath": "/etc/otm/database", "readOnly": True}
-        ],
+        volumeMounts=[{"name": "binding", "mountPath": "/etc/otm/database", "readOnly": True}],
         resources={
             "requests": {"memory": "256Mi", "cpu": "100m"},
             "limits": {"memory": "512Mi", "cpu": "1"},
@@ -94,10 +98,13 @@ def database_job(image, role="bootstrap"):
 
 # Never reattach to or replace an existing privileged Job. Operator cleanup is required
 # between proofs so a previous success cannot stand in for the requested invocation.
-def provision(binding, ca, image):
-    path = "/apis/batch/v1/namespaces/otm-staging-bootstrap/jobs/otm-database-bootstrap"
+def provision(binding, ca, image, role="bootstrap"):
+    require(role in {"bootstrap", "migrate"}, "database_role")
+    job_spec = database_job(image, role)
+    meta = job_spec["metadata"]
+    path = f"/apis/batch/v1/namespaces/{meta['namespace']}/jobs/{meta['name']}"
     require(kube(binding, ca, path) is None, "database_job_exists")
-    job = kube(binding, ca, path, "PATCH", database_job(image))
+    job = kube(binding, ca, path, "PATCH", job_spec)
     uid = job["metadata"]["uid"]
 
     # Treat failure as terminal and pin observation to the acknowledged Job.
@@ -108,7 +115,26 @@ def provision(binding, ca, image):
         return status.get("succeeded") == 1
 
     observe(lambda: kube(binding, ca, path), completed, "database_job_timeout")
-    print("database_bootstrap=verified", flush=True)
+    if role == "migrate":
+        # Release the fixed Job name only after success. Keep failed Jobs for inspection.
+        kube(
+            binding,
+            ca,
+            path,
+            "DELETE",
+            {
+                "apiVersion": "v1",
+                "kind": "DeleteOptions",
+                "propagationPolicy": "Foreground",
+                "preconditions": {"uid": uid},
+            },
+        )
+        observe(
+            lambda: {"absent": kube(binding, ca, path) is None},
+            lambda v: v["absent"],
+            "migration_cleanup_timeout",
+        )
+    print(f"database_{role}=verified", flush=True)
 
 
 # Build only a non-root static responder. It never reflects headers, request bodies or identifiers.
@@ -177,10 +203,8 @@ def service(binding, compartment):
         == annotations["oci.oraclecloud.com/compartment-id"]
         and annotations[prefix + "internal"] == "true"
         and annotations[prefix + "subnet1"] == binding["subnet"]
-        and annotations["oci.oraclecloud.com/oci-network-security-groups"]
-        == binding["flb_nsg"]
-        and annotations["oci.oraclecloud.com/reserved-private-ips"]
-        == binding["private_ip"]
+        and annotations["oci.oraclecloud.com/oci-network-security-groups"] == binding["flb_nsg"]
+        and annotations["oci.oraclecloud.com/reserved-private-ips"] == binding["private_ip"]
         and ipaddress.IPv4Address(binding["private_ip"]).is_private
         and annotations["oci.oraclecloud.com/load-balancer-type"] == "lb"
         and annotations["oci.oraclecloud.com/security-rule-management-mode"] == "None"
@@ -227,8 +251,7 @@ def verify_claims(claims):
             suffix = "missing" if key not in claims else "mismatch"
             if (
                 key == "job_workflow_ref"
-                and claims.get(key)
-                == prefix + "qualify-staging.yml@" + os.environ["GITHUB_SHA"]
+                and claims.get(key) == prefix + "qualify-staging.yml@" + os.environ["GITHUB_SHA"]
             ):
                 suffix = "pinned_sha"
             raise ScopeError("oidc_" + key + "_" + suffix)
@@ -332,6 +355,150 @@ def observe(read, ready, reason):
     raise ScopeError(reason)
 
 
+# Never send operator traffic through an unexpected listener, selector or network binding.
+def check_service(existing, manifest):
+    require(
+        existing["spec"]["selector"] == LABELS
+        and existing["spec"]["type"] == "LoadBalancer"
+        and existing["spec"]["externalTrafficPolicy"] == "Cluster"
+        and not existing["spec"].get("externalIPs")
+        and all(
+            existing["metadata"]["annotations"].get(k) == v
+            for k, v in manifest["metadata"]["annotations"].items()
+        )
+        and len(existing["spec"]["ports"]) == 1
+        and all(
+            existing["spec"]["ports"][0].get(k) == v
+            for k, v in manifest["spec"]["ports"][0].items()
+        ),
+        "service_changed",
+    )
+
+
+# Run the same signed image on both replicas. Secret values come only from workload identity.
+def api_manifest(image):
+    obj = workload(image, "v1")
+    labels = {**LABELS, "otm.io/release": "api"}
+    obj["metadata"].update(name="otm-api", labels=labels)
+    spec = obj["spec"]
+    spec["selector"]["matchLabels"] = labels
+    spec["template"]["metadata"]["labels"] = labels
+    pod = spec["template"]["spec"]
+    pod.update(
+        serviceAccountName="otm-api",
+        automountServiceAccountToken=True,
+        terminationGracePeriodSeconds=110,
+        volumes=[
+            {"name": name, "configMap": {"name": f"otm-{name}-binding"}}
+            for name in ("database", "api")
+        ],
+        topologySpreadConstraints=[
+            dict(
+                maxSkew=1,
+                topologyKey="kubernetes.io/hostname",
+                whenUnsatisfiable="DoNotSchedule",
+                labelSelector={"matchLabels": labels},
+            )
+        ],
+    )
+    c = pod["containers"][0]
+    c.update(
+        name="api",
+        command=[
+            "python",
+            "-I",
+            "-B",
+            "-m",
+            "otm.hosted_runtime",
+            "api",
+            "--config",
+            "/etc/otm/api/application.toml",
+            "--expected-environment",
+            "staging",
+        ],
+        volumeMounts=[
+            dict(name=name, mountPath="/etc/otm/" + name, readOnly=True)
+            for name in ("database", "api")
+        ],
+        env=[
+            dict(name="OCI_OKE_WORKLOAD_REFRESH_ENABLED", value="false"),
+            dict(name="OCI_RESOURCE_PRINCIPAL_REGION", value="us-ashburn-1"),
+            dict(name="OTM_HOSTED_LOGIN_FILE", value="/etc/otm/api/login.json"),
+        ]
+        + [
+            dict(name=name, valueFrom={"configMapKeyRef": {"name": "otm-api-binding", "key": name}})
+            for name in (
+                "OTM_MFA_SECRET_OCID",
+                "OTM_APPLICATION_VAULT_OCID",
+                "OTM_APPLICATION_VAULT_COMPARTMENT_OCID",
+            )
+        ],
+        resources={
+            "requests": {"cpu": "100m", "memory": "384Mi"},
+            "limits": {"cpu": "1", "memory": "1Gi"},
+        },
+        livenessProbe={
+            "httpGet": {"path": "/health/live", "port": "http"},
+            "initialDelaySeconds": 60,
+            "timeoutSeconds": 5,
+        },
+    )
+    c["readinessProbe"].update(timeoutSeconds=5, periodSeconds=10)
+    return obj
+
+
+# Fail closed on a retained migration, service drift or a different Deployment owner.
+def deploy_application(binding, ca, manifest, image):
+    existing = kube(binding, ca, SERVICE)
+    require(existing is not None, "service_missing")
+    check_service(existing, manifest)
+    require(
+        [r.get("ip") for r in existing.get("status", {}).get("loadBalancer", {}).get("ingress", [])]
+        == [binding["private_ip"]],
+        "service_address",
+    )
+    path = f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments/otm-api"
+    current = kube(binding, ca, path)
+    obj = api_manifest(image)
+    if current:
+        require(
+            current["spec"]["selector"] == obj["spec"]["selector"]
+            and current["spec"]["template"]["spec"].get("serviceAccountName") == "otm-api",
+            "foreign_api",
+        )
+        obj["metadata"]["resourceVersion"] = current["metadata"]["resourceVersion"]
+    provision(binding, ca, image, "migrate")
+    refreshed = kube(binding, ca, SERVICE)
+    require(
+        refreshed and refreshed["metadata"]["uid"] == existing["metadata"]["uid"],
+        "service_replaced",
+    )
+    check_service(refreshed, manifest)
+    require(
+        refreshed["status"]["loadBalancer"]["ingress"]
+        == existing["status"]["loadBalancer"]["ingress"],
+        "service_address",
+    )
+    applied = kube(binding, ca, path, "PATCH", obj)
+
+    # Observe only the exact acknowledged generation and digest.
+    def ready(v):
+        require(
+            v["metadata"]["uid"] == applied["metadata"]["uid"]
+            and v["metadata"]["generation"] == applied["metadata"]["generation"],
+            "api_replaced",
+        )
+        containers = v["spec"]["template"]["spec"]["containers"]
+        require(len(containers) == 1 and containers[0]["image"] == image, "api_image")
+        status = v.get("status", {})
+        return status.get("observedGeneration") == v["metadata"]["generation"] and all(
+            status.get(k) == 2 for k in ("updatedReplicas", "availableReplicas", "replicas")
+        )
+
+    observe(lambda: kube(binding, ca, path), ready, "api_rollout_timeout")
+    print("api_rollout=verified", flush=True)
+
+
 # Verify controller assignment and rollout status independently; retain the Service across cleanup.
 def deploy(binding, ca, manifest, mode, image):
     current = kube(binding, ca, DEPLOYMENT)
@@ -360,22 +527,7 @@ def deploy(binding, ca, manifest, mode, image):
     existing = kube(binding, ca, SERVICE)
     if existing is None:
         existing = kube(binding, ca, SERVICE, "PATCH", manifest)
-    require(
-        existing["spec"]["selector"] == LABELS
-        and existing["spec"]["type"] == "LoadBalancer"
-        and existing["spec"]["externalTrafficPolicy"] == "Cluster"
-        and not existing["spec"].get("externalIPs")
-        and all(
-            existing["metadata"]["annotations"].get(k) == v
-            for k, v in manifest["metadata"]["annotations"].items()
-        )
-        and len(existing["spec"]["ports"]) == 1
-        and all(
-            existing["spec"]["ports"][0].get(k) == v
-            for k, v in manifest["spec"]["ports"][0].items()
-        ),
-        "service_changed",
-    )
+    check_service(existing, manifest)
     obj = workload(image, "v2" if mode == "upgrade-probe" else "v1")
     if current:
         obj["metadata"]["resourceVersion"] = current["metadata"]["resourceVersion"]
@@ -384,8 +536,7 @@ def deploy(binding, ca, manifest, mode, image):
         lambda: kube(binding, ca, DEPLOYMENT),
         lambda v: (
             v["metadata"]["uid"] == applied["metadata"]["uid"]
-            and v.get("status", {}).get("observedGeneration")
-            == applied["metadata"]["generation"]
+            and v.get("status", {}).get("observedGeneration") == applied["metadata"]["generation"]
             and all(
                 v["status"].get(k) == 2
                 for k in ["updatedReplicas", "availableReplicas", "replicas"]
@@ -399,8 +550,7 @@ def deploy(binding, ca, manifest, mode, image):
             v["metadata"]["uid"] == existing["metadata"]["uid"]
             and v["spec"] == existing["spec"]
             and [
-                r.get("ip")
-                for r in v.get("status", {}).get("loadBalancer", {}).get("ingress", [])
+                r.get("ip") for r in v.get("status", {}).get("loadBalancer", {}).get("ingress", [])
             ]
             == [binding["private_ip"]]
         ),
@@ -454,9 +604,7 @@ def cleanup(net, nsg, marker, expected=None):
     if ids:
         net.remove_network_security_group_security_rules(
             nsg,
-            oci.core.models.RemoveNetworkSecurityGroupSecurityRulesDetails(
-                security_rule_ids=ids
-            ),
+            oci.core.models.RemoveNetworkSecurityGroupSecurityRulesDetails(security_rule_ids=ids),
         )
         observe(
             lambda: {"ids": owned_rules(net, nsg, marker)},
@@ -503,9 +651,7 @@ def admit(net, nsg, marker):
 # Freeze the RPST so the SDK cannot transparently refresh and resend a 401 mutation.
 def client_options(credentials):
     token = Path(credentials["OCI_RESOURCE_PRINCIPAL_RPST"]).read_text()
-    key = oci.signer.load_private_key_from_file(
-        credentials["OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM"]
-    )
+    key = oci.signer.load_private_key_from_file(credentials["OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM"])
     return {
         "signer": oci.auth.signers.SecurityTokenSigner(token, key),
         "log_requests": False,
@@ -534,9 +680,7 @@ def clients(directory, inputs, values, binding):
     print("stage=nsg_read", flush=True)
     group = retry_refresh_read(
         lambda: net.get_network_security_group(binding["deployment_nsg"]),
-        lambda: require(
-            binding["deployment_nsg"] in cl.endpoint_config.nsg_ids, "deployment_nsg"
-        ),
+        lambda: require(binding["deployment_nsg"] in cl.endpoint_config.nsg_ids, "deployment_nsg"),
     ).data
     require(
         cl.name == "otm-staging"
@@ -566,9 +710,7 @@ def connected(endpoint):
 # Require the independent hosted runner to be denied before sending any HTTP requests.
 def verify_perimeter(host):
     require(
-        re.fullmatch(
-            r"[a-z0-9-]+\.apigateway\.us-ashburn-1\.oci\.customer-oci\.com", host
-        ),
+        re.fullmatch(r"[a-z0-9-]+\.apigateway\.us-ashburn-1\.oci\.customer-oci\.com", host),
         "gateway_hostname",
     )
     address = socket.gethostbyname(host)
@@ -625,6 +767,7 @@ def run(values):
             "remove-probe",
             "close-admission",
             "bootstrap-database",
+            "deploy-application",
         },
         "mode",
     )
@@ -640,17 +783,14 @@ def run(values):
     if mode in {"deploy-probe", "upgrade-probe"}:
         verify_perimeter(binding["hostname"])
         print("stage=verify_release", flush=True)
-        report = verify_run(
-            repository=REPOSITORY, run_id=BUILD, staging_fingerprint=FINGERPRINT
-        )
+        report = verify_run(repository=REPOSITORY, run_id=BUILD, staging_fingerprint=FINGERPRINT)
         require(report["staging_eligibility"] == "eligible", "eligibility")
         image = "ghcr.io/" + REPOSITORY + "@" + report["image_digest"]
-    if mode == "bootstrap-database":
+    if mode in {"bootstrap-database", "deploy-application"}:
         build = values["OTM_DATABASE_BUILD"]
         fingerprint = values["OTM_DATABASE_FINGERPRINT"]
         require(
-            re.fullmatch(r"[1-9][0-9]{0,19}", build)
-            and re.fullmatch("[0-9a-f]{64}", fingerprint),
+            re.fullmatch(r"[1-9][0-9]{0,19}", build) and re.fullmatch("[0-9a-f]{64}", fingerprint),
             "database_release",
         )
         report = verify_run(
@@ -670,9 +810,7 @@ def run(values):
             cleanup(net, nsg, marker)
             return
         print("stage=issuer_keys", flush=True)
-        binding["issuer_keys"] = infra.request_json(ISSUER + "/.well-known/jwks", {})[
-            "keys"
-        ]
+        binding["issuer_keys"] = infra.request_json(ISSUER + "/.well-known/jwks", {})["keys"]
         ca = folder / "cluster.pem"
         ca.write_bytes(base64.b64decode(binding["ca"], validate=True))
         # Signal the fallback step before egress, including interruption during the first write.
@@ -688,6 +826,8 @@ def run(values):
             print("stage=workload", flush=True)
             if mode == "bootstrap-database":
                 provision(binding, ca, image)
+            elif mode == "deploy-application":
+                deploy_application(binding, ca, manifest, image)
             else:
                 deploy(binding, ca, manifest, mode, image)
         finally:

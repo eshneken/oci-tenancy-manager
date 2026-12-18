@@ -52,7 +52,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Employee offboarding with OCI associations](real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — reviewed child actions, partial completion and operator recovery.
 - [Hosted administrator runbooks](hosted-administration.md) — design-stage application, infrastructure, combined/settings updates and backup/restore procedures; implementation and staging walkthrough required before live use
 - [Terraform state bootstrap](terraform-state-bootstrap.md) — operator setup, [exchange rollover](terraform-state-bootstrap.md#github-exchange-client-rollout), [GitHub identity policy ownership](terraform-state-bootstrap.md#domain-owned-github-identity-policy), [named development workflow subject](terraform-state-bootstrap.md#named-development-workflow-subject), [runtime application policy delegation](terraform-state-bootstrap.md#runtime-application-policy-delegation), and [hosted reader-policy permissions](terraform-state-bootstrap.md#hosted-reader-policy-writes)
-- [Staging pgAdmin access](staging-pgadmin.md) — Bastion, TLS and [pre-migration inspection grants](staging-pgadmin.md#database-bootstrap-checklist).
+- [Staging pgAdmin access](staging-pgadmin.md) — Bastion SSH readiness, TLS and [pre-migration inspection grants](staging-pgadmin.md#database-bootstrap-checklist).
 - [Network foundation](network-foundation.md) — subnet/routing/NSG source, private shared-input rendering and platform initialization; OKE/managed PostgreSQL and optional [held managed ingress](managed-ingress.md) source; live qualification pending
 - [Enhanced OKE and worker bootstrap](oke-foundation.md) — source-restricted public API, private E5 node/pod bindings, optional cloud-init via protected Environment variables and pending Falcon AMD64 qualification
 - [OKE traffic matrix](oke-network-traffic.md) — explicit control/CNI/DNS/egress rules, private FLB default and optional backend/health rules and pending job-specific admission
@@ -103,7 +103,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Hosted Kubernetes workload bundle](kubernetes-workloads.md) and [internal organization receiver](kubernetes-workloads.md#internal-organization-receiver) — disabled API/worker/migration manifests, immutable settings, credential references and strict schema checks; startup mechanics implemented; hosted composition/activation pending.
 
-- [Hosted startup](hosted-startup.md) — explicit TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](hosted-startup.md#api-and-worker-composition), and [initial organization setup](hosted-startup.md#initial-organization-mapping-and-import).
+- [Hosted startup](hosted-startup.md) — [private settings review](hosted-startup.md#review-the-settings-before-release), TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](hosted-startup.md#api-and-worker-composition), and [initial organization setup](hosted-startup.md#initial-organization-mapping-and-import).
 
 - [Schema-changing release maintenance](hosted-administration.md#schema-changing-application-release) — approved V1 drain/migrate/start/reopen procedure; unchanged-schema releases roll normally.
 

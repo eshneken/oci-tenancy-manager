@@ -224,3 +224,52 @@ def test_onboarding_boundary_validates_commands_and_suppresses_provider_diagnost
             assert denied.json() == {"code": code}
     with pytest.raises(ValueError):
         create_app(service, browser, administrators=Mock(), corporate_administrators=onboarding)
+
+
+# The two replicas must share no in-memory state and a different browser must not redeem a code.
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_hosted_attempt_replicas(pilot, binding, environment):
+    from unittest.mock import MagicMock
+
+    from otm.auth.corporate_browser import HostedOidcAttempts
+
+    sessions, _, login = pilot
+    target = sessions.corporate.target.model_copy(update={"environment": environment})
+    sessions.corporate.target = target
+    oidc = binding.model_copy(
+        update={
+            "installation_origin": "https://example.apigateway.us-ashburn-1.oci.customer-oci.com",
+            "provider_origin": "https://idcs-example.identity.oraclecloud.com",
+            "domain_claim": "idcs-example",
+            "wire_issuer": "https://identity.oraclecloud.com/",
+        }
+    )
+    engine = MagicMock()
+    db = engine.begin.return_value.__enter__.return_value
+    db.scalar.return_value = 0
+    first = HostedOidcAttempts(engine, target, oidc)
+    second = HostedOidcAttempts(engine, target, oidc)
+    material, browser = first.begin()
+    row = db.execute.call_args.args[1]
+    assert material.verifier.get_secret_value().encode() not in row["sealed"]
+    db.scalar.return_value = row["sealed"]
+    assert second.consume(material.state, browser) == material
+    assert db.scalar.call_args.args[1]["binding"] == row["binding"]
+    db.scalar.return_value = None
+    with pytest.raises(ValueError, match="INVALID"):
+        second.consume(material.state, "a" * 43)
+    assert db.scalar.call_args.args[1]["binding"] != row["binding"]
+    with pytest.raises(ValueError, match="INVALID"):
+        second.consume(material.state, "")
+    db.scalar.return_value = 128
+    with pytest.raises(ValueError, match="BUSY"):
+        first.begin()
+    with pytest.raises(ValueError, match="TARGET"):
+        HostedOidcAttempts(engine, target, binding)
+    login.exchange.binding = oidc
+    boundary = BrowserSettings(public_origin=oidc.installation_origin)
+    with pytest.raises(ValueError, match="QUALIFIED"):
+        create_app(sessions, boundary, corporate_sign_in=login)
+    create_app(
+        sessions, boundary, corporate_sign_in=CorporateSignIn(first, login.exchange, login.issuer)
+    )

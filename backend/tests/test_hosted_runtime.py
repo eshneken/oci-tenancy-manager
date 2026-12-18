@@ -694,3 +694,170 @@ def test_feed_rejects_invalid_pod_address(hosted, monkeypatch, address):
         assert runtime.main(args) == 1
         engine.assert_not_called()
         serve.assert_not_called()
+
+
+# A staged browser can start sign-in without receiving the client secret or contacting Vault.
+def test_staging_login_composition(hosted, tmp_path, monkeypatch):
+    origin = "https://example.apigateway.us-ashburn-1.oci.customer-oci.com"
+    raw = hosted.settings.model_dump()
+    raw["notifications"]["application_origin"] = raw["hosted"]["public_origin"] = origin
+    raw.update(
+        provider_mode="oci",
+        oci=dict(
+            tenancy_ocid="ocid1.tenancy.oc1..example",
+            region="us-ashburn-1",
+            auth_method="oke_workload_identity",
+        ),
+    )
+    settings = ApplicationSettings.model_validate(raw)
+    login = runtime.HostedLogin(
+        target=dict(
+            environment="staging",
+            workspace=settings.local_auth.workspace_id,
+            domain="ocid1.domain.oc1..example",
+            issuer="urn:otm:staging:sso",
+            app="a" * 32,
+            group="b" * 32,
+            oidc_client_id="example",
+        ),
+        oidc=dict(
+            provider_origin="https://idcs-example.identity.oraclecloud.com",
+            installation_origin=origin,
+            wire_issuer="https://identity.oraclecloud.com/",
+            client_id="example",
+            domain_claim="idcs-example",
+            corporate_idp="test",
+            group="b" * 32,
+        ),
+        client_secret_id="ocid1.vaultsecret.oc1.iad.example",
+    )
+    vault = Mock()
+    mfa = Mock(secret_ocid=MFA_FIXTURE)
+    with (
+        patch.object(runtime, "database_ready", return_value=True),
+        patch.object(runtime, "discovery_from_identity"),
+        patch.object(runtime, "hosted_enrollment", return_value=None),
+        patch.object(runtime, "create_app", wraps=runtime.create_app) as build,
+    ):
+        runtime.create_hosted_application(
+            settings,
+            "staging",
+            hosted.engine,
+            mfa,
+            frontend=hosted.frontend,
+            identity=Mock(),
+            corporate=login,
+            vault=vault,
+        )
+        assert build.call_args.kwargs["organization"] is None
+        assert build.call_args.kwargs["audit_export"] is None
+        sign_in = build.call_args.kwargs["corporate_sign_in"]
+        assert sign_in.attempts.target == login.target
+        vault.current.assert_not_called()
+        sign_in.exchange.secret()
+        assert vault.current.call_args.args == (login.client_secret_id,)
+        vault.current.call_args.kwargs["guard"]()
+        with pytest.raises(RuntimeError, match="STARTUP_FAILED"):
+            runtime.create_hosted_application(
+                settings,
+                "staging",
+                hosted.engine,
+                mfa,
+                frontend=hosted.frontend,
+                identity=Mock(),
+                corporate=login,
+            )
+
+    binding = tmp_path / "login.json"
+    binding.write_text(login.model_dump_json())
+    monkeypatch.setenv("OTM_HOSTED_LOGIN_FILE", str(binding))
+    monkeypatch.setenv("OTM_APPLICATION_VAULT_OCID", "ocid1.vault.oc1.iad.synthetic")
+    monkeypatch.setenv("OTM_APPLICATION_VAULT_COMPARTMENT_OCID", "ocid1.compartment.oc1..synthetic")
+    monkeypatch.setenv("OTM_MFA_SECRET_OCID", MFA_FIXTURE)
+    with (
+        patch.object(runtime, "platform_identity") as identity,
+        patch.object(runtime, "configured_vault_reader", return_value=vault),
+        patch.object(runtime, "workload_api_engine") as engine,
+        patch.object(runtime, "create_hosted_application") as app,
+    ):
+        monkeypatch.setenv("OTM_DATABASE_URL", "unexpected")
+        with pytest.raises(ValueError, match="DATABASE_SOURCE_CONFLICT"):
+            runtime.compose_oci_api(settings, "staging")
+        engine.assert_not_called()
+        monkeypatch.delenv("OTM_DATABASE_URL")
+        runtime.compose_oci_api(settings, "staging")
+        engine.assert_called_once_with(
+            identity.return_value.signer, settings.hosted.database_pool_size, "staging"
+        )
+        assert app.call_args.kwargs["corporate"] == login
+        assert app.call_args.args[2] == engine.return_value
+
+
+# A stale replica may neither change a recorded direction nor clear a new reservation.
+def test_hosted_enrollment_reservation_ownership():
+    from unittest.mock import MagicMock
+
+    from otm.storage.enrollment_hold import EnrollmentHold
+
+    engine = MagicMock()
+    db = engine.begin.return_value.__enter__.return_value
+    reader = engine.connect.return_value.__enter__.return_value
+    first = EnrollmentHold(engine, "a" * 64)
+    second = EnrollmentHold(engine, first.key)
+    with pytest.raises(ValueError, match="EXCLUSIVE"):
+        first.touch(mode=0o600, exist_ok=True)
+    db.scalar.side_effect = [True, False, True, False, False, True]
+    first.touch(mode=0o600, exist_ok=False)
+    reader.scalar.return_value = True
+    assert second.exists()
+    with pytest.raises(FileExistsError):
+        second.touch(mode=0o600, exist_ok=False)
+    first.write_text("add")
+    with pytest.raises(ValueError, match="RESERVATION_CHANGED"):
+        first.write_text("remove")
+    with pytest.raises(ValueError, match="RESERVATION_CHANGED"):
+        second.unlink()
+    assert db.scalar.call_args.args[1]["owner"] != first.owner
+    reader.execute.return_value.one.return_value = (first.owner, "add")
+    assert second.read_text() == "add"
+    second.unlink()
+    assert db.scalar.call_args.args[1] == {"key": first.key, "owner": first.owner}
+
+
+# Target, revision and inspection rights must all be valid in the migration transaction.
+@pytest.mark.parametrize("fault", [None, "environment", "owner", "revision", "grants"])
+def test_release_transaction(fault):
+    engine = MagicMock()
+    connection = engine.begin.return_value.__enter__.return_value
+    connection.scalar.side_effect = [True, True, fault != "owner", fault != "grants"]
+    revision = database.ScriptDirectory.from_config(
+        database.migration_configuration()
+    ).get_current_head()
+    connection.exec_driver_sql.return_value.scalars.return_value.all.return_value = (
+        ["previous"] if fault == "revision" else [revision]
+    )
+    environment = "development" if fault == "environment" else "staging"
+    with patch.object(database.command, "upgrade") as upgrade:
+        if fault:
+            with pytest.raises(ValueError, match="ENVIRONMENT|TARGET|HEAD|ACCESS"):
+                database.migrate_database(
+                    engine, release_inspector="inspector", environment=environment
+                )
+            assert engine.begin.return_value.__exit__.call_args.args[0] is ValueError
+        else:
+            assert (
+                database.migrate_database(
+                    engine, release_inspector="inspector", environment=environment
+                )
+                == revision
+            )
+            assert connection.scalar.call_args.args[1] == {"inspector": "inspector"}
+        if fault in ("owner", "environment"):
+            upgrade.assert_not_called()
+            connection.exec_driver_sql.assert_not_called()
+        else:
+            upgrade.assert_called_once()
+            assert upgrade.call_args.args[0].attributes["connection"] is connection
+            assert connection.scalar.call_args_list[2].args[1] == {
+                "expected_database": "otm_staging"
+            }

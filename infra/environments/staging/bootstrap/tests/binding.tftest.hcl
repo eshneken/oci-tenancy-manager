@@ -430,3 +430,396 @@ run "reject_foreign_database_admin" {
 
   expect_failures = [data.oci_vault_secret.database_administrator]
 }
+
+run "no_login_before_gateway" {
+  command = plan
+  assert {
+    condition     = length(module.staging_login) == 0
+    error_message = "No registration without an explicitly selected staging gateway."
+  }
+}
+
+run "login_verified" {
+  command = plan
+  variables {
+    staging_login = {
+      domain_id        = "ocid1.domain.oc1..example"
+      gateway_id       = "ocid1.apigateway.oc1.iad.example"
+      corporate_idp_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+  override_module {
+    target = module.staging_login
+  }
+  override_data {
+    target          = data.oci_apigateway_gateway.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.compartment.oc1..syntheticstaging", state = "ACTIVE", display_name = "otm-staging", endpoint_type = "PUBLIC", hostname = "example.apigateway.us-ashburn-1.oci.customer-oci.com" }
+  }
+  override_data {
+    target          = data.oci_identity_domain.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.tenancy.oc1..syntheticstaging", state = "ACTIVE", display_name = "Default", url = "https://idcs-example.identity.oraclecloud.com:443" }
+  }
+  override_data {
+    target          = data.oci_identity_domains_identity_provider.login[0]
+    override_during = plan
+    values          = { enabled = true, id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  }
+}
+
+run "login_wrong_gateway" {
+  command = plan
+  variables {
+    staging_login = {
+      domain_id        = "ocid1.domain.oc1..example"
+      gateway_id       = "ocid1.apigateway.oc1.iad.example"
+      corporate_idp_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+  override_module {
+    target = module.staging_login
+  }
+  override_data {
+    target          = data.oci_apigateway_gateway.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.compartment.oc1..other", state = "ACTIVE", display_name = "otm-staging", endpoint_type = "PUBLIC", hostname = "example.apigateway.us-ashburn-1.oci.customer-oci.com" }
+  }
+  override_data {
+    target          = data.oci_identity_domain.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.tenancy.oc1..syntheticstaging", state = "ACTIVE", display_name = "Default", url = "https://idcs-example.identity.oraclecloud.com:443" }
+  }
+  override_data {
+    target          = data.oci_identity_domains_identity_provider.login[0]
+    override_during = plan
+    values          = { enabled = true, id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  }
+  expect_failures = [data.oci_apigateway_gateway.login]
+}
+
+run "login_wrong_domain" {
+  command = plan
+  variables {
+    staging_login = {
+      domain_id        = "ocid1.domain.oc1..example"
+      gateway_id       = "ocid1.apigateway.oc1.iad.example"
+      corporate_idp_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+  override_module {
+    target = module.staging_login
+  }
+  override_data {
+    target          = data.oci_apigateway_gateway.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.compartment.oc1..syntheticstaging", state = "ACTIVE", display_name = "otm-staging", endpoint_type = "PUBLIC", hostname = "example.apigateway.us-ashburn-1.oci.customer-oci.com" }
+  }
+  override_data {
+    target          = data.oci_identity_domain.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.tenancy.oc1..other", state = "ACTIVE", display_name = "Default", url = "https://idcs-example.identity.oraclecloud.com:443" }
+  }
+  override_data {
+    target          = data.oci_identity_domains_identity_provider.login[0]
+    override_during = plan
+    values          = { enabled = true, id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  }
+  expect_failures = [data.oci_identity_domain.login]
+}
+
+run "login_disabled_provider" {
+  command = plan
+  variables {
+    staging_login = {
+      domain_id        = "ocid1.domain.oc1..example"
+      gateway_id       = "ocid1.apigateway.oc1.iad.example"
+      corporate_idp_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+  override_module {
+    target = module.staging_login
+  }
+  override_data {
+    target          = data.oci_apigateway_gateway.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.compartment.oc1..syntheticstaging", state = "ACTIVE", display_name = "otm-staging", endpoint_type = "PUBLIC", hostname = "example.apigateway.us-ashburn-1.oci.customer-oci.com" }
+  }
+  override_data {
+    target          = data.oci_identity_domain.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.tenancy.oc1..syntheticstaging", state = "ACTIVE", display_name = "Default", url = "https://idcs-example.identity.oraclecloud.com:443" }
+  }
+  override_data {
+    target          = data.oci_identity_domains_identity_provider.login[0]
+    override_during = plan
+    values          = { enabled = false, id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  }
+  expect_failures = [data.oci_identity_domains_identity_provider.login]
+}
+
+run "application_bound" {
+  command = plan
+  variables {
+    staging_login = {
+      domain_id        = "ocid1.domain.oc1..example"
+      gateway_id       = "ocid1.apigateway.oc1.iad.example"
+      corporate_idp_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+    application_login = {
+      vault_id  = "ocid1.vault.oc1.iad.synthetic.application"
+      client_id = "ocid1.vaultsecret.oc1.iad.client"
+      mfa_id    = "ocid1.vaultsecret.oc1.iad.mfa"
+    }
+    database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding"
+    database_workloads = {
+      cluster_id        = "ocid1.cluster.oc1.iad.synthetic"
+      key_id            = "ocid1.key.oc1.iad.synthetic"
+      administrator_id  = "ocid1.vaultsecret.oc1.iad.synthetic"
+      bootstrap_enabled = false
+    }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_kms_vault.database_provisioning[0]
+    values          = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-database-provisioning", state = "ACTIVE" }
+  }
+
+  override_data {
+    override_during = plan
+    target          = data.oci_vault_secret.database_administrator[0]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.synthetic", secret_name = "otm-staging-database-admin", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging", vault_id = "ocid1.vault.oc1.iad.synthetic.binding", key_id = "ocid1.key.oc1.iad.synthetic" }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_containerengine_cluster.database_target[0]
+    values          = { id = "ocid1.cluster.oc1.iad.synthetic", name = "otm-staging", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["api"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.api" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["worker"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.worker" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["migration"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.migration" }
+  }
+
+  override_module {
+    target = module.staging_login
+  }
+  override_data {
+    target          = data.oci_apigateway_gateway.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.compartment.oc1..syntheticstaging", state = "ACTIVE", display_name = "otm-staging", endpoint_type = "PUBLIC", hostname = "example.apigateway.us-ashburn-1.oci.customer-oci.com" }
+  }
+  override_data {
+    target          = data.oci_identity_domain.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.tenancy.oc1..syntheticstaging", state = "ACTIVE", display_name = "Default", url = "https://idcs-example.identity.oraclecloud.com:443" }
+  }
+  override_data {
+    target          = data.oci_identity_domains_identity_provider.login[0]
+    override_during = plan
+    values          = { enabled = true, id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  }
+  override_data {
+    target          = data.oci_kms_vault.login[0]
+    override_during = plan
+    values          = { id = "ocid1.vault.oc1.iad.synthetic.application", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-application-secrets", state = "ACTIVE" }
+  }
+  override_data {
+    target          = data.oci_vault_secret.login["client"]
+    override_during = plan
+    values          = { id = "ocid1.vaultsecret.oc1.iad.client", vault_id = "ocid1.vault.oc1.iad.synthetic.application", compartment_id = "ocid1.compartment.oc1..syntheticstaging", secret_name = "otm-staging-sso-client", state = "ACTIVE" }
+  }
+  override_data {
+    target          = data.oci_vault_secret.login["mfa"]
+    override_during = plan
+    values          = { id = "ocid1.vaultsecret.oc1.iad.mfa", vault_id = "ocid1.vault.oc1.iad.synthetic.application", compartment_id = "ocid1.compartment.oc1..syntheticstaging", secret_name = "otm-staging-recovery-mfa", state = "ACTIVE" }
+  }
+}
+
+run "reject_wrong_login_custody" {
+  command = plan
+  variables {
+    staging_login = {
+      domain_id        = "ocid1.domain.oc1..example"
+      gateway_id       = "ocid1.apigateway.oc1.iad.example"
+      corporate_idp_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+    application_login = {
+      vault_id  = "ocid1.vault.oc1.iad.synthetic.application"
+      client_id = "ocid1.vaultsecret.oc1.iad.client"
+      mfa_id    = "ocid1.vaultsecret.oc1.iad.mfa"
+    }
+    database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding"
+    database_workloads = {
+      cluster_id        = "ocid1.cluster.oc1.iad.synthetic"
+      key_id            = "ocid1.key.oc1.iad.synthetic"
+      administrator_id  = "ocid1.vaultsecret.oc1.iad.synthetic"
+      bootstrap_enabled = false
+    }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_kms_vault.database_provisioning[0]
+    values          = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-database-provisioning", state = "ACTIVE" }
+  }
+
+  override_data {
+    override_during = plan
+    target          = data.oci_vault_secret.database_administrator[0]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.synthetic", secret_name = "otm-staging-database-admin", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging", vault_id = "ocid1.vault.oc1.iad.synthetic.binding", key_id = "ocid1.key.oc1.iad.synthetic" }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_containerengine_cluster.database_target[0]
+    values          = { id = "ocid1.cluster.oc1.iad.synthetic", name = "otm-staging", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["api"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.api" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["worker"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.worker" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["migration"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.migration" }
+  }
+
+  override_module {
+    target = module.staging_login
+  }
+  override_data {
+    target          = data.oci_apigateway_gateway.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.compartment.oc1..syntheticstaging", state = "ACTIVE", display_name = "otm-staging", endpoint_type = "PUBLIC", hostname = "example.apigateway.us-ashburn-1.oci.customer-oci.com" }
+  }
+  override_data {
+    target          = data.oci_identity_domain.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.tenancy.oc1..syntheticstaging", state = "ACTIVE", display_name = "Default", url = "https://idcs-example.identity.oraclecloud.com:443" }
+  }
+  override_data {
+    target          = data.oci_identity_domains_identity_provider.login[0]
+    override_during = plan
+    values          = { enabled = true, id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  }
+  override_data {
+    target          = data.oci_kms_vault.login[0]
+    override_during = plan
+    values          = { id = "ocid1.vault.oc1.iad.synthetic.application", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-application-secrets", state = "ACTIVE" }
+  }
+  override_data {
+    target          = data.oci_vault_secret.login["client"]
+    override_during = plan
+    values          = { id = "ocid1.vaultsecret.oc1.iad.client", vault_id = "ocid1.vault.oc1.iad.synthetic.other", compartment_id = "ocid1.compartment.oc1..syntheticstaging", secret_name = "otm-staging-foreign", state = "ACTIVE" }
+  }
+  override_data {
+    target          = data.oci_vault_secret.login["mfa"]
+    override_during = plan
+    values          = { id = "ocid1.vaultsecret.oc1.iad.mfa", vault_id = "ocid1.vault.oc1.iad.synthetic.application", compartment_id = "ocid1.compartment.oc1..syntheticstaging", secret_name = "otm-staging-recovery-mfa", state = "ACTIVE" }
+  }
+  expect_failures = [data.oci_vault_secret.login]
+}
+
+run "reject_privileged_bootstrap" {
+  command = plan
+  variables {
+    staging_login = {
+      domain_id        = "ocid1.domain.oc1..example"
+      gateway_id       = "ocid1.apigateway.oc1.iad.example"
+      corporate_idp_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+    application_login = {
+      vault_id  = "ocid1.vault.oc1.iad.synthetic.application"
+      client_id = "ocid1.vaultsecret.oc1.iad.client"
+      mfa_id    = "ocid1.vaultsecret.oc1.iad.mfa"
+    }
+    database_provisioning_vault_ocid = "ocid1.vault.oc1.iad.synthetic.binding"
+    database_workloads = {
+      cluster_id        = "ocid1.cluster.oc1.iad.synthetic"
+      key_id            = "ocid1.key.oc1.iad.synthetic"
+      administrator_id  = "ocid1.vaultsecret.oc1.iad.synthetic"
+      bootstrap_enabled = true
+    }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_kms_vault.database_provisioning[0]
+    values          = { id = "ocid1.vault.oc1.iad.synthetic.binding", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-database-provisioning", state = "ACTIVE" }
+  }
+
+  override_data {
+    override_during = plan
+    target          = data.oci_vault_secret.database_administrator[0]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.synthetic", secret_name = "otm-staging-database-admin", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging", vault_id = "ocid1.vault.oc1.iad.synthetic.binding", key_id = "ocid1.key.oc1.iad.synthetic" }
+  }
+  override_data {
+    override_during = plan
+    target          = data.oci_containerengine_cluster.database_target[0]
+    values          = { id = "ocid1.cluster.oc1.iad.synthetic", name = "otm-staging", state = "ACTIVE", compartment_id = "ocid1.compartment.oc1..syntheticstaging" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["api"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.api" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["worker"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.worker" }
+  }
+  override_resource {
+    override_during = plan
+    target          = oci_vault_secret.database_login["migration"]
+    values          = { id = "ocid1.vaultsecret.oc1.iad.migration" }
+  }
+
+  override_module {
+    target = module.staging_login
+  }
+  override_data {
+    target          = data.oci_apigateway_gateway.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.compartment.oc1..syntheticstaging", state = "ACTIVE", display_name = "otm-staging", endpoint_type = "PUBLIC", hostname = "example.apigateway.us-ashburn-1.oci.customer-oci.com" }
+  }
+  override_data {
+    target          = data.oci_identity_domain.login[0]
+    override_during = plan
+    values          = { compartment_id = "ocid1.tenancy.oc1..syntheticstaging", state = "ACTIVE", display_name = "Default", url = "https://idcs-example.identity.oraclecloud.com:443" }
+  }
+  override_data {
+    target          = data.oci_identity_domains_identity_provider.login[0]
+    override_during = plan
+    values          = { enabled = true, id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  }
+  override_data {
+    target          = data.oci_kms_vault.login[0]
+    override_during = plan
+    values          = { id = "ocid1.vault.oc1.iad.synthetic.application", compartment_id = "ocid1.compartment.oc1..syntheticstaging", display_name = "otm-staging-application-secrets", state = "ACTIVE" }
+  }
+  override_data {
+    target          = data.oci_vault_secret.login["client"]
+    override_during = plan
+    values          = { id = "ocid1.vaultsecret.oc1.iad.client", vault_id = "ocid1.vault.oc1.iad.synthetic.application", compartment_id = "ocid1.compartment.oc1..syntheticstaging", secret_name = "otm-staging-sso-client", state = "ACTIVE" }
+  }
+  override_data {
+    target          = data.oci_vault_secret.login["mfa"]
+    override_during = plan
+    values          = { id = "ocid1.vaultsecret.oc1.iad.mfa", vault_id = "ocid1.vault.oc1.iad.synthetic.application", compartment_id = "ocid1.compartment.oc1..syntheticstaging", secret_name = "otm-staging-recovery-mfa", state = "ACTIVE" }
+  }
+  expect_failures = [var.application_login]
+}

@@ -392,7 +392,7 @@ def test_package_constraint_is_bounded(monkeypatch, capsys):
     [
         None,
         "role",
-        "expired",
+        "amd64",
         "repository",
         "severity",
         "package",
@@ -404,13 +404,11 @@ def test_package_constraint_is_bounded(monkeypatch, capsys):
     ],
 )
 def test_no_sqlite_exception_for_amd64_publication(tmp_path, monkeypatch, capsys, fault):
-    from datetime import UTC, datetime
-
     role = "other" if fault == "role" else "application"
     scan_fixture(tmp_path, monkeypatch, role=role)
     path = tmp_path / f"{role}-scan.json"
     report = json.loads(path.read_text())
-    report["Metadata"] = {"ImageConfig": {"architecture": "arm64"}}
+    report["Metadata"] = {"ImageConfig": {"architecture": "amd64" if fault == "amd64" else "arm64"}}
     item = {
         "PkgIdentifier": {
             "PURL": "pkg:apk/alpine/sqlite-libs@3.54.1-r0?arch=aarch64&distro=3.24.4"
@@ -430,9 +428,6 @@ def test_no_sqlite_exception_for_amd64_publication(tmp_path, monkeypatch, capsys
         "eshneken/oci-tenancy-manager" if fault != "repository" else "example/other",
     )
     monkeypatch.setenv("GITHUB_SHA", "1" * 40)
-    clock = Mock(wraps=datetime)
-    clock.now.return_value = datetime(2026, 12, 30 if fault == "expired" else 29, tzinfo=UTC)
-    monkeypatch.setattr(MODULE, "datetime", clock)
     with pytest.raises(ValueError, match="RELEASE_IMAGE_VULNERABILITIES"):
         MODULE.scan_image("example/image:synthetic", tmp_path, role)
     assert "publication_only_exception" not in capsys.readouterr().out

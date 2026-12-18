@@ -4,6 +4,10 @@ Start with the [staging infrastructure workflow](infrastructure-plans.md) and th
 [network design](../engineering-design/25-https-ingress-and-certificates.md). Use the
 staging profile, region, compartment and cluster context. Do not publish live inputs or logs.
 
+Staging and production use HTTP only on the private gateway-to-FLB and FLB-to-API hops.
+Reject public HTTP, bypass routes and untrusted forwarding headers. Anyone able to observe
+those private hops could read session cookies. Retain verified TLS for PostgreSQL.
+
 1. Review the single `manage api-gateway-family` grant on `otm-staging-github-platform`.
    Verify the staging compartment, exchange domain, protected workflow on master and staging
    environment. This covers all [API Gateway resources](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/apigatewaypolicyreference.htm),

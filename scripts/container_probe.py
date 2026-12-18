@@ -48,14 +48,18 @@ def main():
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        deadline = time.monotonic() + 20
+        # Emulated AMD64 imports can take longer than native startup. Keep the outer
+        # smoke budget and native CI deadline unchanged. Exit immediately on a dead server.
+        deadline = time.monotonic() + (120 if "--emulated" in sys.argv else 20)
         while True:
             try:
                 with urlopen("http://127.0.0.1:8080/health/live", timeout=2) as response:
                     assert json.load(response) == {"status": "ok"}
                 break
             except (URLError, TimeoutError):
-                if server.poll() is not None or time.monotonic() >= deadline:
+                if server.poll() is not None:
+                    raise RuntimeError("CONTAINER_SERVER_EXITED") from None
+                if time.monotonic() >= deadline:
                     raise RuntimeError("CONTAINER_LIVENESS_FAILED") from None
                 time.sleep(0.1)
         print(
@@ -70,8 +74,17 @@ def main():
             )
         )
         return 0
-    except Exception:
-        print(json.dumps({"status": "fail", "code": "CONTAINER_PROBE_FAILED"}))
+    except Exception as error:
+        # Report only the failing probe line, never the exception body or environment.
+        print(
+            json.dumps(
+                {
+                    "status": "fail",
+                    "code": "CONTAINER_PROBE_FAILED",
+                    "probe_line": error.__traceback__.tb_lineno,
+                }
+            )
+        )
         return 1
     finally:
         if server is not None:

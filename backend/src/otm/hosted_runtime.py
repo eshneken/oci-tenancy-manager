@@ -15,9 +15,16 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from otm.admin_cli import PrivateParser
 from otm.app import create_app
+from otm.auth.corporate_browser import CorporateSignIn, HostedOidcAttempts
+from otm.auth.corporate_enrollment import EnrollmentTarget
+from otm.auth.corporate_entitlements import CorporateEntitlements
+from otm.auth.corporate_exchange import OracleCodeExchange
+from otm.auth.corporate_oidc import OracleOidcBinding
 from otm.auth.http import BrowserSettings
 from otm.auth.local import LocalLogin
 from otm.auth.service import SessionService
+from otm.contracts import Contract
+from otm.database_job import workload_api_engine
 from otm.hosted_database import (
     database_ready,
     hosted_connection_options,
@@ -25,6 +32,7 @@ from otm.hosted_database import (
     hosted_settings,
     migrate_database,
 )
+from otm.local_enrollment import hosted_enrollment
 from otm.notifications.runtime import compose_notifications
 from otm.notifications.worker import NOTIFICATION_TASK
 from otm.oci_discovery_http import discovery_router, registered_children
@@ -32,13 +40,14 @@ from otm.organization.contracts import Configuration, SourcePolicy
 from otm.organization.web import OrganizationWeb
 from otm.platform_auth import platform_identity
 from otm.providers.discovery_oci import discovery_from_identity
-from otm.secrets.contracts import VaultReadScope
+from otm.secrets.contracts import SecretOcid, VaultReadScope
 from otm.secrets.hosted_mfa import HostedMfaReader
 from otm.secrets.vault_oci import configured_vault_reader
 from otm.settings import load_settings
 from otm.storage.administrators import SqlAdministratorStore
 from otm.storage.audit_directory import SqlAuditDirectory
 from otm.storage.audit_export import SqlAuditExport
+from otm.storage.corporate_sessions import SqlCorporateSessions
 from otm.storage.enqueue import (
     CONFIGURATION_CHECK_TASK,
     CONFIGURATION_TASK,
@@ -101,6 +110,16 @@ def organization_template(settings):
     )
 
 
+# Mount public installation metadata separately from credentials held in Vault.
+class HostedLogin(Contract):
+    # Approved installation workspace, Default domain OCID, client and group GUIDs.
+    target: EnrollmentTarget
+    # Verified provider, issuer, corporate source and public gateway origin.
+    oidc: OracleOidcBinding
+    # Only the API workload may retrieve this application's OAuth secret at exchange.
+    client_secret_id: SecretOcid
+
+
 # Compose real auth/directory/audit services using an explicit secret reader and verified API pool.
 # Provider mutations stay unavailable until the OCI composition is supplied in a subsequent slice.
 def create_hosted_application(
@@ -112,6 +131,8 @@ def create_hosted_application(
     frontend,
     notifier=None,
     identity=None,
+    corporate=None,
+    vault=None,
     clock=utc_now,
 ):
     try:
@@ -128,10 +149,51 @@ def create_hosted_application(
         if settings.notifications.enabled and getattr(notifier, "policy", None) != mail:
             raise ValueError("HOSTED_NOTIFICATION_COMPOSITION_REQUIRED")
         policy = settings.local_auth
+        draining = Event()
+        issuers = {policy.issuer}
+        authority = sign_in = None
+        if corporate is not None:
+            corporate = HostedLogin.model_validate(corporate)
+            target = corporate.target
+            if (
+                corporate.target.environment != environment
+                or settings.provider_mode != "oci"
+                or target.workspace != policy.workspace_id
+                or corporate.oidc.installation_origin != settings.hosted.public_origin
+                or vault is None
+                or corporate.client_secret_id == mfa_secrets.secret_ocid
+            ):
+                raise ValueError("HOSTED_LOGIN_SCOPE")
+            issuers.add(target.issuer)
         grants = SqlAdministratorStore(
-            engine, clock, local_issuer=policy.issuer, trusted_issuers=frozenset({policy.issuer})
+            engine, clock, local_issuer=policy.issuer, trusted_issuers=frozenset(issuers)
         )
-        sessions = SessionService(SqlSessionRepository(engine), grants, policy.issuer, clock)
+        if corporate is not None:
+            authority = CorporateEntitlements(grants, policy.issuer, target)
+
+            # No Vault lookup before callback state and provider metadata are verified.
+            def client_secret():
+                secret_id = corporate.client_secret_id
+
+                # The immutable release binding is authoritative only while serving callbacks.
+                def guard():
+                    if (
+                        draining.is_set()
+                        or corporate.client_secret_id != secret_id
+                        or target != authority.target
+                    ):
+                        raise ValueError("HOSTED_LOGIN_CONTEXT_CHANGED")
+
+                return vault.current(secret_id, guard=guard).value.get_secret_value()
+
+            sign_in = CorporateSignIn(
+                HostedOidcAttempts(engine, target, corporate.oidc),
+                OracleCodeExchange(corporate.oidc, client_secret),
+                SqlCorporateSessions(authority, settings.sessions, clock),
+            )
+        sessions = SessionService(
+            SqlSessionRepository(engine), grants, policy.issuer, clock, corporate=authority
+        )
         login = LocalLogin(settings, SqlLocalAuth(engine, settings, clock), mfa_secrets)
         store = SqlOrganizationStore(engine, sessions, clock)
         workflow = OrganizationWorkflows(
@@ -139,30 +201,37 @@ def create_hosted_application(
             notifications=notifier if settings.notifications.enabled else None,
             mail_policy=mail,
         )
-        draining = Event()
 
         # Return503 during drain; DB/schema/role failures never disclose their cause.
         def readiness():
             return not draining.is_set() and database_ready(engine)
 
+        if settings.provider_mode == "oci":
+            platform = platform_identity(settings) if identity is None else identity
         app = create_app(
             sessions,
             BrowserSettings(public_origin=settings.hosted.public_origin),
             login,
             grants,
             frontend,
+            corporate_sign_in=sign_in,
+            corporate_administrators=hosted_enrollment(platform, corporate, settings, grants)
+            if corporate
+            else None,
             operations=SqlOperationDirectory(engine),
             audit_history=SqlAuditDirectory(engine),
-            audit_export=SqlAuditExport(engine, clock),
+            audit_export=SqlAuditExport(engine, clock) if corporate is None else None,
             branding=settings.branding,
             email_policy=mail,
             readiness=readiness,
+            # The first signed release exposes sign-in and inspection before worker activation.
             organization=OrganizationWeb(
                 store, clock, organization_template(settings), workflows=workflow
-            ),
+            )
+            if corporate is None
+            else None,
         )
         if settings.provider_mode == "oci":
-            platform = platform_identity(settings) if identity is None else identity
             parent = discovery_from_identity(platform, settings.oci.tenancy_ocid, clock)
             app.include_router(
                 discovery_router(
@@ -280,12 +349,27 @@ def compose_oci_api(settings, environment):
     notifier, _, _ = compose_notifications(
         settings, workspace_queue(settings.local_auth.workspace_id), secret_loader=smtp_secret
     )
-    engine = hosted_engine(
-        os.environ["OTM_DATABASE_URL"],
-        os.environ["OTM_DATABASE_CA_FILE"],
-        role="api",
-        pool_size=settings.hosted.database_pool_size,
-    )
+    corporate = None
+    if os.environ.get("OTM_HOSTED_LOGIN_FILE"):
+        corporate = HostedLogin.model_validate_json(
+            Path(os.environ["OTM_HOSTED_LOGIN_FILE"]).read_bytes()
+        )
+        if (
+            corporate.target.environment != environment
+            or settings.oci.region != "us-ashburn-1"
+            or "OTM_DATABASE_URL" in os.environ
+        ):
+            raise ValueError("HOSTED_DATABASE_SOURCE_CONFLICT")
+        engine = workload_api_engine(
+            identity.signer, settings.hosted.database_pool_size, environment
+        )
+    else:
+        engine = hosted_engine(
+            os.environ["OTM_DATABASE_URL"],
+            os.environ["OTM_DATABASE_CA_FILE"],
+            role="api",
+            pool_size=settings.hosted.database_pool_size,
+        )
     return create_hosted_application(
         settings,
         environment,
@@ -294,6 +378,8 @@ def compose_oci_api(settings, environment):
         frontend=Path(os.environ.get("OTM_FRONTEND_DIST", "/opt/otm/public")),
         notifier=notifier,
         identity=identity,
+        corporate=corporate,
+        vault=vault,
     )
 
 
