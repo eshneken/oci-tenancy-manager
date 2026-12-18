@@ -23,7 +23,7 @@ those private hops could read session cookies. Retain verified TLS for PostgreSQ
    routes and exact security groups. Check the subnet security lists too. Use the generated
    HTTPS origin. The previous external A record can be removed independently.
 4. Run the staging bootstrap and qualification below. Match the Service address to the
-   reservation. Check FLB health on TCP 10256 and each Ready node on NodePort 31080.
+   reservation. Check staging FLB health on TCP 31081 (production uses 10256) and each Ready node on NodePort 31080.
    Confirm the private subnet and NSG, listener 8080 and the absence of a public listener.
    During an approved worker change verify automatic removal and registration without Terraform.
 5. From an approved source verify the certificate chain and hostname, root, nested static path,
@@ -112,3 +112,24 @@ follows successful local token verification, inspect the cluster issuer, signing
 and OKE authentication logs. Do not grant additional Kubernetes roles for an authentication failure.
 A failed runner admission reports the OCI HTTP status. Reconcile any ambiguous write against
 the deployment NSG before a new dispatch. The job never retries an admission write.
+
+## Staging origin and replica checks
+
+The gateway sends the reserved private listener address and port as Host. The staging
+Service uses `externalTrafficPolicy: Local` to preserve the FLB peer. Keep the exact FLB
+subnet as the only trusted proxy range. Actions supplies `OTM_STAGING_FLB_IP` from the
+verified Service reservation. The API requires both checks, drops forwarding hints and
+uses the configured public HTTPS origin. Browser Origin and CSRF checks still apply.
+
+For the first transition, schedule a brief interruption. Confirm the staging plan changes
+only the paired FLB-to-node health rules from 10256 to 31081 and the rendered Service.
+For this release only, bind an additional temporary role granting the release principal
+`patch` solely on Service `otm-edge`. Remove it with the release grant even on failure.
+Actions validates the listener and reserved address, tests UID and resource version, then
+switches to Local with `healthCheckNodePort: 31081` before migration. Routine deployments
+retain read-only Service access. Preserve the private address, annotations and traffic port. Roll back
+both health rules and the Service policy together if needed. Production stays on Cluster.
+
+Verify three available API pods on three workers across three availability domains.
+Check HTTPS readiness, login, a static asset, anonymous session denial and rejection of a
+foreign Origin. Confirm forged forwarding headers cannot change the browser authority.

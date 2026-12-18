@@ -22,6 +22,7 @@ from otm.auth.corporate_exchange import OracleCodeExchange
 from otm.auth.corporate_oidc import OracleOidcBinding
 from otm.auth.http import BrowserSettings
 from otm.auth.local import LocalLogin
+from otm.auth.private_ingress import PrivateIngress
 from otm.auth.service import SessionService
 from otm.contracts import Contract
 from otm.database_job import workload_api_engine
@@ -245,9 +246,15 @@ def create_hosted_application(
                     fence_reads=True,
                 )
             )
-        app.add_middleware(
-            ProxyHeadersMiddleware, trusted_hosts=list(settings.hosted.trusted_proxy_cidrs)
-        )
+        if corporate is not None and environment == "staging":
+            # The staging Service preserves FLB peers. Never trust caller-supplied forwarding hints.
+            app.add_middleware(
+                PrivateIngress, address=os.environ["OTM_STAGING_FLB_IP"], settings=settings.hosted
+            )
+        else:
+            app.add_middleware(
+                ProxyHeadersMiddleware, trusted_hosts=list(settings.hosted.trusted_proxy_cidrs)
+            )
 
         # Uvicorn stops admission/drains requests first; then the factory releases its own pool.
         @asynccontextmanager

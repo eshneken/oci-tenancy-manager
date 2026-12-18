@@ -475,7 +475,7 @@ run "gateway_private_backend" {
         rule.source_type == "NETWORK_SECURITY_GROUP" &&
         rule.source == (k == "gateway" ? "nsg-gateway-synthetic" : "flb-synthetic") &&
         rule.network_security_group_id == (k == "gateway" ? "flb-synthetic" : "nsg-nodes-synthetic") &&
-        rule.tcp_options[0].destination_port_range[0].min == { gateway = 8080, workers = 31080, health = 10256 }[k] &&
+        rule.tcp_options[0].destination_port_range[0].min == { gateway = 8080, workers = 31080, health = 31081 }[k] &&
         rule.tcp_options[0].destination_port_range[0].max == rule.tcp_options[0].destination_port_range[0].min &&
         oci_core_network_security_group_security_rule.frontend_out[k].network_security_group_id == rule.source &&
         oci_core_network_security_group_security_rule.frontend_out[k].destination == rule.network_security_group_id &&
@@ -490,7 +490,8 @@ run "gateway_private_backend" {
   assert {
     condition = (
       output.ingress.service.spec.type == "LoadBalancer" &&
-      output.ingress.service.spec.externalTrafficPolicy == "Cluster" &&
+      output.ingress.service.spec.externalTrafficPolicy == "Local" &&
+      output.ingress.service.spec.healthCheckNodePort == 31081 &&
       output.ingress.service.spec.selector["app.kubernetes.io/component"] == "api" &&
       output.ingress.service.metadata.annotations["service.beta.kubernetes.io/oci-load-balancer-internal"] == "true" &&
       output.ingress.service.metadata.annotations["oci.oraclecloud.com/reserved-private-ips"] == "10.80.0.194" &&
@@ -589,5 +590,22 @@ run "production_without_staging_issuer" {
   assert {
     condition     = length(oci_core_network_security_group_security_rule.staging_oidc) == 0
     error_message = "Production must not inherit staging deployment access."
+  }
+}
+
+run "production_keeps_existing_health_policy" {
+  command = plan
+  variables {
+    environment     = "production"
+    gateway_enabled = true
+    vcn_cidr        = "10.80.0.0/20"
+  }
+  assert {
+    condition = (
+      output.ingress.service.spec.externalTrafficPolicy == "Cluster" &&
+      !contains(keys(output.ingress.service.spec), "healthCheckNodePort") &&
+      oci_core_network_security_group_security_rule.frontend_in["health"].tcp_options[0].destination_port_range[0].min == 10256
+    )
+    error_message = "Staging local routing must not alter the production template."
   }
 }

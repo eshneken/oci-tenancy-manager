@@ -698,6 +698,7 @@ def test_feed_rejects_invalid_pod_address(hosted, monkeypatch, address):
 
 # A staged browser can start sign-in without receiving the client secret or contacting Vault.
 def test_staging_login_composition(hosted, tmp_path, monkeypatch):
+    monkeypatch.setenv("OTM_STAGING_FLB_IP", "192.0.2.7")
     origin = "https://example.apigateway.us-ashburn-1.oci.customer-oci.com"
     raw = hosted.settings.model_dump()
     raw["notifications"]["application_origin"] = raw["hosted"]["public_origin"] = origin

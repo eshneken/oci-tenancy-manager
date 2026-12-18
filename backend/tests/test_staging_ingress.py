@@ -136,7 +136,8 @@ def test_probe_rollout(monkeypatch):
         "spec": {
             "ports": [{"port": 8080}],
             "type": "LoadBalancer",
-            "externalTrafficPolicy": "Cluster",
+            "externalTrafficPolicy": "Local",
+            "healthCheckNodePort": 31081,
             "selector": probe.LABELS,
         },
     }
@@ -391,7 +392,8 @@ def test_release_migration_template():
 
 # The protected release must run the migration before updating the API using the same digest.
 @pytest.mark.parametrize("failed", [False, True])
-def test_release_rollout_sequence(monkeypatch, failed):
+@pytest.mark.parametrize("transition", [False, True])
+def test_release_rollout_sequence(monkeypatch, failed, transition):
     manifest = {"metadata": {"annotations": {}}, "spec": {"ports": [{"port": 8080}]}}
     live = {
         "metadata": {"annotations": {}, "uid": "edge"},
@@ -399,20 +401,31 @@ def test_release_rollout_sequence(monkeypatch, failed):
             "ports": [{"port": 8080}],
             "selector": probe.LABELS,
             "type": "LoadBalancer",
-            "externalTrafficPolicy": "Cluster",
+            "externalTrafficPolicy": "Local",
+            "healthCheckNodePort": 31081,
         },
         "status": {"loadBalancer": {"ingress": [{"ip": "10.0.0.1"}]}},
     }
-    api = probe.api_manifest("signed")
+    api = probe.api_manifest("signed", "10.0.0.1")
     pod = api["spec"]["template"]["spec"]
     assert pod["serviceAccountName"] == "otm-api"
     assert pod["containers"][0]["image"] == "signed"
     assert pod["containers"][0]["command"][-1] == "staging"
     assert all("password" not in str(item).lower() for item in pod["containers"][0]["env"])
+    assert api["spec"]["replicas"] == 3
+    assert pod["topologySpreadConstraints"][0]["whenUnsatisfiable"] == "DoNotSchedule"
+    assert {"name": "OTM_STAGING_FLB_IP", "value": "10.0.0.1"} in pod["containers"][0]["env"]
     api["metadata"].update(uid="new", generation=1)
-    api["status"] = dict(observedGeneration=1, updatedReplicas=2, availableReplicas=2, replicas=2)
+    api["status"] = dict(observedGeneration=1, updatedReplicas=3, availableReplicas=3, replicas=3)
     job = {"metadata": {"uid": "job"}, "status": {"failed": 1} if failed else {"succeeded": 1}}
-    request = Mock(side_effect=[live, None, None, job, job, {}, None, live, api, api])
+    initial = []
+    if transition:
+        legacy = dict(live["spec"], externalTrafficPolicy="Cluster")
+        del legacy["healthCheckNodePort"]
+        initial.append(
+            dict(live, spec=legacy, metadata=dict(live["metadata"], resourceVersion="7"))
+        )
+    request = Mock(side_effect=[*initial, live, None, None, job, job, {}, None, live, api, api])
     monkeypatch.setattr(probe, "kube", request)
     binding = {"private_ip": "10.0.0.1"}
     if failed:
@@ -421,6 +434,14 @@ def test_release_rollout_sequence(monkeypatch, failed):
     else:
         probe.deploy_application(binding, None, manifest, "signed")
     changes = [c.args[4] for c in request.call_args_list if "PATCH" in c.args]
+    if transition:
+        assert request.call_args_list[1].args[2] == probe.SERVICE
+        assert changes.pop(0) == [
+            {"op": "test", "path": "/metadata/uid", "value": "edge"},
+            {"op": "test", "path": "/metadata/resourceVersion", "value": "7"},
+            {"op": "replace", "path": "/spec/externalTrafficPolicy", "value": "Local"},
+            {"op": "add", "path": "/spec/healthCheckNodePort", "value": 31081},
+        ]
     assert [v["kind"] for v in changes] == (["Job"] if failed else ["Job", "Deployment"])
     assert changes[0] == probe.database_job("signed", "migrate")
     deletes = [c.args[4]["preconditions"] for c in request.call_args_list if "DELETE" in c.args]
@@ -457,7 +478,9 @@ def test_release_delegate():
 # Start a fresh interpreter so the SDK reads the manifest settings before importing its clients.
 # Real SDK clients use a signer mock constrained to the workload class. No token or live call.
 def test_api_manifest_enforces_single_send():
-    container = probe.api_manifest("signed")["spec"]["template"]["spec"]["containers"][0]
+    container = probe.api_manifest("signed", "10.0.0.1")["spec"]["template"]["spec"]["containers"][
+        0
+    ]
     env = {key: value for key, value in os.environ.items() if not key.startswith("OCI_")}
     env.update({item["name"]: item["value"] for item in container["env"] if "value" in item})
     subprocess.run(

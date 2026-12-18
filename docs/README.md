@@ -299,7 +299,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 - [V1 NSG-only networking](how-to/nsg-only-networking.md) — approved no-Calico model, no NetworkPolicy objects, explicit optional SMTP egress and accurate boundary limits.
 
 
-- [Managed ingress and gateway permissions](how-to/managed-ingress.md) and [network boundaries](engineering-design/25-https-ingress-and-certificates.md)
+- [Managed ingress, staging origin checks and gateway permissions](how-to/managed-ingress.md) and [network boundaries](engineering-design/25-https-ingress-and-certificates.md)
 
 
 - [Immutable AMD64 release artifacts](reference/artifact-releases.md) and [operator review](how-to/application-releases.md) — staging deployment preflight, SQLite eligibility and release failure diagnostics, candidate/publisher plus read-only authenticated integrity verifier, exact public files and signed source/run/image/SBOM identity; genuine ARM publication/six signed-subject checks and hosted verification passed, including intentional wrong-Checkpoint rejection and registry cleanup; remaining custody, staging acceptance and OCI deployment stay Pending.

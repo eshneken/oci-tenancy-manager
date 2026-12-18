@@ -192,6 +192,11 @@ def service(binding, compartment):
     obj = binding["service"]
     meta, spec = obj["metadata"], obj["spec"]
     annotations = meta["annotations"]
+    # Older protected environment inputs predate the local health port. Preserve all other
+    # bindings and still require the live Service to match the new policy before rollout.
+    if spec.get("externalTrafficPolicy") == "Cluster" and "healthCheckNodePort" not in spec:
+        spec = dict(spec, externalTrafficPolicy="Local", healthCheckNodePort=31081)
+        obj = dict(obj, spec=spec)
     prefix = "service.beta.kubernetes.io/oci-load-balancer-"
     require(
         obj["kind"] == "Service"
@@ -218,7 +223,8 @@ def service(binding, compartment):
         and spec
         == {
             "type": "LoadBalancer",
-            "externalTrafficPolicy": "Cluster",
+            "externalTrafficPolicy": "Local",
+            "healthCheckNodePort": 31081,
             "selector": LABELS,
             "ports": [
                 {
@@ -286,7 +292,9 @@ def kube(binding, ca, path, method="GET", body=None):
     )["value"]
     validate_token(token, binding["issuer_keys"])
     headers = {"Authorization": "Bearer " + token}
-    if method == "PATCH":
+    if method == "PATCH" and isinstance(body, list):
+        headers["Content-Type"] = "application/json-patch+json"
+    elif method == "PATCH":
         headers["Content-Type"] = "application/apply-patch+yaml"
         path += "?fieldManager=otm-staging-qualification"
     response = requests.request(
@@ -360,7 +368,8 @@ def check_service(existing, manifest):
     require(
         existing["spec"]["selector"] == LABELS
         and existing["spec"]["type"] == "LoadBalancer"
-        and existing["spec"]["externalTrafficPolicy"] == "Cluster"
+        and existing["spec"]["externalTrafficPolicy"] == "Local"
+        and existing["spec"].get("healthCheckNodePort") == 31081
         and not existing["spec"].get("externalIPs")
         and all(
             existing["metadata"]["annotations"].get(k) == v
@@ -375,12 +384,13 @@ def check_service(existing, manifest):
     )
 
 
-# Run the same signed image on both replicas. Secret values come only from workload identity.
-def api_manifest(image):
+# Run the same signed image on all three replicas. Secret values come only from workload identity.
+def api_manifest(image, private_ip):
     obj = workload(image, "v1")
     labels = {**LABELS, "otm.io/release": "api"}
     obj["metadata"].update(name="otm-api", labels=labels)
     spec = obj["spec"]
+    spec["replicas"] = 3
     spec["selector"]["matchLabels"] = labels
     spec["template"]["metadata"]["labels"] = labels
     pod = spec["template"]["spec"]
@@ -425,6 +435,8 @@ def api_manifest(image):
             dict(name="OCI_OKE_WORKLOAD_REFRESH_ENABLED", value="false"),
             dict(name="OCI_HEADER_PARSING_ERROR_MAX_RETRIES", value="0"),
             dict(name="OCI_RESOURCE_PRINCIPAL_REGION", value="us-ashburn-1"),
+            # Exact private listener IPv4 from the verified staging Service reservation.
+            dict(name="OTM_STAGING_FLB_IP", value=private_ip),
             dict(name="OTM_HOSTED_LOGIN_FILE", value="/etc/otm/api/login.json"),
         ]
         + [
@@ -453,15 +465,39 @@ def api_manifest(image):
 def deploy_application(binding, ca, manifest, image):
     existing = kube(binding, ca, SERVICE)
     require(existing is not None, "service_missing")
-    check_service(existing, manifest)
     require(
         [r.get("ip") for r in existing.get("status", {}).get("loadBalancer", {}).get("ingress", [])]
         == [binding["private_ip"]],
         "service_address",
     )
+    # Only the first release has a temporary patch grant. Validate the complete proposed
+    # listener first and let Kubernetes reject a replaced or concurrently edited Service.
+    spec = existing["spec"]
+    if spec["externalTrafficPolicy"] == "Cluster" and "healthCheckNodePort" not in spec:
+        desired = dict(spec, externalTrafficPolicy="Local", healthCheckNodePort=31081)
+        check_service(dict(existing, spec=desired), manifest)
+        meta = existing["metadata"]
+        existing = kube(
+            binding,
+            ca,
+            SERVICE,
+            "PATCH",
+            [
+                {"op": "test", "path": "/metadata/uid", "value": meta["uid"]},
+                {
+                    "op": "test",
+                    "path": "/metadata/resourceVersion",
+                    "value": meta["resourceVersion"],
+                },
+                {"op": "replace", "path": "/spec/externalTrafficPolicy", "value": "Local"},
+                {"op": "add", "path": "/spec/healthCheckNodePort", "value": 31081},
+            ],
+        )
+        require(existing["metadata"]["uid"] == meta["uid"], "service_replaced")
+    check_service(existing, manifest)
     path = f"/apis/apps/v1/namespaces/{NAMESPACE}/deployments/otm-api"
     current = kube(binding, ca, path)
-    obj = api_manifest(image)
+    obj = api_manifest(image, binding["private_ip"])
     if current:
         require(
             current["spec"]["selector"] == obj["spec"]["selector"]
@@ -494,7 +530,8 @@ def deploy_application(binding, ca, manifest, image):
         require(len(containers) == 1 and containers[0]["image"] == image, "api_image")
         status = v.get("status", {})
         return status.get("observedGeneration") == v["metadata"]["generation"] and all(
-            status.get(k) == 2 for k in ("updatedReplicas", "availableReplicas", "replicas")
+            status.get(k) == obj["spec"]["replicas"]
+            for k in ("updatedReplicas", "availableReplicas", "replicas")
         )
 
     observe(lambda: kube(binding, ca, path), ready, "api_rollout_timeout")
