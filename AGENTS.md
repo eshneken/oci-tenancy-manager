@@ -288,7 +288,12 @@ gates must pass at 95% or higher. Run targeted disposable PostgreSQL/native-work
 cases for changed behavior. Cosmetic changes over already qualified behavior may use affected
 units, build and independent responsive review instead of another full integration run.
 
-Run the complete required suite before declaring a milestone ready, opening its PR or merging;
+For deployment-only fixes with no application, schema, IAM or image changes, focused local
+checks may replace the full local checkpoint. Verify any observed failures and report local
+test gaps. Require the full GitHub Actions suite on the PR before merging and verify it
+again on master before deploying. No CI checks may be skipped.
+
+Otherwise run the complete required suite before declaring a milestone ready, opening its PR or merging;
 also run it when explicitly requested or when justified cross-cutting risk requires it. All relevant
 tests must pass: no missing/failing relevant result can be hidden by choosing a narrower scope.
 Every CI build still runs all required suites with no path-skip, optional gate or merge bypass.
