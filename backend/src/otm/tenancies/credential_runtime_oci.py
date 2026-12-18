@@ -544,8 +544,19 @@ class OciCredentialRuntime:
 
     # OCI self-termination uses an independently bound child administrator in its home region.
     def termination_client(self, assignment, guard):
+        # Compare against the configured parent before even resolving the child credential.
+        parent = self.original.oci.tenancy_ocid
+        if assignment.parent_tenancy_ocid != parent or assignment.tenancy_ocid == parent:
+            raise ValueError("OCI_TERMINATION_PARENT_FORBIDDEN")
         material, proof, current_guard = self.managed_child_signing_material(assignment, guard)
         config, signer = self.client_identity(material, proof)
+        # Refuse a mismatched signer independently of registry and policy checks.
+        if (
+            config["tenancy"] != assignment.tenancy_ocid
+            or signer.api_key.split("/", 1)[0] != assignment.tenancy_ocid
+            or config["region"] != assignment.home_region
+        ):
+            raise ValueError("OCI_TERMINATION_SIGNER_MISMATCH")
         client = configure_write_transport(
             oci.tenant_manager_control_plane.OrganizationClient(
                 config,

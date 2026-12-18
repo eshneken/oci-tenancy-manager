@@ -1,37 +1,38 @@
 # Hosted OKE workload identity and Vault reads
 
-The source now defines scoped Vault-read IAM and explicit service-account token/CA projection.
-It does not apply IAM, start pods or open networking. Hosted workloads remain at zero replicas,
-the migration Job remains suspended and commands remain held. Live qualification is still required.
-Laptop API-key development is [separate](laptop-oci-development.md).
+The staging and production bootstrap roots use the same
+`infra/modules/workload-vault-access` module. Each policy binds the exact OKE cluster,
+namespace and service account. The deployment identity and database grants are separate.
+[Laptop development](laptop-oci-development.md) combines the API and worker roles in one signer.
 
 ## Identities and authority
 
-| Role | Service account | Projected OCI identity | Source Vault grant |
-| --- | --- | --- | --- |
-| API | `otm-api` | Only for explicit OCI mode | Read application `secret-family` |
-| Worker | `otm-worker` | Only for explicit OCI mode | Read application `secret-family` |
-| Migration | `otm-migration` | None | None; database credential remains an explicit private runtime input |
+| Principal | Parent access |
+| --- | --- |
+| `otm-api` | Read the two login secrets, enroll administrators and inspect tenancy inventory. With lifecycle enabled, read child credentials and send or check organization invitations. |
+| `otm-worker` | Submit mail when enabled. With lifecycle enabled, discover children, create a child, check its work request and maintain managed credentials. |
+| `otm-migration` | Use the migration database credential under the database policy. No application Vault or Organizations rights. |
 
-`infra/modules/workload-vault-access` creates one tenancy-root runtime policy per hosted
-environment. Its two Vault statements require the workload principal type, exact cluster OCID,
-fixed namespace, exact role service account, hosting compartment and application Vault.
-Three more statements grant parent discovery to the same exact API identity. Two cover Organizations
-inventory inspection. The third limits `TENANCY_INSPECT` to `GetTenancy` and
-`ListRegionSubscriptions`. These grants also apply when onboarding is disabled. Live hosted
-discovery and enrollment qualification remain pending. See the [API launcher](hosted-startup.md#api-and-worker-composition).
+Use the verified application Vault and login secrets in `application_login`.
+Set `email_delivery` independently to enable the worker's approved-sender grant.
+Set `worker_key_id` only after confirming both login secrets use the same application
+encryption key. The fully enabled policy has 16 statements. The two scoped
+`organizations-family` grants replace the API's two inventory statements and retain
+those reads. Their operation lists exclude termination, restore and changes to governance.
 
-The production infrastructure source passes the exact application-secrets Vault OCID from
-`module.secrets.custody` and the OKE cluster ID from `module.oke.cluster`. The staging
-infrastructure-only root defers this binding to the [application rollout](staging-rollout.md).
-Verify the replacement cluster ID before granting staging access. No secret content is needed
-to create the policy.
+**Child deletion** requires the child administrator permission `ORGANIZATIONS_TENANCY_DELETE`.
+The worker checks membership through the parent, retrieves the exact automation credential
+and signs `DeleteOrganizationTenancy` as the child in its home region. It refuses the
+configured parent, a foreign parent, the wrong signer or a region mismatch. If child access
+is lost, restore it first. Do not grant a parent workload deletion rights as a fallback.
+See [tenancy deletion](../reference/tenancy-deletion.md) and
+[Oracle Organizations permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/organizationsreference.htm).
 
-The module fixes the namespace and service account names. The sensitive `workload_vault_access`
-output preserves the existing API and worker fields and points both policy references to the
-same consolidated policy.
-Provider identity, compartment ownership and effective live IAM still require operator qualification.
-The laptop development infrastructure root receives none of these workload grants.
+Worker `secret-family` operations are bound to the application Vault and managed
+bootstrap, automation and recovery names. Only permanent automation and recovery
+credentials allow individual version deletion. A separate metadata listing supports
+reconciliation without giving the worker access to login secret contents. Preserve
+the exact Vault and encryption key grants. See [hosted startup](hosted-startup.md#api-and-worker-composition).
 
 ## Explicit pod projection
 

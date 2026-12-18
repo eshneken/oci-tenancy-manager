@@ -1,5 +1,8 @@
 # How-to and review procedures
 
+[Hosted lifecycle permissions and child deletion safeguards](oke-workload-identity.md#identities-and-authority)
+
+
 Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.
 
 - [One-time database bootstrap](database-bootstrap.md) — staging procedure and production prerequisites.

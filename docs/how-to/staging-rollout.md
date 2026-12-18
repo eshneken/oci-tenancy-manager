@@ -176,6 +176,8 @@ audit history and sign out after a pod replacement. Recovery works without corpo
 - Qualify [hosted worker startup](hosted-startup.md#worker-activation). Share the pilot's task registration and OCI workflows
   without its laptop signer, demo setup, local database or Mailpit. Validate the registered
   task set against the queue before starting. Begin with one worker and controlled concurrency.
+- The operator confirmed receipt of the one-time staging SDK test on 18 December 2026.
+  This qualified the sender and inbox. Worker delivery remains a separate check.
 - Prove OCI Email Delivery through the OCI SDK, approved sender, worker identity
   and [test routing](../engineering-design/21-environment-email-policy.md). Use the verified
   initiating administrator where supported and the designated test administrator otherwise.

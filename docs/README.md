@@ -1,5 +1,8 @@
 # Documentation
 
+[Hosted lifecycle permissions and child deletion safeguards](how-to/oke-workload-identity.md#identities-and-authority)
+
+
 - [One-time database bootstrap](how-to/database-bootstrap.md) — staging procedure and production prerequisites.
 - [Staging application rollout plan](how-to/staging-rollout.md) — Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks and recurring jobs.
 

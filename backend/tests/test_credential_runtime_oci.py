@@ -835,7 +835,8 @@ def test_shared_member_runtime_uses_bound_current_signer(monkeypatch, domain, da
 
 
 # Termination uses the bound child principal and home region to construct its write-only client.
-def test_termination_runtime_builds_client_for_exact_child(monkeypatch):
+@pytest.mark.parametrize("damage", [None, "parent", "foreign", "signer", "config", "region"])
+def test_termination_runtime_builds_client_for_exact_child(monkeypatch, damage):
     c = credential_runtime_case(monkeypatch)
     assignment = SimpleNamespace(
         tenancy_id=c.target.tenancy_id,
@@ -854,6 +855,25 @@ def test_termination_runtime_builds_client_for_exact_child(monkeypatch):
     monkeypatch.setattr(base + "oci.tenant_manager_control_plane.OrganizationClient", construct)
     monkeypatch.setattr(base + "configure_write_transport", harden)
     guard = Mock()
+    selector.api_key = assignment.tenancy_ocid + "/user/fingerprint"
+    if damage == "parent":
+        assignment.tenancy_ocid = assignment.parent_tenancy_ocid
+    if damage == "foreign":
+        assignment.parent_tenancy_ocid = "ocid1.tenancy.oc1..foreign"
+    if damage == "signer":
+        selector.api_key = assignment.parent_tenancy_ocid + "/user/fingerprint"
+    if damage == "config":
+        config["tenancy"] = assignment.parent_tenancy_ocid
+    if damage == "region":
+        config["region"] = "other"
+    if damage:
+        early = damage in ("parent", "foreign")
+        with pytest.raises(ValueError, match="PARENT_FORBIDDEN" if early else "SIGNER_MISMATCH"):
+            c.runtime.termination_client(assignment, guard)
+        construct.assert_not_called()
+        if early:
+            c.runtime.signing.material.assert_not_called()
+        return
     client, current = c.runtime.termination_client(assignment, guard)
     assert client is harden.return_value
     c.runtime.client_identity.assert_called_once_with(material, c.genesis)

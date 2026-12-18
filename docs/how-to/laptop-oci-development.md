@@ -608,24 +608,23 @@ enabled merely by adding these source files. The same flag participates in the h
 parity digest. Development's existing application policy is extended; there is no separate discovery,
 user, creation or secret policy. Hosted grants remain in each environment's one application policy.
 
-The protected Development plan selects `application_tenancy_onboarding=true` to match the already
-tested runtime policy. It retains `use groups`, `use users`, the independently selected federated-user
-creation grant, and `inspect organizations-entity`. The following statements reproduce the remaining
-live grants in their existing order. With onboarding disabled, Terraform renders the inventory grant
-`inspect organizations-tenancy` in place of the onboarding grants.
+The protected development plan selects `application_tenancy_onboarding=true`.
+It retains group, user, federated-user creation and organization inspection permissions.
+The following target statements combine the hosted API and worker operations in one
+development group. With onboarding disabled only tenancy inventory inspection is added.
 `<application-vault-ocid>` and `<software-key-ocid>` identify the exact Terraform-managed resources.
 
 ```text
-Allow group Default/otm-development-localapp to manage organizations-tenancy in tenancy
+Allow group Default/otm-development-localapp to manage organizations-family in tenancy where any {request.operation = 'ListOrganizationTenancies', request.operation = 'GetOrganizationTenancy', request.operation = 'ListSenderInvitations', request.operation = 'GetSenderInvitation', request.operation = 'CreateSenderInvitation', request.operation = 'CreateChildTenancy', request.operation = 'GetWorkRequest'}
 Allow group Default/otm-development-localapp to inspect tenancies in tenancy
 Allow group Default/otm-development-localapp to use vaults in compartment otm-development where target.vault.id = '<application-vault-ocid>'
 Allow group Default/otm-development-localapp to use keys in compartment otm-development where all {target.key.id = '<software-key-ocid>', any {request.permission = 'KEY_READ', request.permission = 'KEY_ENCRYPT', request.permission = 'KEY_DECRYPT'}}
 Allow group Default/otm-development-localapp to manage secret-family in compartment otm-development where target.vault.id = '<application-vault-ocid>'
 ```
 
-The Organizations grant covers child tenancy management. Secret writes cover creation, version
+The parent grant excludes delete and restore. Managed children sign their own termination. Secret writes cover creation, version
 updates and scheduled deletion in the application Vault. The key statement also permits direct
-encryption and decryption. A protected Development plan should show zero changes for these grants.
+encryption and decryption. Expect a policy change when replacing older unrestricted tenancy grants.
 Review any proposed change before a separately approved apply. See
 [Oracle's Organizations policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/Reference/organizationsreference.htm)
 and [Vault/key policy reference](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/keypolicyreference.htm).

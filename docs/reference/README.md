@@ -1,5 +1,8 @@
 # Implemented application reference
 
+[Hosted lifecycle permissions and child deletion safeguards](../how-to/oke-workload-identity.md#identities-and-authority)
+
+
 - [Manual automation access verification](oci-read-retry-audit.md#manual-automation-access-verification) — registered public-key replay, read-only verification and request counts.
 - [OCI recovery access repair](recovery-network-repair.md#full-oci-recovery-replacement) — exact account replacement, canonical Console resource names, detached graph cleanup, recovery write backoff and Vault CURRENT verification.
 

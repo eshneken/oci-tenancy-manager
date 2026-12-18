@@ -1,5 +1,12 @@
 # Identity is the exact cluster/namespace/service-account tuple, never the node dynamic group.
 locals {
+  # The parent discovers children and initiates onboarding. Only a child signs its own DELETE.
+  organization_operations = {
+    api    = ["ListOrganizations", "ListOrganizationTenancies", "GetOrganizationTenancy", "ListSenderInvitations", "GetSenderInvitation", "CreateSenderInvitation"]
+    worker = ["ListOrganizations", "ListOrganizationTenancies", "GetOrganizationTenancy", "CreateChildTenancy", "GetWorkRequest"]
+  }
+  # Limit operations. CreateSecret and UpdateSecret still accept provider-supported settings.
+  credential_operations = ["GetSecret", "GetSecretBundle", "ListSecretVersions", "GetSecretVersion", "CreateSecret", "UpdateSecret", "ScheduleSecretDeletion"]
   # Keep SSO and MFA secrets out of child-credential access.
   child_names = "any {target.secret.name = /otm-bootstrap-key-*/, target.secret.name = /otm-automation-key-*/, target.secret.name = /otm-recovery-password-*/}"
   namespace   = "otm-${var.environment}"
@@ -28,37 +35,27 @@ resource "oci_identity_policy" "application" {
     ], [
     for role in local.readers :
     "Allow any-user to read secret-family in compartment otm-${var.environment} where all {${local.workload_subjects[role]}, target.vault.id = '${var.application_vault_ocid}'}" if var.login_secrets == null && (!var.application_tenancy_onboarding || role == "api")
-    ], [
+    ], var.application_tenancy_onboarding ? [
+    for role, operations in local.organization_operations :
+    "Allow any-user to manage organizations-family in tenancy where all {${local.workload_subjects[role]}, any {${join(", ", [for op in operations : "request.operation = '${op}'"])}}}"
+    ] : [
     "Allow any-user to inspect organizations-entity in tenancy where all {${local.workload_subjects.api}}",
     "Allow any-user to inspect organizations-tenancy in tenancy where all {${local.workload_subjects.api}}",
+    ], [
     "Allow any-user to inspect tenancies in tenancy where all {${local.workload_subjects.api}, request.permission = 'TENANCY_INSPECT', any {request.operation = 'GetTenancy', request.operation = 'ListRegionSubscriptions'}}",
     ], var.email_delivery ? [
     "Allow any-user to use approved-senders in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, request.permission = 'APPROVED_SENDER_USE'}",
     ] : [], var.application_tenancy_onboarding && var.login_secrets != null ? [
-    # Reconciliation lists metadata in the application Vault without reading login bundles.
-    "Allow any-user to inspect secrets in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ListSecrets', request.permission = 'SECRET_INSPECT'}",
     "Allow any-user to read secret-family in compartment otm-${var.environment} where all {${local.workload_subjects.api}, target.vault.id = '${var.application_vault_ocid}', ${local.child_names}}",
     ] : [], var.application_tenancy_onboarding ? [
-    "Allow any-user to read organizations-sender-invitation in tenancy where all {${local.workload_subjects.api}}",
-    "Allow any-user to manage organizations-sender-invitation in tenancy where all {${local.workload_subjects.api}, request.operation = 'CreateSenderInvitation', request.permission = 'ORGANIZATIONS_SENDER_INVITATION_CREATE'}",
-    "Allow any-user to read organizations-tenancy in tenancy where all {${local.workload_subjects.api}, request.operation = 'GetOrganizationTenancy', request.permission = 'ORGANIZATIONS_TENANCY_READ'}",
-    "Allow any-user to read organizations-tenancy in tenancy where all {${local.workload_subjects.worker}, request.operation = 'GetOrganizationTenancy', request.permission = 'ORGANIZATIONS_TENANCY_READ'}",
-    "Allow any-user to manage organizations-tenancy in tenancy where all {${local.workload_subjects.worker}, request.operation = 'CreateChildTenancy', request.permission = 'ORGANIZATIONS_TENANCY_CREATE'}",
-    "Allow any-user to inspect organizations-tenancy in tenancy where all {${local.workload_subjects.worker}}",
-    "Allow any-user to inspect organizations-entity in tenancy where all {${local.workload_subjects.worker}}",
+    # Reconciliation lists metadata in the application Vault without reading login bundles.
+    "Allow any-user to inspect secrets in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ListSecrets', request.permission = 'SECRET_INSPECT'}",
     "Allow any-user to inspect tenancies in tenancy where all {${local.workload_subjects.worker}}",
     "Allow any-user to use vaults in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}'}",
     "Allow any-user to use keys in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.key.id = '${coalesce(var.application_key_ocid, "unconfigured")}', any {request.permission = 'KEY_READ', request.permission = 'KEY_ENCRYPT', request.permission = 'KEY_DECRYPT'}}",
-    "Allow any-user to read secret-family in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', ${local.child_names}}",
-    "Allow any-user to manage secrets in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'CreateSecret', request.permission = 'SECRET_CREATE', ${local.child_names}}",
-    "Allow any-user to manage secrets in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'UpdateSecret', request.permission = 'SECRET_UPDATE', ${local.child_names}}",
-    "Allow any-user to manage secrets in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ScheduleSecretVersionDeletion', request.permission = 'SECRET_UPDATE', target.secret.name = /otm-automation-key-*/}",
-    "Allow any-user to manage secret-versions in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ScheduleSecretVersionDeletion', request.permission = 'SECRET_VERSION_DELETE', target.secret.name = /otm-automation-key-*/}",
-    "Allow any-user to manage secrets in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ScheduleSecretVersionDeletion', request.permission = 'SECRET_UPDATE', target.secret.name = /otm-recovery-password-*/}",
-    "Allow any-user to manage secret-versions in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ScheduleSecretVersionDeletion', request.permission = 'SECRET_VERSION_DELETE', target.secret.name = /otm-recovery-password-*/}",
-    "Allow any-user to manage secrets in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ScheduleSecretDeletion', request.permission = 'SECRET_DELETE', target.secret.name = /otm-bootstrap-key-*/}",
-    "Allow any-user to manage secrets in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ScheduleSecretDeletion', request.permission = 'SECRET_DELETE', target.secret.name = /otm-automation-key-*/}",
-    "Allow any-user to manage secrets in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ScheduleSecretDeletion', request.permission = 'SECRET_DELETE', target.secret.name = /otm-recovery-password-*/}",
+    "Allow any-user to manage secret-family in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', ${local.child_names}, any {${join(", ", [for op in local.credential_operations : "request.operation = '${op}'"])}}}",
+    # Bootstrap credentials retire as whole secrets. Only permanent credentials rotate versions.
+    "Allow any-user to manage secret-family in compartment otm-${var.environment} where all {${local.workload_subjects.worker}, target.vault.id = '${var.application_vault_ocid}', request.operation = 'ScheduleSecretVersionDeletion', any {target.secret.name = /otm-automation-key-*/, target.secret.name = /otm-recovery-password-*/}}",
   ] : [])
 
   lifecycle {
