@@ -421,7 +421,9 @@ def api_manifest(image):
             for name in ("database", "api")
         ],
         env=[
+            # Both switches must be set before SDK import to prevent implicit write replay.
             dict(name="OCI_OKE_WORKLOAD_REFRESH_ENABLED", value="false"),
+            dict(name="OCI_HEADER_PARSING_ERROR_MAX_RETRIES", value="0"),
             dict(name="OCI_RESOURCE_PRINCIPAL_REGION", value="us-ashburn-1"),
             dict(name="OTM_HOSTED_LOGIN_FILE", value="/etc/otm/api/login.json"),
         ]

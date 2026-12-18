@@ -213,6 +213,13 @@ stale implementation-status wording and the CLI example were corrected. No UI wa
 no UI review was required. The full integration/Playwright suite remains a milestone/PR gate, not
 a result claimed by this source checkpoint. Saved Atlas 8443 was not updated.
 
+## OCI client startup
+
+For staging and production, set `OCI_HEADER_PARSING_ERROR_MAX_RETRIES=0` and
+`OCI_OKE_WORKLOAD_REFRESH_ENABLED=false` on the API container before Python imports
+the OCI SDK. They prevent SDK replay of administrator enrollment writes. Both belong
+in the deployment manifest, outside the operator TOML. Missing safeguards block startup.
+
 ## Grant release access
 
 Verify the signed build and protected workflow revision. Check the staging namespace
