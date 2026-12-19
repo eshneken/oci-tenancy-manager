@@ -9,6 +9,7 @@ import oci
 import pytest
 from pydantic import ValidationError
 
+from otm.platform_auth import SERVICE_ACCOUNT_PATH
 from otm.secrets import vault_oci as adapter
 from otm.secrets.contracts import VaultReadScope, VaultUnavailable
 
@@ -217,12 +218,12 @@ def test_oke_factory_uses_only_workload_identity(monkeypatch):
         reader = adapter.oke_vault_reader(SCOPE)
     assert reader.scope == SCOPE
     signer.assert_called_once()
-    assert signer.call_args.kwargs["service_account_token_path"] == adapter.SERVICE_ACCOUNT_PATH
+    assert signer.call_args.kwargs["service_account_token_path"] == SERVICE_ACCOUNT_PATH
     assert signer.call_args.kwargs["log_requests"] is False
     assert isinstance(signer.call_args.kwargs["retry_strategy"], oci.retry.NoneRetryStrategy)
     for client in (metadata, bundles):
         assert client.call_args.args == ({"region": SCOPE.region},)
-        assert client.call_args.kwargs["signer"] is signer.return_value
+        assert client.call_args.kwargs["signer"]._delegate is signer.return_value
         assert client.call_args.kwargs["timeout"] == (5, 10)
         assert isinstance(client.call_args.kwargs["retry_strategy"], oci.retry.NoneRetryStrategy)
         assert isinstance(

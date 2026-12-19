@@ -28,7 +28,11 @@ from otm.auth.corporate_enrollment import (
 from otm.contracts import Contract, Text
 from otm.operations.contracts import canonical_hash
 from otm.platform_auth import api_key_signer, private_text, reject_public_oci_profile
-from otm.providers.oci_write_transport import harden_write_transport, retry_rejected_write
+from otm.providers.oci_write_transport import (
+    harden_write_transport,
+    retry_rejected_write,
+    write_retry_authority,
+)
 from otm.storage.corporate_administrators import CorporateAdministrators, FederatedCreateConflict
 from otm.storage.enrollment_hold import EnrollmentHold
 
@@ -70,7 +74,13 @@ def enrollment_io(operation, *arguments, hold=None, deadline=None):
     remaining = CALL_DEADLINE if deadline is None else deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError("OCI_ENROLLMENT_DEADLINE_REACHED")
-    future = ENROLLMENT_IO.submit(operation, *arguments)
+
+    # Only the deadline crosses threads. Database authorization stays on the caller.
+    def dispatch():
+        with write_retry_authority(lambda: deadline is None or monotonic() < deadline):
+            return operation(*arguments)
+
+    future = ENROLLMENT_IO.submit(dispatch)
     try:
         return future.result(timeout=remaining)
     except TimeoutError:

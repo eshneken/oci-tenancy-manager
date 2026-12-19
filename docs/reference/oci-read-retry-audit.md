@@ -973,7 +973,14 @@ uses seven reads plus two per tag default. See the
 
 ## Hosted database bootstrap
 
-The staging Job signs once per process with OKE workload identity. Four serial
+Each hosted Job, API and worker process constructs a shared OKE workload signer.
+Each signature checks the cached lifetime locally. Renewal adds one proxy token
+POST when due, with no pagination or SDK retries. Concurrent callers serialize
+renewal and signing. Renewal failure stops before service dispatch and cannot
+trigger read backoff. A service 401 never triggers automatic write replay.
+Live qualification across the renewal boundary remains pending.
+
+For the database bootstrap Job, four serial
 GetSecretBundle CURRENT reads use exact IDs without discovery or pagination.
 Each routine qualification reads its own credential once and requires explicit
 authorization denials on the other three verified IDs. A successful first run,

@@ -3,7 +3,7 @@
 [Hosted lifecycle permissions and child deletion safeguards](how-to/oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](how-to/hosted-startup.md#worker-activation)
 
 - [One-time database bootstrap](how-to/database-bootstrap.md) — staging procedure and production prerequisites.
-- [Staging application rollout plan](how-to/staging-rollout.md) — Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks and recurring jobs.
+- [Staging application rollout plan](how-to/staging-rollout.md) — Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks, [organization connector](how-to/staging-rollout.md#6-integrate-the-organization-connector) and recurring jobs.
 
 - [OCI employee offboarding](how-to/real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — existing OCI tenancy actions and partial-failure operator qualification.
 
@@ -284,7 +284,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 
 - [Hosted Kubernetes workload bundle](how-to/kubernetes-workloads.md) — disabled API/worker/migration manifests, immutable settings, credential references and strict schema checks; hosted runtime/activation pending.
 
-- [Hosted startup](how-to/hosted-startup.md) — [private settings review](how-to/hosted-startup.md#review-the-settings-before-release), TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](how-to/hosted-startup.md#api-and-worker-composition), and [initial organization setup](how-to/hosted-startup.md#initial-organization-mapping-and-import).
+- [Hosted startup](how-to/hosted-startup.md) — [private settings review](how-to/hosted-startup.md#review-the-settings-before-release), [workload credential renewal](how-to/hosted-startup.md#oci-client-startup), TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](how-to/hosted-startup.md#api-and-worker-composition), and [initial organization setup](how-to/hosted-startup.md#initial-organization-mapping-and-import).
 
 - [Schema-changing release maintenance](how-to/hosted-administration.md#schema-changing-application-release) — approved V1 drain/migrate/start/reopen procedure; unchanged-schema releases roll normally.
 

@@ -74,6 +74,7 @@ pass. A merge alone must never trigger a staging mutation.
 | Sign-in | The real UI opens at the gateway hostname, survives a restart and shows parent inventory |
 | First operation | A disposable child becomes Active with permanent access, a verified baseline and one routed notice |
 | Parity | The same capability checklist passes on staging without any dependency on the laptop |
+| Organization connector | A manual connector run updates the existing directory through the private receiver and a replay leaves it unchanged |
 | Scheduling | A scheduled occurrence runs once, reports failures and can be paused without losing queued work |
 
 ### 1. Prove Actions can deploy and withdraw a harmless workload
@@ -213,7 +214,30 @@ inventory from staging authority. Prove staging cannot adopt, mutate or schedule
 development children. Never copy the pilot database, keys, sessions or operation queue.
 Track long-duration checks separately. Simulated time tests do not prove live expiry.
 
-### 6. Add recurring automation in small releases
+### 6. Integrate the organization connector
+
+Qualify `oracle-org-connector` against the existing organization structure before
+enabling any schedule. Use the same steps in staging and production with separate
+credentials, workspaces, source and population bindings.
+
+1. Confirm the saved root, segment leaders and designees with the operator. Verify a
+   successful full manual CSV seed for the current mapping. If a structural edit cleared
+   the seed, process a fresh full export before testing the connector.
+2. Deploy the [private receiver](kubernetes-workloads.md#internal-organization-receiver)
+   and connector through Actions. Verify HTTPS, dedicated database permissions and
+   isolation from public ingress and other environments. Keep schedules suspended.
+3. Trigger one complete extraction. Compare employee totals, reporting paths, segment
+   membership and drift against the approved manual import. Reconcile expected changes
+   with the operator. Keep employee data and raw exports out of logs and artifacts.
+4. Verify [delivery and replay](../contracts/organization-feed-v1.md). Reject an invalid
+   snapshot without changing the directory. Replay the original delivery without advancing
+   freshness or duplicating reviews. Prove recovery with a new complete delivery.
+
+**Exit** — The operator confirms the resulting structure and delivery receipts. Manual
+CSV import remains available. Census authority and automated absence review stay disabled
+until separately approved.
+
+### 7. Add recurring automation in small releases
 
 Keep the migration Job, resident worker and per-operation deadlines in earlier milestones.
 Existing key-rotation successors, four-hour recovery closure, retries and delayed Vault cleanup
@@ -223,7 +247,7 @@ must work as soon as the corresponding feature is enabled. Do not add a second t
 2. Add daily configuration drift admission using the existing read-only checks.
 3. Add the approved recurring inventory, required-user and cost collection schedules. Qualify
    source freshness, unavailable data, overlapping manual refreshes and alert deduplication.
-4. Qualify the organization feed connector and any approved absence review schedules separately.
+4. Schedule the qualified connector and any approved absence reviews separately.
    Keep ingestion private and census authority off until the feed is accepted. Never automate
    destructive offboarding or drift repair merely because a scheduled check detects a change.
 
@@ -253,8 +277,13 @@ rollback and a second deployment without laptop assistance before considering pr
 
 - Verify the private HTTP boundary before credential-bearing traffic. Keep the public gateway
   name and service-managed certificate for the first staging release.
-- Select the staging test administrator mailbox and approve the first disposable child and
-  synthetic identities before provider mutations. Decide when to import the real directory.
+- For both hosted environments, verify the published OCI baseline and review the selected
+  operator and disposable child before testing. Enable `oci_creation.enabled` and
+  `oci_creation.allow_oracle_security_notices` together in the environment's private
+  [release binding](hosted-startup.md#worker-activation). These gates expose both create
+  and import. Verify staging activation and account contacts resolve to the designated
+  administrator and lifecycle notices reach only the initiating or fallback administrator.
+  Production requires separate approval and uses intended recipients.
 - Confirm how to isolate child ownership across the shared non-production parent before
   permitting discovery-to-import or cleanup. Record the chosen enforcement and negative tests.
 - Review recurring cadences and missed-run policy after interactive parity. Production promotion,

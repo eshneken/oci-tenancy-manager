@@ -373,3 +373,20 @@ def test_application_temporary_delete_uses_qualified_force_request(monkeypatch, 
     assert "if-match" not in request.headers
     assert c.protected[0].user_ocid in request.headers["authorization"]
     assert not any("redirect.example.test" in url for _, url in adapter.sent)
+
+
+# A client-only custody guard must still veto a mutation after a slow workload renewal.
+def test_renewal_rechecks_client_custody_before_send(monkeypatch):
+    from otm.platform_auth import RenewingWorkloadSigner
+
+    client, adapter = real_client(monkeypatch, (200,))
+    delegate = Mock(api_key="initial")
+    delegate.side_effect = lambda request, enforce_content_headers: request
+    delegate.get_security_token.side_effect = lambda: setattr(delegate, "api_key", "new")
+    client.base_client.signer = RenewingWorkloadSigner(delegate)
+    custody = Mock(side_effect=lambda: delegate.api_key == "initial")
+    configure_write_transport(client, retry_guard=custody)
+    with pytest.raises(OciWriteTransportBlocked, match="OCI_WRITE_RETRY_AUTHORITY_CHANGED"):
+        client.base_client.call_api("/20180608/secrets/original", "PUT", body="{}")
+    custody.assert_called_once()
+    assert adapter.sent == []

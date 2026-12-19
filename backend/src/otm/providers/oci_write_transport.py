@@ -78,6 +78,14 @@ def write_retry_authority(guard):
         _retry_authority.reset(token)
 
 
+# A renewal or signer lock wait may outlive the operation's original authorization.
+# Only rerun the pure dispatch check, never the original journal claim or the mutation.
+def check_renewed_write(method):
+    guard = _retry_authority.get()
+    if method in WRITE_METHODS and guard is not None and guard() is False:
+        raise OciWriteTransportBlocked("OCI_WRITE_RETRY_AUTHORITY_CHANGED")
+
+
 # Hash the already serialized request, excluding per-send signatures and diagnostic request IDs.
 def _write_fingerprint(request, signer):
     body = request.body
@@ -156,17 +164,15 @@ def _observe_client_requests(client):
             ("/PasswordAuthenticator", "/.search", "/token", "/login", "/authenticate")
         ):
             return send(request, *args, **kwargs)
+        with write_retry_authority(base._otm_write_retry_guard):
+            return dispatch_write(request, *args, **kwargs)
+
+    # Keep the combined client custody and operation checks active through SDK signing.
+    def dispatch_write(request, *args, **kwargs):
         context = _write_context.get()
         if context is None:
-            scoped = _retry_authority.get()
-            client_guard = base._otm_write_retry_guard
-            if scoped is not None or client_guard is not None:
-                # Signer checks precede the final action-specific proof/custody check.
-                def current():
-                    return (client_guard is None or client_guard() is not False) and (
-                        scoped is None or scoped() is not False
-                    )
-
+            current = _retry_authority.get()
+            if current is not None:
                 return _send_with_backoff(send, request, args, kwargs, client, current)
             return send(request, *args, **kwargs)
         if not context.armed:

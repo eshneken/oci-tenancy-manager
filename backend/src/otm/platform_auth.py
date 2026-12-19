@@ -6,9 +6,11 @@ import re
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
 
 import oci
 
+from otm.providers.oci_write_transport import check_renewed_write
 from otm.settings import ApplicationSettings
 
 SERVICE_ACCOUNT_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
@@ -104,6 +106,43 @@ def api_key_signer(policy):
     )
 
 
+# Present a security-token signer without opting into the SDK's post-401 request replay.
+# The OKE delegate owns both the rotating private key and the token, never copied here.
+class RenewingWorkloadSigner(oci.auth.signers.SecurityTokenSigner):
+    # One lock covers all clients sharing this workload identity, including Vault and mail.
+    def __init__(self, delegate):
+        self._delegate = delegate
+        self._lock = Lock()
+
+    # Expose the current signer key ID for guarded write fingerprints.
+    @property
+    def api_key(self):
+        return self._delegate.api_key
+
+    # The SDK checks its cached lifetime locally and renews only when due. Serialize the
+    # check and signing so a concurrent refresh cannot pair a new key with an old token.
+    def __call__(self, request, enforce_content_headers=True):
+        previous = self.api_key
+        contended = self._lock.locked()
+        with self._lock:
+            try:
+                self._delegate.get_security_token()
+            except Exception:
+                # Raise outside the handler so read backoff cannot follow a chained
+                # timeout or 429 and replay the proxy authentication exchange.
+                failed = True
+            else:
+                failed = False
+            if failed:
+                raise OciAuthenticationUnavailable("OCI_AUTHENTICATION_UNAVAILABLE")
+            renewed = previous != self.api_key
+            signed = self._delegate(request, enforce_content_headers=enforce_content_headers)
+        # Revalidation may itself need signed reads. Never hold the signing lock here.
+        if renewed or contended:
+            check_renewed_write(getattr(request, "method", None))
+        return signed
+
+
 # Keep one workload signer per composition; never select config files or node instance identity.
 def oke_signer(region):
     if (
@@ -111,11 +150,12 @@ def oke_signer(region):
         or os.environ.get("OCI_RESOURCE_PRINCIPAL_REGION") != region
     ):
         raise ValueError("OKE_REGION_REQUIRED")
-    return oci.auth.signers.get_oke_workload_identity_resource_principal_signer(
+    delegate = oci.auth.signers.get_oke_workload_identity_resource_principal_signer(
         service_account_token_path=SERVICE_ACCOUNT_PATH,
         retry_strategy=oci.retry.NoneRetryStrategy(),
         log_requests=False,
     )
+    return RenewingWorkloadSigner(delegate)
 
 
 # Revalidate the full trusted profile before loading any private file or exchanging an OKE token.

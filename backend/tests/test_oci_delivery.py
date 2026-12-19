@@ -8,6 +8,7 @@ import pytest
 from oci.email_data_plane import models
 
 from otm.notifications.oci_delivery import OciEmailTransport
+from otm.platform_auth import RenewingWorkloadSigner
 from otm.settings import NotificationSettings
 
 
@@ -76,7 +77,7 @@ def test_oci_mail_once(monkeypatch, case, expected):
 
 
 # Count actual HTTP adapter calls beneath SDK authentication and service retry logic.
-@pytest.mark.parametrize("mode", [(401,), (429,), (503,), "headers", "timeout"])
+@pytest.mark.parametrize("mode", [(401,), (429,), (503,), "headers", "timeout", "revoked"])
 def test_no_mail_http_replay(monkeypatch, mode):
     from oci._vendor.requests.adapters import HTTPAdapter
     from test_oci_write_transport import RecordingAdapter
@@ -84,19 +85,33 @@ def test_no_mail_http_replay(monkeypatch, mode):
     monkeypatch.setenv("OCI_HEADER_PARSING_ERROR_MAX_RETRIES", "0")
     monkeypatch.setattr(oci.base_client, "oke_workload_refresh_enabled", False)
     signer = Mock(spec=oci.auth.signers.OkeWorkloadIdentityResourcePrincipalSigner)
-    signer.side_effect = lambda request: request
+    delegate = signer
+    delegate.api_key = "initial"
+    delegate.side_effect = lambda request, enforce_content_headers: request
+    signer = RenewingWorkloadSigner(delegate)
     settings = SimpleNamespace(
         environment="staging",
         oci=SimpleNamespace(region="us-ashburn-1"),
         notifications=NotificationSettings(sender_email="test@example.test"),
     )
     adapter = RecordingAdapter(mode)
-    transport = OciEmailTransport(settings, "folder", signer, Mock())
+    guard = Mock()
+    if mode == "revoked":
+        delegate.get_security_token.side_effect = lambda: setattr(delegate, "api_key", "next")
+        guard.side_effect = [True, False]
+    transport = OciEmailTransport(settings, "folder", signer, guard)
     envelope = SimpleNamespace(recipient="admin@example.test", subject="Test", body="Test")
     with patch.object(
         HTTPAdapter, "send", side_effect=TimeoutError if mode == "timeout" else adapter.send
     ) as send:
         result = transport.send(envelope)
+    delegate.get_security_token.assert_called_once()
+    delegate.refresh_security_token.assert_not_called()
+    if mode == "revoked":
+        assert guard.call_count == 2
+        send.assert_not_called()
+        assert result.state != "accepted"
+        return
     send.assert_called_once()
     assert send.call_args.args[0].method == "POST"
     assert result.state == ("failed" if mode in ((401,), (429,)) else "uncertain")
