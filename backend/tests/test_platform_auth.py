@@ -552,7 +552,8 @@ def test_workload_renewal_before_concurrent_signing():
     # Simulate only the proxy exchange, keeping SDK cache selection and wrapper locking real.
     def renew():
         token.jwt = {"iat": 50000, "exp": 93200}
-        token.security_token = delegate.api_key = renewed
+        token.security_token = renewed
+        delegate.api_key = renewed
         return token.security_token
 
     delegate._refresh_security_token_inner.side_effect = renew
