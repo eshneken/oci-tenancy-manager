@@ -284,7 +284,7 @@ The [recovery-network repair source subset](reference/recovery-network-repair.md
 
 - [Hosted Kubernetes workload bundle](how-to/kubernetes-workloads.md) — disabled API/worker/migration manifests, immutable settings, credential references and strict schema checks; hosted runtime/activation pending.
 
-- [Hosted startup](how-to/hosted-startup.md) — [private settings review](how-to/hosted-startup.md#review-the-settings-before-release), TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](how-to/hosted-startup.md#api-and-worker-composition), and [initial organization setup](how-to/hosted-startup.md#initial-organization-mapping-and-import).
+- [Hosted startup](how-to/hosted-startup.md) — [private settings review](how-to/hosted-startup.md#review-the-settings-before-release), [workload credential renewal](how-to/hosted-startup.md#oci-client-startup), TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](how-to/hosted-startup.md#api-and-worker-composition), and [initial organization setup](how-to/hosted-startup.md#initial-organization-mapping-and-import).
 
 - [Schema-changing release maintenance](how-to/hosted-administration.md#schema-changing-application-release) — approved V1 drain/migrate/start/reopen procedure; unchanged-schema releases roll normally.
 

@@ -5,7 +5,7 @@ from oci.email_data_plane import EmailDPClient, models
 
 from otm.notifications.contracts import DeliveryResult
 from otm.operations.contracts import canonical_hash
-from otm.providers.oci_write_transport import harden_write_transport
+from otm.providers.oci_write_transport import harden_write_transport, write_retry_authority
 
 
 # API and worker pin the same delivery scope. Only the worker receives signing authority.
@@ -62,7 +62,8 @@ class OciEmailTransport:
         except Exception:
             return failed
         try:
-            result = client.submit_email(details, retry_strategy=once)
+            with write_retry_authority(self.guard):
+                result = client.submit_email(details, retry_strategy=once)
             if result.data.suppressed_recipients:
                 return DeliveryResult(state="failed", safe_code="OCI_EMAIL_SUPPRESSED")
             if result.status in (200, 202) and result.data.message_id:

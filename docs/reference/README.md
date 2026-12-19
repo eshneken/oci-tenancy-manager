@@ -6,6 +6,7 @@
 - [Manual automation access verification](oci-read-retry-audit.md#manual-automation-access-verification) — registered public-key replay, read-only verification and request counts.
 - [OCI recovery access repair](recovery-network-repair.md#full-oci-recovery-replacement) — exact account replacement, canonical Console resource names, detached graph cleanup, recovery write backoff and Vault CURRENT verification.
 
+- [Hosted signer renewal](oci-read-retry-audit.md#hosted-database-bootstrap) — token and request bounds.
 - [OCI write throttling coverage](oci-read-retry-audit.md#explicit-oci-write-throttling) — shared transport and 8445 dispatch authority.
 
 - [OCI assigned baseline check](configuration-drift.md#oci-assigned-baseline-check) — the read-only tenancy details check and its call budget.

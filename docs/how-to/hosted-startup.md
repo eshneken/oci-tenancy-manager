@@ -249,9 +249,16 @@ a result claimed by this source checkpoint. Saved Atlas 8443 was not updated.
 ## OCI client startup
 
 For staging and production, set `OCI_HEADER_PARSING_ERROR_MAX_RETRIES=0` and
-`OCI_OKE_WORKLOAD_REFRESH_ENABLED=false` on the API container before Python imports
-the OCI SDK. They prevent SDK replay of administrator enrollment writes. Both belong
-in the deployment manifest, outside the operator TOML. Missing safeguards block startup.
+`OCI_OKE_WORKLOAD_REFRESH_ENABLED=false` on both API and worker containers before Python imports
+the OCI SDK. Keep these deployment safeguards in place to prevent automatic replay
+of writes after a 401 or header parsing failure.
+
+Each process shares an OKE signer across its OCI clients. Before signing each request,
+the SDK checks the cached token locally. On the first request past half its lifetime,
+the SDK obtains a fresh token and key before sending the request. Idle processes need
+no renewal job. A failed renewal stops signing. Check workload identity and service
+account access before retrying an operation, and reconcile any uncertain writes first.
+Local development uses a named API key profile and does not exercise this renewal path.
 
 ## Grant release access
 

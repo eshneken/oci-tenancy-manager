@@ -1,18 +1,16 @@
 """Read-only OCI Vault custody using explicit platform identity; no fallback or cloud writes."""
 
 import base64
-import os
 
 import oci
 from pydantic import SecretStr, TypeAdapter
 
-from otm.platform_auth import platform_identity
+from otm.platform_auth import oke_signer, platform_identity
 from otm.providers.read_backoff_oci import retry_refresh_read
 from otm.secrets.contracts import SecretOcid, VaultReadScope, VaultSecretValue, VaultUnavailable
 from otm.settings import ApplicationSettings
 
 MAX_SECRET_BYTES = 25000
-SERVICE_ACCOUNT_PATH = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 SECRET_ID = TypeAdapter(SecretOcid)
 
 
@@ -103,16 +101,7 @@ class OciVaultReader:
 def oke_vault_reader(scope):
     try:
         scope = VaultReadScope.model_validate(scope)
-        if (
-            scope.region not in oci.regions.REGIONS
-            or os.environ.get("OCI_RESOURCE_PRINCIPAL_REGION") != scope.region
-        ):
-            raise ValueError("OKE_REGION_REQUIRED")
-        signer = oci.auth.signers.get_oke_workload_identity_resource_principal_signer(
-            service_account_token_path=SERVICE_ACCOUNT_PATH,
-            retry_strategy=oci.retry.NoneRetryStrategy(),
-            log_requests=False,
-        )
+        signer = oke_signer(scope.region)
         options = {
             "signer": signer,
             "timeout": (5, 10),

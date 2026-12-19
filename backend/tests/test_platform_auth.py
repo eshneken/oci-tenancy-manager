@@ -295,7 +295,7 @@ def test_hosted_uses_oke_only(monkeypatch):
         ) as signer,
     ):
         identity = auth.platform_identity(settings)
-    assert identity.signer is signer.return_value
+    assert identity.signer._delegate is signer.return_value
     assert identity.client_config == {"region": REGION}
     read.assert_not_called()
 
@@ -529,3 +529,62 @@ def test_candidate_first_domain_pending_is_narrow(development, monkeypatch, stat
             )
     assert c.identity.get_domain.call_count == (1 if pending else 4)
     domains.assert_not_called()
+
+
+# Use the pinned SDK lifetime decision across a simulated idle interval and shared clients.
+def test_workload_renewal_before_concurrent_signing():
+    from concurrent.futures import ThreadPoolExecutor
+    from unittest.mock import Mock
+
+    from oci.auth.security_token_container import SecurityTokenContainer
+
+    delegate = Mock(spec=oci.auth.signers.OkeWorkloadIdentityResourcePrincipalSigner)
+    delegate.get_security_token.side_effect = lambda: (
+        oci.auth.signers.OkeWorkloadIdentityResourcePrincipalSigner.get_security_token(delegate)
+    )
+    token = object.__new__(SecurityTokenContainer)
+    token.jwt = {"iat": 0, "exp": 43200}
+    token.security_token = "initial"
+    delegate.security_token = token
+    delegate.api_key = "initial"
+
+    # Simulate only the proxy exchange, keeping SDK cache selection and wrapper locking real.
+    def renew():
+        token.jwt = {"iat": 50000, "exp": 93200}
+        token.security_token = delegate.api_key = "renewed"
+        return token.security_token
+
+    delegate._refresh_security_token_inner.side_effect = renew
+    delegate.side_effect = lambda request, enforce_content_headers: (
+        delegate.api_key,
+        enforce_content_headers,
+    )
+    signer = auth.RenewingWorkloadSigner(delegate)
+    with patch("time.time", return_value=100):
+        assert signer.without_content_headers(object()) == ("initial", False)
+        delegate._refresh_security_token_inner.assert_not_called()
+    with patch("time.time", return_value=50000), ThreadPoolExecutor(max_workers=6) as pool:
+        assert list(pool.map(signer, range(12))) == [("renewed", True)] * 12
+    assert signer.api_key == "renewed"
+    delegate._refresh_security_token_inner.assert_called_once()
+    assert delegate.get_security_token.call_count == 13
+
+
+# Refuse stale signatures on renewal failure and let the next independent request recover.
+@pytest.mark.parametrize(
+    "error", [TimeoutError("private"), oci.exceptions.ServiceError(429, "limit", {}, "private")]
+)
+def test_workload_renewal_failure_stops_before_signing(error):
+    from unittest.mock import Mock
+
+    from otm.providers.read_backoff_oci import retry_refresh_read
+
+    delegate = Mock()
+    delegate.get_security_token.side_effect = [error, "fresh"]
+    signer = auth.RenewingWorkloadSigner(delegate)
+    with pytest.raises(auth.OciAuthenticationUnavailable, match="^OCI_AUTHENTICATION_UNAVAILABLE$"):
+        retry_refresh_read(lambda: signer(object()), lambda: None, delays=(0, 0, 0))
+    delegate.get_security_token.assert_called_once()
+    delegate.assert_not_called()
+    signer(object())
+    delegate.assert_called_once()

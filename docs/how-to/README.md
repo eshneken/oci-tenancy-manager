@@ -105,7 +105,7 @@ includes replacement verification, identity retention/removal and manual resourc
 
 - [Hosted Kubernetes workload bundle](kubernetes-workloads.md) and [internal organization receiver](kubernetes-workloads.md#internal-organization-receiver) — disabled API/worker/migration manifests, immutable settings, credential references and strict schema checks; startup mechanics implemented; hosted composition/activation pending.
 
-- [Hosted startup](hosted-startup.md) — [private settings review](hosted-startup.md#review-the-settings-before-release), TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](hosted-startup.md#api-and-worker-composition), and [initial organization setup](hosted-startup.md#initial-organization-mapping-and-import).
+- [Hosted startup](hosted-startup.md) — [private settings review](hosted-startup.md#review-the-settings-before-release), [workload credential renewal](hosted-startup.md#oci-client-startup), TLS and roles, readiness, migration, [OKE-backed API launcher and worker composition](hosted-startup.md#api-and-worker-composition), and [initial organization setup](hosted-startup.md#initial-organization-mapping-and-import).
 
 - [Schema-changing release maintenance](hosted-administration.md#schema-changing-application-release) — approved V1 drain/migrate/start/reopen procedure; unchanged-schema releases roll normally.
 
