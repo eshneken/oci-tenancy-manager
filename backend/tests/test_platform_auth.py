@@ -544,14 +544,15 @@ def test_workload_renewal_before_concurrent_signing():
     )
     token = object.__new__(SecurityTokenContainer)
     token.jwt = {"iat": 0, "exp": 43200}
-    token.security_token = "initial"
+    initial, renewed = object(), object()
+    token.security_token = initial
     delegate.security_token = token
-    delegate.api_key = "initial"
+    delegate.api_key = initial
 
     # Simulate only the proxy exchange, keeping SDK cache selection and wrapper locking real.
     def renew():
         token.jwt = {"iat": 50000, "exp": 93200}
-        token.security_token = delegate.api_key = "renewed"
+        token.security_token = delegate.api_key = renewed
         return token.security_token
 
     delegate._refresh_security_token_inner.side_effect = renew
@@ -561,11 +562,11 @@ def test_workload_renewal_before_concurrent_signing():
     )
     signer = auth.RenewingWorkloadSigner(delegate)
     with patch("time.time", return_value=100):
-        assert signer.without_content_headers(object()) == ("initial", False)
+        assert signer.without_content_headers(object()) == (initial, False)
         delegate._refresh_security_token_inner.assert_not_called()
     with patch("time.time", return_value=50000), ThreadPoolExecutor(max_workers=6) as pool:
-        assert list(pool.map(signer, range(12))) == [("renewed", True)] * 12
-    assert signer.api_key == "renewed"
+        assert list(pool.map(signer, range(12))) == [(renewed, True)] * 12
+    assert signer.api_key is renewed
     delegate._refresh_security_token_inner.assert_called_once()
     assert delegate.get_security_token.call_count == 13
 
