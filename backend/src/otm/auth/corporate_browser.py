@@ -9,13 +9,18 @@ from dataclasses import dataclass, field
 from threading import Lock
 from time import monotonic
 
+import httpx
+import jwt
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Request
+from oci._vendor.requests import exceptions as transport_errors
+from oci.exceptions import ServiceError
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import JSONResponse, RedirectResponse
 
 from otm.auth.corporate_enrollment import EnrollmentTarget
-from otm.auth.corporate_exchange import OracleCodeExchange
+from otm.auth.corporate_exchange import ExchangeFailure, ExchangeStage, OracleCodeExchange
 from otm.auth.corporate_oidc import (
     CALLBACK_PATH,
     START_PATH,
@@ -23,6 +28,7 @@ from otm.auth.corporate_oidc import (
     OracleOidcBinding,
 )
 from otm.auth.http import COOKIE_NAME
+from otm.platform_auth import OciAuthenticationUnavailable
 from otm.storage.corporate_sessions import SqlCorporateSessions
 
 LAPTOP_PILOT_ORIGIN = "https://127.0.0.1:8445"
@@ -159,6 +165,42 @@ class CorporateSignIn:
     issuer: SqlCorporateSessions
 
 
+# Inspect only known types through the exchange and Vault wrappers. Never log a
+# provider message, exception name, HTTP request, token, browser data or traceback.
+def callback_reason(error):
+    reason = "unexpected"
+    for _ in range(8):
+        if isinstance(error, OciAuthenticationUnavailable):
+            return "workload_auth"
+        if isinstance(error, (httpx.ConnectTimeout, transport_errors.ConnectTimeout)):
+            return "connect_timeout"
+        if isinstance(error, (httpx.ReadTimeout, transport_errors.ReadTimeout)):
+            return "read_timeout"
+        if isinstance(error, (httpx.TimeoutException, transport_errors.Timeout, TimeoutError)):
+            return "timeout"
+        if isinstance(error, (httpx.HTTPStatusError, ServiceError)):
+            status = error.status if isinstance(error, ServiceError) else error.response.status_code
+            return f"http_{status}" if type(status) is int and 300 <= status <= 599 else "http"
+        if isinstance(
+            error, (httpx.TransportError, transport_errors.RequestException, ConnectionError)
+        ):
+            reason = "transport"
+        elif isinstance(error, SQLAlchemyError):
+            return "database"
+        elif isinstance(error, PermissionError):
+            return "denied"
+        elif (
+            isinstance(error, (ValueError, jwt.PyJWTError))
+            and reason == "unexpected"
+            and not isinstance(error, ExchangeFailure)
+        ):
+            reason = "invalid"
+        error = error.__cause__ or error.__context__
+        if error is None:
+            break
+    return reason
+
+
 # Register routes only with explicit binding, exchange, and transactional session issuance.
 def corporate_router(sign_in: CorporateSignIn):
     router = APIRouter()
@@ -188,6 +230,8 @@ def corporate_router(sign_in: CorporateSignIn):
     @router.get(CALLBACK_PATH)
     def callback(request: Request):
         response = RedirectResponse("/login?sso=failed", status_code=303)
+        started = monotonic()
+        stage = "callback_validation"
         try:
             query = request.query_params
             code = query.getlist("code")
@@ -199,6 +243,10 @@ def corporate_router(sign_in: CorporateSignIn):
                 for key, _, value in (pair.strip().partition("="),)
                 if key.strip() == ATTEMPT_COOKIE
             ]
+            if "error" in query:
+                stage = "provider_rejection"
+            elif len(browser) != 1:
+                stage = "browser_cookie"
             if (
                 len(request.scope["query_string"]) > 4096
                 or "error" in query
@@ -209,8 +257,11 @@ def corporate_router(sign_in: CorporateSignIn):
                 or len(browser) != 1
             ):
                 raise ValueError("OIDC_CALLBACK_INVALID")
+            stage = "attempt_consumption"
             material = sign_in.attempts.consume(state[0], browser[0])
+            stage = "exchange"
             verified = sign_in.exchange.exchange(code[0], material)
+            stage = "session_issuance"
             issued = sign_in.issuer.issue(verified)
             response = RedirectResponse("/", status_code=303)
             response.set_cookie(
@@ -224,8 +275,15 @@ def corporate_router(sign_in: CorporateSignIn):
                     (issued.session.expires_at - issued.session.created_at).total_seconds()
                 ),
             )
-        except Exception:
-            logging.getLogger(__name__).debug("Corporate SSO callback did not complete")
+        except Exception as error:
+            if isinstance(error, ExchangeFailure) and isinstance(error.stage, ExchangeStage):
+                stage = error.stage.value
+            logging.getLogger(__name__).warning(
+                "sso_callback_failed stage=%s reason=%s elapsed_ms=%d",
+                stage,
+                callback_reason(error),
+                int((monotonic() - started) * 1000),
+            )
         response.delete_cookie(ATTEMPT_COOKIE, secure=True, httponly=True, samesite="lax", path="/")
         return response
 

@@ -1,25 +1,37 @@
 """Opt-in SSO HTTP boundary and single-use browser state against synthetic dependencies."""
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from oci._vendor.requests.exceptions import ReadTimeout
+from oci.exceptions import ServiceError
+from sqlalchemy.exc import SQLAlchemyError
 from test_corporate_oidc import GROUP, GUID, binding
 from test_sessions import session_case
 
 from otm.app import create_app
-from otm.auth.corporate_browser import ATTEMPT_COOKIE, CorporateSignIn, LaptopOidcAttempts
+from otm.auth.corporate_browser import (
+    ATTEMPT_COOKIE,
+    CorporateSignIn,
+    LaptopOidcAttempts,
+    callback_reason,
+)
 from otm.auth.corporate_enrollment import EnrollmentTarget
 from otm.auth.corporate_entitlements import CorporateEntitlements
-from otm.auth.corporate_exchange import OracleCodeExchange
+from otm.auth.corporate_exchange import ExchangeFailure, ExchangeStage, OracleCodeExchange
 from otm.auth.corporate_oidc import CALLBACK_PATH, START_PATH, VerifiedDomainLogin
 from otm.auth.http import COOKIE_NAME, BrowserSettings
 from otm.auth.local import IssuedSession
 from otm.auth.service import SessionService
+from otm.platform_auth import OciAuthenticationUnavailable
+from otm.secrets.contracts import VaultUnavailable
 from otm.storage.corporate_administrators import CorporateAdministrators
 from otm.storage.corporate_sessions import SqlCorporateSessions
 
@@ -114,7 +126,7 @@ def test_callback_is_browser_bound_and_replay_safe(pilot):
 
 # A late issuance or exchange failure produces no Atlas session cookie.
 @pytest.mark.parametrize("failure", ["exchange", "issue"])
-def test_callback_failure_clears_attempt_and_never_issues_cookie(pilot, failure):
+def test_callback_failure_clears_attempt_and_never_issues_cookie(pilot, failure, caplog):
     service, browser, sign_in = pilot
     broken = sign_in.exchange.exchange if failure == "exchange" else sign_in.issuer.issue
     broken.side_effect = RuntimeError("provider secret diagnostic")
@@ -131,6 +143,88 @@ def test_callback_failure_clears_attempt_and_never_issues_cookie(pilot, failure)
         assert ATTEMPT_COOKIE in response.headers["set-cookie"]
         assert COOKIE_NAME not in response.headers["set-cookie"]
         assert "provider secret diagnostic" not in response.text
+
+        stage = "exchange" if failure == "exchange" else "session_issuance"
+        assert len(caplog.records) == 1
+        assert re.fullmatch(
+            rf"sso_callback_failed stage={stage} reason=unexpected elapsed_ms=[0-9]+",
+            caplog.records[0].getMessage(),
+        )
+        assert caplog.records[0].exc_info is None
+
+
+# Only fixed phase and reason labels may escape even when an SDK wrapper hides the cause.
+@pytest.mark.parametrize(
+    "cause,reason",
+    [
+        (ReadTimeout("private"), "read_timeout"),
+        (OciAuthenticationUnavailable("private"), "workload_auth"),
+        (ServiceError(401, "private", {}, "private"), "http_401"),
+    ],
+)
+def test_vault_callback_diagnostics(pilot, cause, reason, caplog):
+    service, browser, sign_in = pilot
+    wrapped = VaultUnavailable("private")
+    wrapped.__context__ = cause
+    failure = ExchangeFailure(ExchangeStage.VAULT_LOOKUP)
+    failure.__context__ = wrapped
+    sign_in.exchange.exchange.side_effect = failure
+    app = create_app(service, browser, corporate_sign_in=sign_in)
+    with TestClient(app, base_url=browser.public_origin) as client:
+        start = client.post(
+            START_PATH, headers={"origin": browser.public_origin, "x-otm-request": "1"}
+        )
+        state = parse_qs(urlsplit(start.json()["authorization_url"]).query)["state"][0]
+        result = client.get(
+            CALLBACK_PATH, params={"code": "private", "state": state}, follow_redirects=False
+        )
+    assert result.headers["location"] == "/login?sso=failed"
+    assert len(caplog.records) == 1
+    record = caplog.records[0]
+    assert re.fullmatch(
+        rf"sso_callback_failed stage=client_credential reason={reason} elapsed_ms=[0-9]+",
+        record.getMessage(),
+    )
+    assert record.exc_info is None and record.args[:2] == ("client_credential", reason)
+    sign_in.issuer.issue.assert_not_called()
+
+
+# Distinguish a rejected provider callback from an absent cookie or invalid correlation.
+@pytest.mark.parametrize(
+    "params,stage",
+    [
+        ({"error": "private", "error_description": "private"}, "provider_rejection"),
+        ({"code": "private", "state": "private"}, "browser_cookie"),
+    ],
+)
+def test_callback_rejects_untrusted_input_without_logging_it(pilot, params, stage, caplog):
+    service, browser, sign_in = pilot
+    app = create_app(service, browser, corporate_sign_in=sign_in)
+    with TestClient(app, base_url=browser.public_origin) as client:
+        result = client.get(CALLBACK_PATH, params=params, follow_redirects=False)
+    assert result.status_code == 303
+    assert len(caplog.records) == 1
+    assert re.fullmatch(
+        rf"sso_callback_failed stage={stage} reason=invalid elapsed_ms=[0-9]+",
+        caplog.records[0].getMessage(),
+    )
+    sign_in.exchange.exchange.assert_not_called()
+
+
+# Transport diagnostics never derive output from provider-controlled text or class names.
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (httpx.ConnectTimeout("private"), "connect_timeout"),
+        (TimeoutError("private"), "timeout"),
+        (httpx.ConnectError("private"), "transport"),
+        (SQLAlchemyError("private"), "database"),
+        (PermissionError("private"), "denied"),
+        (ServiceError(700, "private", {}, "private"), "http"),
+    ],
+)
+def test_callback_categories(error, expected):
+    assert callback_reason(error) == expected
 
 
 # Unconfigured and wrong-origin installations expose no corporate login capability.

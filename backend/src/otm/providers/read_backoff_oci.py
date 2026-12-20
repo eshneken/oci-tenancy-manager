@@ -166,7 +166,13 @@ def retry_read(check, *, pause=None, guard=None, on_retry=None, delays=READ_DELA
 
 # Stable reads stop on denial. Exact acknowledged creates may need time to become visible.
 def retry_refresh_read(
-    check, guard, *, candidate_auth_pending=False, acknowledged_create=False, delays=None
+    check,
+    guard,
+    *,
+    candidate_auth_pending=False,
+    acknowledged_create=False,
+    delays=None,
+    on_retry=None,
 ):
     if candidate_auth_pending and guard is None:
         raise ValueError("OCI_CANDIDATE_READ_GUARD_REQUIRED")
@@ -188,6 +194,7 @@ def retry_refresh_read(
     return retry_read(
         attempt,
         guard=guard,
+        on_retry=on_retry,
         delays=delays if delays is not None else READ_DELAYS if acknowledged_create else (1, 2, 4),
     )
 

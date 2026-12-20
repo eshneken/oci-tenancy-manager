@@ -314,3 +314,41 @@ def test_login_secret_retries_only_throttled_read(custody, throttle, monkeypatch
     assert guard.call_count == 3
     assert metadata.call_count == 1 + (throttle == "metadata")
     assert bundle.call_count == 1 + (throttle == "bundle")
+
+
+# An SDK-wrapped timeout must retry only the affected GET, never a credential exchange.
+@pytest.mark.parametrize("operation", ["GetSecret", "GetSecretBundle"])
+@pytest.mark.parametrize("exhaust", [False, True])
+def test_callback_vault_timeout_budget(custody, operation, exhaust, caplog, monkeypatch):
+    from oci._vendor.requests.exceptions import ReadTimeout
+
+    pause = Mock()
+    monkeypatch.setattr("otm.providers.read_backoff_oci.read_sleep", pause)
+    metadata = custody.metadata_client.get_secret
+    bundle = custody.bundle_client.get_secret_bundle
+    target = metadata if operation == "GetSecret" else bundle
+    errors = []
+    for _ in range(4 if exhaust else 1):
+        error = oci.exceptions.RequestException("private")
+        error.__context__ = ReadTimeout("private")
+        errors.append(error)
+    target.side_effect = [*errors, target.return_value]
+    guard = Mock()
+    if exhaust:
+        with pytest.raises(VaultUnavailable):
+            custody.reader.current(TARGET_OCID, guard=guard)
+    else:
+        assert custody.reader.current(TARGET_OCID, guard=guard).version_number == 7
+    retries = 3 if exhaust else 1
+    assert target.call_count == retries + 1
+    assert guard.call_count == metadata.call_count + bundle.call_count
+    if target is bundle:
+        metadata.assert_called_once()
+    else:
+        assert bundle.call_count == int(not exhaust)
+    assert pause.call_count == retries
+    assert [r.getMessage() for r in caplog.records] == [
+        f"vault_read_retry operation={operation} retry={i} reason=network"
+        for i in range(1, retries + 1)
+    ]
+    assert all(record.exc_info is None for record in caplog.records)

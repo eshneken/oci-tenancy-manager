@@ -1,6 +1,7 @@
 """Read-only OCI Vault custody using explicit platform identity; no fallback or cloud writes."""
 
 import base64
+import logging
 
 import oci
 from pydantic import SecretStr, TypeAdapter
@@ -12,6 +13,26 @@ from otm.settings import ApplicationSettings
 
 MAX_SECRET_BYTES = 25000
 SECRET_ID = TypeAdapter(SecretOcid)
+
+
+# Report only scheduled retries of a guarded read, never SDK error text or secret identifiers.
+def guarded_read(read, guard, operation):
+    if guard is None:
+        return read()
+
+    attempt = 0
+
+    # Count only retries scheduled by the shared owner for this specific GET.
+    def report(detail):
+        nonlocal attempt
+        attempt += 1
+        status = detail.get("http_status")
+        reason = f"http_{status}" if type(status) is int else "network"
+        logging.getLogger(__name__).warning(
+            "vault_read_retry operation=%s retry=%d reason=%s", operation, attempt, reason
+        )
+
+    return retry_refresh_read(read, guard, on_retry=report)
 
 
 # Metadata scope is checked before secret bytes are requested, even if IAM grants are too broad.
@@ -43,7 +64,7 @@ class OciVaultReader:
                     secret_ocid, retry_strategy=oci.retry.NoneRetryStrategy()
                 ).data
 
-            metadata = retry_refresh_read(metadata_read, guard) if guard else metadata_read()
+            metadata = guarded_read(metadata_read, guard, "GetSecret")
             if (
                 metadata.id != secret_ocid
                 or metadata.vault_id != self.scope.vault_ocid
@@ -71,7 +92,7 @@ class OciVaultReader:
                     secret_ocid, retry_strategy=oci.retry.NoneRetryStrategy(), **selection
                 ).data
 
-            bundle = retry_refresh_read(bundle_read, guard) if guard else bundle_read()
+            bundle = guarded_read(bundle_read, guard, "GetSecretBundle")
             if (
                 bundle.secret_id != secret_ocid
                 or type(bundle.version_number) is not int
