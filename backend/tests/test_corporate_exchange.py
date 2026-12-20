@@ -14,6 +14,7 @@ from otm.auth.corporate_exchange import (
     DISCOVERY,
     EXCHANGE_PATH,
     KEYS,
+    ExchangeFailure,
     OracleCodeExchange,
 )
 from otm.auth.corporate_oidc import OidcAttemptMaterial
@@ -92,8 +93,18 @@ def test_oracle_exchange_pins_all_endpoints_and_selects_one_key(
     secret = Mock(return_value="synthetic-development-secret")
     exchange = OracleCodeExchange(binding, secret, transport=httpx.MockTransport(serve))
     if fault:
-        with pytest.raises(ValueError, match="^ORACLE_OIDC_EXCHANGE_FAILED$"):
+        with pytest.raises(ExchangeFailure, match="^ORACLE_OIDC_EXCHANGE_FAILED$") as failure:
             exchange.exchange("code", attempt)
+        assert (
+            failure.value.stage.value
+            == {
+                "wrong_host": "discovery",
+                "wrong_port": "discovery",
+                "redirect": "token_exchange",
+                "oversized": "token_exchange",
+                "wrong_key": "signing_keys",
+            }[fault]
+        )
         if fault in {"wrong_host", "wrong_port"}:
             secret.assert_not_called()
             assert requests == [DISCOVERY]

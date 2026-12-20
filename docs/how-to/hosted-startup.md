@@ -260,6 +260,41 @@ no renewal job. A failed renewal stops signing. Check workload identity and serv
 account access before retrying an operation, and reconcile any uncertain writes first.
 Local development uses a named API key profile and does not exercise this renewal path.
 
+## Diagnose a corporate sign-in failure
+
+Use the attempt time in UTC to compare Oracle Audit with the API pod warnings.
+Collect only the diagnostic fields for the affected interval. Keep HTTP access
+logging disabled. Never collect callback URLs, cookies, codes or token payloads.
+
+```sh
+kubectl --context "$CONTEXT" -n "$NAMESPACE" logs -l otm.io/release=api --timestamps --prefix --since=15m --tail=-1 |
+  grep -oE '^\[pod/otm-api-[a-z0-9-]+/[a-z0-9-]+\] [0-9TZ:.-]+ (sso_callback_failed stage=[a-z_]+ reason=[a-z0-9_]+ elapsed_ms=[0-9]+|vault_read_retry operation=GetSecret(Bundle)? retry=[1-3] reason=[a-z0-9_]+)$'
+```
+
+One warning per failed callback identifies the last stage reached. The elapsed
+milliseconds cover the whole server callback, excluding browser sign-in time.
+
+- For `provider_rejection`, check the identity provider audit. For `browser_cookie`,
+  `callback_validation` or `attempt_consumption`, start one fresh attempt in one tab.
+- For `discovery`, check provider connectivity and pinned metadata. For
+  `client_credential`, compare workload identity renewal and the two Vault reads.
+  A `workload_auth` failure stops before signing. Missing Vault audit events alone
+  cannot establish a timeout.
+- For `token_exchange`, `token_header`, `signing_keys` or `token_verification`,
+  check the registered client, provider status and expected identity claims.
+  Never replay an authorization code.
+- For `session_issuance`, check administrator eligibility and database health.
+
+Each guarded Vault GET has up to three retries for transient failures, with
+jittered waits capped at 1, 2 and 4 seconds. The `vault_read_retry` warning
+identifies the GET and retry number. The callback keeps verified metadata during
+bundle retries. Authentication and the authorization-code POST are never replayed.
+Correlate by pod and time, allowing for concurrent requests.
+
+The reason is a fixed category or numeric HTTP status. Successful callbacks use
+the existing sign-in audit event. Requests that never reach the callback do not
+produce a callback warning. The same procedure applies in staging and production.
+
 ## Grant release access
 
 Verify the signed build and protected workflow revision. Check the staging namespace
