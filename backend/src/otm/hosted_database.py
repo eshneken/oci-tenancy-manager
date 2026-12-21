@@ -94,6 +94,8 @@ def hosted_engine(database_url, ca_file, *, role, pool_size=2):
         pool_size=1 if role == "migration" else pool_size,
         max_overflow=0,
         pool_timeout=1,
+        # Replace stale idle sockets before handing them out. Never replay a transaction.
+        pool_pre_ping=role in {"api", "worker"},
     ).execution_options(otm_hosted_role=role)
 
 

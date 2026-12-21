@@ -21,6 +21,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import DBAPIError
 from test_local_auth import factors
 
 from otm import hosted_runtime as runtime
@@ -343,6 +344,25 @@ def migrated(tls_database):
             path.with_name("hosted-organization-feed-grants.sql").read_text()
         )
     return c
+
+
+# Lose the idle TLS socket between requests, then prove a failure during work still propagates.
+@pytest.mark.parametrize("role", ["api", "worker"])
+def test_hosted_stale_checkout(migrated, role):
+    engine = pool(migrated, role)
+    with engine.connect() as connection:
+        idle = connection.connection.driver_connection
+        assert connection.exec_driver_sql("SELECT 1").scalar_one() == 1
+    idle.close()
+    with engine.begin() as connection:
+        active = connection.connection.driver_connection
+        assert active is not idle
+        assert connection.exec_driver_sql("SELECT 1").scalar_one() == 1
+        active.close()
+        with pytest.raises(DBAPIError) as failure:
+            connection.exec_driver_sql("SELECT 1")
+        assert failure.value.connection_invalidated
+        connection.rollback()
 
 
 # TLS must encrypt runtime traffic and reject both a wrong hostname and a different trust root.

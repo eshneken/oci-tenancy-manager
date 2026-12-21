@@ -217,8 +217,24 @@ slot per pod, polling and signal handling. SQLAlchemy remains a separate bounded
 Native job records are retained. Graceful shutdown finishes within the configured drain deadline
 and releases both pools; deployed signal behavior still requires qualification.
 
-Three staging API pods with four connections each allow twelve API connections. One worker at default pool size adds two SQLAlchemy and two native queue connections. Budget additional
+With `database_pool_size = 4`, three staging API pods allow twelve application connections.
+One worker adds up to four application and two native queue connections. These are limits,
+not a count of currently open connections. Budget additional
 connections for migrations, maintenance, rollout surge and operators.
+
+## Stale database connections
+
+Staging and production validate reused API and worker database connections at checkout.
+The worker also checks its separate queue connection before use. A dead idle connection
+is replaced before work starts. A disconnect during a transaction still fails the attempt.
+Connection checks never replay application statements or OCI calls.
+
+If a native job failed while its operation still shows queued, compare the worker error,
+job arguments, operation history, steps and provider receipts. Only retry the original
+failed job after proving it failed before dispatch, confirming no competing job or
+cancellation, and rechecking the unchanged records under lock. If the write outcome
+is uncertain, reconcile it before taking further action. Never submit another creation
+request to recover the original.
 
 ## Qualification and remaining work
 

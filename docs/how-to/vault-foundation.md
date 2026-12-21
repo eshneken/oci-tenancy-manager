@@ -1,15 +1,15 @@
 # Vault custody and database-reader IAM foundation
 
-**Composed Terraform source; hosted live qualification pending.** The staging and production
+The staging and production
 infrastructure roots compose two Vaults, software-protected keys, database-reader IAM and an
-OCI-generated PostgreSQL provisioning secret in one plan. Neither hosted deployment is authorized.
+OCI-generated PostgreSQL provisioning secret in one plan. The bootstrap roots add the workload logins separately. Production deployment requires separate authorization.
 
 ## One hosting compartment, two Vaults per environment
 
-| Domain | Purpose | Authority added by this slice |
+| Domain | Purpose | Access boundary |
 | --- | --- | --- |
-| `database-provisioning` | Initial PostgreSQL administrator credential; privileged provisioning/recovery custody | Approved existing provisioning group can read secret-family and Vault metadata only in this Vault |
-| `application-secrets` | Future runtime database credentials and managed parent/child credential custody | No application or provisioning-group grant is added yet |
+| `database-provisioning` | PostgreSQL administrator, API, worker and migration passwords | The provisioning group has Vault-scoped access to all four. Each routine workload reads only its own password. |
+| `application-secrets` | SSO client secret, application recovery MFA seed and child tenancy credentials | The API reads the sign-in secrets. The database provisioning grant excludes this Vault. |
 
 `infra/modules/secret-foundation` creates two DEFAULT shared Vaults and a separate software-protected
 AES-256 master key for each, all in the existing hosting compartment selected through
@@ -97,4 +97,4 @@ PR; source checks are not a deployed service or production security qualificatio
 
 ## Application retrieval source follow-up — 14 November 2026
 
-The [read-only OCI adapter](../reference/vault-retrieval.md) now supplies scoped metadata/bundle reads with explicit OKE identity. [Terraform workload IAM and token mounts](oke-workload-identity.md) now exist as source; networking, deployment qualification and actual service integration remain pending; the reader does not broaden the provisioning group policy or activate workloads.
+The [read-only OCI adapter](../reference/vault-retrieval.md) now supplies scoped metadata/bundle reads with explicit OKE identity. [Terraform workload IAM and token mounts](oke-workload-identity.md) are configured separately by environment; the reader does not broaden the provisioning group policy or activate workloads.
