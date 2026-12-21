@@ -45,7 +45,14 @@ def notice():
         "stage": "Activate tenancy",
         "wait_reason": "onboarding_handoff",
     }
-    frozen = Mock(intent=SimpleNamespace(action="create_tenancy", onboarding_version=2))
+    frozen = Mock(
+        intent=SimpleNamespace(
+            action="create_tenancy",
+            onboarding_version=2,
+            name="demochild",
+            target=SimpleNamespace(display_name="Demo Owner"),
+        )
+    )
     frozen.model_dump.return_value = {"frozen": True}
     intent = NotificationIntent(
         operation_id=operation["id"],
@@ -670,6 +677,9 @@ def test_email_body_identifies_environment(notice, environment):
         envelope, _ = c.worker._prepare(c.row["id"])
     assert envelope.body.startswith(f"Environment: {environment}\n\n")
     assert envelope.body.count("Environment:") == 1
+    assert envelope.body.startswith(
+        f"Environment: {environment}\n\nTenancy: demochild\nPrimary owner: Demo Owner\n\nAn OCI"
+    )
     assert envelope.recipient == route.effective_email
 
 
@@ -807,3 +817,22 @@ def test_sender_name_validation(name):
 
     with pytest.raises(ValidationError):
         NotificationSettings(sender_name=name)
+
+
+# Body-only identity labels cannot introduce new lines, expose a fallback mailbox,
+# or crowd out the review link when a single offboarding covers many tenancies.
+def test_tenancy_mail_preserves_review_link_and_complete_pairs():
+    from otm.notifications.tenancy_context import identify_tenancies
+
+    link = "Review operation: https://example.test/operations/example"
+    assert "Tenancy: Unavailable\nPrimary owner: Unavailable" in identify_tenancies(
+        "local", [], link
+    )
+    names = [("child", "Demo\r\nOwner"), ("second", "missing@example.test")]
+    names += [("child", "x" * 200)] * 100
+    body = identify_tenancies("staging", names, link)
+    assert "Tenancy: child\nPrimary owner: Demo Owner" in body
+    assert "Tenancy: second\nPrimary owner: Unavailable" in body
+    assert "@" not in body and "Additional tenancies:" in body
+    assert body.endswith(link) and len(body) <= 4096
+    assert body.count("Tenancy:") == body.count("Primary owner:")

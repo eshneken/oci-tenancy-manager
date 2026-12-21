@@ -1,11 +1,13 @@
 # Documentation
 
+[Finalization renewal](reference/oci-read-retry-audit.md#temporary-access-readiness-renewal) · [Tenancy email context](reference/lifecycle-email.md#tenancy-identification)
+
 [Activation administrator as accountable owner](how-to/real-oci-test-manifest.md#activation-administrator-as-accountable-owner) covers account reuse, grant verification and bootstrap cleanup.
 
 [Hosted lifecycle permissions and child deletion safeguards](how-to/oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](how-to/hosted-startup.md#worker-activation)
 
 - [One-time database bootstrap](how-to/database-bootstrap.md) — staging procedure and production prerequisites.
-- [Staging application rollout plan](how-to/staging-rollout.md) — [environment audit](how-to/staging-rollout.md#environment-audit-and-remaining-checks), Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks, [organization connector](how-to/staging-rollout.md#6-integrate-the-organization-connector) and recurring jobs.
+- [Staging application rollout plan](how-to/staging-rollout.md) — [environment audit](how-to/staging-rollout.md#environment-audit-and-remaining-checks), Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks, [organization connector](how-to/staging-rollout.md#5-integrate-the-organization-connector) and recurring jobs.
 
 - [OCI employee offboarding](how-to/real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — existing OCI tenancy actions and partial-failure operator qualification.
 

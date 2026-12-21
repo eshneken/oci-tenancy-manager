@@ -45,6 +45,7 @@ from otm.tenancies.onboarding import load_intent
 from otm.tenancies.onboarding_contracts import OnboardingCommand, OnboardingEvidence
 from otm.tenancies.recovery_password_records import location_of, version_of
 from otm.tenancies.retirement_oci import retire_child_access
+from otm.tenancies.setup_oci import RetirementReadinessExpired
 from otm.tenancies.setup_oci_policy import approved_context
 from otm.tenancies.signer_oci import OciAutomationSigner
 from otm.tenancies.signing_key_records import current_key
@@ -946,6 +947,13 @@ class OciChildFinalization:
         except ValueError:
             return False
         now = self.authority.clock()
+        if (
+            row["state"] == "running"
+            and row["stage"] == plan.step_key
+            and row["revision"] == ready.operation_revision + 1
+            and now > ready.checked_at + timedelta(seconds=30)
+        ):
+            raise RetirementReadinessExpired("OCI_RETIREMENT_READINESS_EXPIRED")
         return (
             ready.operation_revision <= row["revision"] <= ready.operation_revision + 1
             and ready.checked_at <= now <= ready.checked_at + timedelta(seconds=30)
@@ -1043,6 +1051,7 @@ class OciChildFinalization:
             baseline,
             verify_management=verify_management,
             step_verified=self.carry_ready,
+            renew_readiness=self.fresh,
         )
         if result is None:
             return False

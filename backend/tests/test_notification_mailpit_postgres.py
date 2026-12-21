@@ -227,7 +227,7 @@ def test_native_mailpit_delivery_and_https(runtime, mail_capture, monkeypatch):
         for person in store.head(c.principal).people
         if person.email == "engineer@example.test"
     )
-    _, receipt = action(prepared, person.id, "create_tenancy")
+    _, receipt = action(prepared, person.id, "create_tenancy", name="mailchild")
     worker.run(receipt.operation_id)
     drain(c, monkeypatch)
     with c.owner.connect() as connection:
@@ -248,7 +248,13 @@ def test_native_mailpit_delivery_and_https(runtime, mail_capture, monkeypatch):
         message = capture["messages"][0]
         assert message["To"] == [{"Name": "", "Address": "capture@otm.test"}]
         body = client.get(mail_capture.url + "/api/v1/message/" + message["ID"]).json()
-        assert body["Text"].splitlines()[:2] == ["Environment: local", ""]
+        assert body["Text"].splitlines()[:5] == [
+            "Environment: local",
+            "",
+            "Tenancy: mailchild",
+            "Primary owner: Engineer",
+            "",
+        ]
         assert str(receipt.operation_id) in body["Text"]
     # A separate completed child exercises non-onboarding delivery through the real native worker.
     # Failure is injected only at this disposable fixture's facade, never through a product control.
@@ -305,7 +311,7 @@ def test_native_mailpit_delivery_and_https(runtime, mail_capture, monkeypatch):
     from otm.tenancies.presence_worker import UserPresenceWorker
 
     leader = next(p for p in store.head(c.principal).people if p.email == "one@example.test")
-    _, third = action(prepared, leader.id, "create_tenancy")
+    _, third = action(prepared, leader.id, "create_tenancy", name="noticechild")
     complete_setup(prepared, third.operation_id)
     child = workflow.onboarding(c.principal, third.operation_id).tenancy_id
     presence = PresenceChecks(
@@ -344,7 +350,13 @@ def test_native_mailpit_delivery_and_https(runtime, mail_capture, monkeypatch):
         assert len(warnings) == len(notices)
         assert all(m["To"] == [{"Name": "", "Address": "capture@otm.test"}] for m in warnings)
         body = client.get(mail_capture.url + "/api/v1/message/" + warnings[0]["ID"]).json()["Text"]
-        assert body.splitlines()[:2] == ["Environment: local", ""]
+        assert body.splitlines()[:5] == [
+            "Environment: local",
+            "",
+            "Tenancy: noticechild",
+            "Primary owner: Leader One",
+            "",
+        ]
         assert str(child) + "#required-users" in body and "recovery user missing" in body
     run_browser_runtime(
         c,

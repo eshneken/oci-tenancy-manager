@@ -2184,3 +2184,14 @@ only from the original audited conflict and positive evidence, without another P
 Finalization independently checks the account and both grants with permanent credentials.
 Verify only bootstrap key, user and secret retirement, then confirm the activation account
 is the registered owner. A later explicit removal must preserve the shared group grant.
+
+## Readiness renewal and email context
+
+Live qualification pending. During an approved staging finalization, check that
+an expired preflight records no send, acquires a new proof and finishes without
+another click. Verify one acknowledged mutation per target, no repeated baseline,
+and no activation deletion when the owner was retained. Check that a second expiry
+or changed consent holds the operation. Use disposable tests for injected failures.
+In the administrator mailbox verify a blank line after the environment, consecutive
+tenancy and primary owner lines, then a blank line before the message. Confirm
+the intended owner appears even when the recipient is a different administrator.

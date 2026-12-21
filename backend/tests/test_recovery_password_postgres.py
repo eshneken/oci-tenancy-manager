@@ -558,6 +558,7 @@ def test_disclosure_email_is_frozen_secret_free_and_not_retargeted(password_pg):
         envelope = call.args[0]
         assert envelope.recipient == "capture@example.test"
         assert response["password"] not in envelope.body
+        assert f"Tenancy: {c.child.name}\nPrimary owner: {c.child.owner_name}" in envelope.body
     sent = transport.send.call_count
     for notice in notices:
         worker.run(notice["id"])

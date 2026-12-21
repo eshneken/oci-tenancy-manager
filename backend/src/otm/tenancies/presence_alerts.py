@@ -222,7 +222,15 @@ def delivery_issue(worker, connection, row, op, notice):
         .one_or_none()
     )
     snapshot = (
-        capture_snapshot(connection, worker.workspace, child, policy.policy) if child else None
+        capture_snapshot(
+            connection,
+            worker.workspace,
+            child,
+            policy.policy,
+            provider_mode=getattr(policy, "provider_mode", "simulated"),
+        )
+        if child
+        else None
     )
     if snapshot is None or subject_scope(snapshot, notice.purpose) != notice.scope_hash:
         return "superseded", "EMAIL_CONTEXT_CHANGED"

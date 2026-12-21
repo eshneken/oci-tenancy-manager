@@ -137,7 +137,9 @@ def test_safe_envelope_and_public_delivery_summary(notice):
     assert decode_intent(c.row) == intent
     c.worker._locked = Mock(return_value=(c.row, c.operation))
     c.worker._context_issue = Mock(return_value=None)
+    c.connection.execute.return_value.all.return_value = [("demochild", "Demo Owner")]
     envelope, attempt = c.worker._prepare(c.row["id"])
+    assert "Tenancy: demochild\nPrimary owner: Demo Owner" in envelope.body
     assert envelope.subject == "Automation signing-key maintenance needs attention"
     assert "Credentials are never included" in envelope.body
     assert "secret_reference" not in envelope.model_dump_json()

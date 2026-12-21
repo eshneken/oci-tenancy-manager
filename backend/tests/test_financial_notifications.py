@@ -146,7 +146,9 @@ def test_cost_notice_context_and_envelope(cost_case, notice):
         patch("otm.notifications.worker.record_evidence"),
     ):
         n.worker.engine.begin.return_value.__enter__.return_value = n.connection
+        n.connection.execute.return_value.all.return_value = [("demochild", "Demo Owner")]
         envelope, attempt = n.worker._prepare(row["id"])
+        assert "Tenancy: demochild\nPrimary owner: Demo Owner" in envelope.body
         assert (
             envelope.subject == "Tenancy cost collection failed"
             and envelope.recipient == "capture@example.test"

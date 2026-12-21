@@ -373,6 +373,7 @@ def compose_oci_workflows(store, settings_loader, clock, enqueuer, settings, ide
     )
     workflows.recovery_passwords.new_window_guard = require_signing_window_admission
     management.password_worker.notifier = notifier
+    management.signing_worker.notifier = notifier
 
     # OCI reuses request-level Budget retry; disable durable replays of successful Vault reads.
     def cost_profile():
@@ -401,6 +402,7 @@ def compose_oci_workflows(store, settings_loader, clock, enqueuer, settings, ide
             cost_queue,
             profile=cost_policy,
             profile_loader=cost_profile,
+            notifications=notifier,
             signing_dispatch=signing_dispatch_allowed,
         )
 
@@ -428,6 +430,7 @@ def compose_oci_workflows(store, settings_loader, clock, enqueuer, settings, ide
             management.policy,
             presence_policy,
             management.presence_inspection,
+            notifications=notifier,
             signing_dispatch=signing_dispatch_allowed,
             recovery_console_loader=presence_console,
             provider_mode="oci",

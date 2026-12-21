@@ -20,7 +20,7 @@ from otm.providers.signing_key_rotation import SigningKeyMaterial
 from otm.tenancies.finalization_oci import OciChildFinalization, finalization_consent
 from otm.tenancies.management_registration_oci import register_child_management
 from otm.tenancies.onboarding_contracts import OnboardingCommand, OnboardingEvidence
-from otm.tenancies.setup_oci import OciChildSetupSteps
+from otm.tenancies.setup_oci import OciChildSetupSteps, RetirementReadinessExpired
 from otm.tenancies.setup_oci_contracts import ChildSetupPlan
 from otm.tenancies.signing_key_records import current_key
 
@@ -959,3 +959,21 @@ def test_activation_owner_survives_finalization(monkeypatch):
     assert c.member["user_ocid"] == c.handoff.activation_user_ocid
     completed = completed_finalization(c.kernel, c.connection, c.row, c.intent)
     assert completed.retirement_checks == ("bootstrap_key", "bootstrap_user", "bootstrap_secret")
+
+
+# Only a current running retirement with intact consent can signal expiry for renewal.
+def test_retirement_expiry_signal_requires_exact_claim(monkeypatch):
+    c = finalization_case(monkeypatch)
+    c.finalizer.provider_checks = Mock(return_value=c.baseline_keys)
+    c.finalizer.fresh(c.identifier)
+    plan = NS(step_key="oci:retire:bootstrap_user")
+    c.row.update(state="running", stage=plan.step_key, revision=c.row["revision"] + 1)
+    args = (c.connection, c.row, c.intent, plan)
+    now = c.worker.clock()
+    c.worker.clock = Mock(return_value=now + timedelta(seconds=30))
+    assert c.finalizer.authorize_retirement(*args)
+    c.worker.clock.return_value += timedelta(microseconds=1)
+    with pytest.raises(RetirementReadinessExpired):
+        c.finalizer.authorize_retirement(*args)
+    c.consent_step["evidence_event_id"] = uuid4()
+    assert not c.finalizer.authorize_retirement(*args)

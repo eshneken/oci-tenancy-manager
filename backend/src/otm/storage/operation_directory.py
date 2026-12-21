@@ -408,7 +408,12 @@ class SqlOperationDirectory:
             else f"Update baseline v{frozen.intent.baseline.version_number}"
             if frozen.intent.kind == "configuration_update"
             else None,
-            target_label=row.get("registered_tenancy_name")
+            # A create targets a person before the tenancy exists. Use the approved
+            # name throughout the operation, including before registration.
+            target_label=frozen.intent.name
+            if frozen.intent.kind == "organization_action"
+            and frozen.intent.action == "create_tenancy"
+            else row.get("registered_tenancy_name")
             if frozen.intent.kind == "organization_action"
             and frozen.intent.oci_owner_transfer == "owner-transfer-1"
             else frozen.intent.target.display_name

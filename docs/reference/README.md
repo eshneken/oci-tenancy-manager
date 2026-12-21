@@ -1,5 +1,7 @@
 # Implemented application reference
 
+[Finalization renewal](oci-read-retry-audit.md#temporary-access-readiness-renewal) · [Tenancy email context](lifecycle-email.md#tenancy-identification)
+
 [Tenancy onboarding](tenancy-onboarding.md) covers activation account retention and bootstrap cleanup.
 
 [Hosted lifecycle permissions and child deletion safeguards](../how-to/oke-workload-identity.md#identities-and-authority)

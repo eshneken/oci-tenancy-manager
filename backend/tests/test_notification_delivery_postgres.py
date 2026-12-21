@@ -557,6 +557,8 @@ def test_non_onboarding_delivery_matrix(workflow_case, action_name, outcome):
     assert transport.send.call_args.args[0].recipient == actor.grant.email
     assert transport.send.call_args.args[0].subject == "Tenancy operation requires your attention"
     assert transport.send.call_args.args[0].body.startswith("Environment: staging\n\n")
+    assert "Tenancy: " in transport.send.call_args.args[0].body
+    assert "Primary owner: Leader One" in transport.send.call_args.args[0].body
     assert str(identifier) in transport.send.call_args.args[0].body
     assert email_row(c, notices[0].id)["state"] == "sent"
 

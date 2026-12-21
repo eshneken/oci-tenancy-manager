@@ -1495,6 +1495,7 @@ def test_management_registration_pins_permanent_probe_before_any_binding(
         "unknown",
         "revision",
         "pre_send_expiry",
+        "pre_send_once",
         "ack_key",
         "ack_user",
         "ack_secret",
@@ -1582,7 +1583,7 @@ def test_complete_cleanup_reuses_baseline_and_never_replays_unknown_effect(
         # The production before-send callback must succeed before the simulated remote effect.
         def retire(self, frozen, *, consent, before_send, capture_receipt):
             assert consent is True and frozen.logical_key not in sends
-            if mode == "pre_send_expiry":
+            if mode == "pre_send_expiry" or (mode == "pre_send_once" and not offset[0]):
                 offset[0] += timedelta(seconds=31)
             if (
                 mode == "not_sent_bootstrap_user"
@@ -1657,6 +1658,28 @@ def test_complete_cleanup_reuses_baseline_and_never_replays_unknown_effect(
     if mode == "revision":
         with pytest.raises(ValueError, match="CONTEXT_CHANGED"):
             finalizer.run(c.y.identifier)
+    elif mode in {"pre_send_expiry", "pre_send_once"}:
+        # The worker owns the exhausted-renewal hold. One expiry must complete in this
+        # delivery, while two must leave durable no-send evidence and a visible hold.
+        from otm.tenancies.creation_worker_oci import OciCreationWorker
+
+        worker = OciCreationWorker(
+            c.y.worker, None, vault, Mock(), c.enqueuer, None, None, finalizer=finalizer
+        )
+        worker.run(c.y.identifier)
+        assert baselines.count(False) == 2
+        with c.w.engine.connect() as connection:
+            step = c.kernel._step(connection, c.y.identifier, "oci:retire:bootstrap_key")
+            assert step["attempt_number"] == 2
+            if mode == "pre_send_expiry":
+                assert step["effect_knowledge"] == "none"
+                assert step["last_outcome"]["safe_code"] == "OCI_SETUP_NOT_SENT"
+                assert (
+                    connection.scalar(
+                        select(operation.c.state).where(operation.c.id == c.y.identifier)
+                    )
+                    == "needs_attention"
+                )
     elif mode == "not_sent_bootstrap_user":
         assert finalizer.run(c.y.identifier) is False
         with c.w.engine.begin() as connection:
@@ -1717,9 +1740,17 @@ def test_complete_cleanup_reuses_baseline_and_never_replays_unknown_effect(
         assert finalizer.run(c.y.identifier) is (mode in {"normal", "expiry"})
     assert baselines.count(True) == 1
     assert finalizer.baseline_anchor is finalizer.ready_event_id is finalizer.selected_hash is None
-    if mode in {"normal", "expiry", "ack_key", "ack_user", "ack_secret", "not_sent_bootstrap_user"}:
+    if mode in {
+        "normal",
+        "expiry",
+        "pre_send_once",
+        "ack_key",
+        "ack_user",
+        "ack_secret",
+        "not_sent_bootstrap_user",
+    }:
         assert sends == list(RETIREMENT_KEYS)
-        assert baselines.count(False) == (2 if mode == "expiry" else 1)
+        assert baselines.count(False) == (2 if mode in {"expiry", "pre_send_once"} else 1)
         assert all(key in reads for key in RETIREMENT_KEYS)
         completed_sends = tuple(sends)
         assert finalizer.run(c.y.identifier) is True

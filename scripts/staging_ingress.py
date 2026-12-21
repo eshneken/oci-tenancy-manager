@@ -649,7 +649,6 @@ def deploy_application(binding, ca, manifest, image, config_name, *, worker=Fals
             == "otm-api",
             "foreign_api",
         )
-        obj["metadata"]["resourceVersion"] = current["metadata"]["resourceVersion"]
     provision(binding, ca, image, "migrate")
     refreshed = kube(binding, ca, SERVICE)
     require(
@@ -664,6 +663,20 @@ def deploy_application(binding, ca, manifest, image, config_name, *, worker=Fals
     )
     if worker:
         deploy_worker(binding, ca, image, config_name)
+    # Status may advance during migrations. Refresh the write fence only for the same release.
+    latest = kube(binding, ca, path)
+    if current is None:
+        require(latest is None, "api_changed")
+    else:
+        require(
+            latest
+            and latest["metadata"]["uid"] == current["metadata"]["uid"]
+            and latest["metadata"]["generation"] == current["metadata"]["generation"]
+            and not latest["metadata"].get("deletionTimestamp")
+            and latest["spec"] == current["spec"],
+            "api_changed",
+        )
+        obj["metadata"]["resourceVersion"] = latest["metadata"]["resourceVersion"]
     applied = kube(binding, ca, path, "PATCH", obj)
 
     # Observe only the exact acknowledged generation and digest.
