@@ -30,6 +30,23 @@ replica replacement and revocation. Both registrations belong to operator bootst
 Default domain before promotion. Check for legacy infrastructure state first. Never let two roots manage one
 registration. Keep production rollout disabled until these differences are resolved.
 
+### Environment audit and remaining checks
+
+The recovery Console setup and its retry must derive names from the same approved
+resource environment. Test the three naming profiles together and reject a plan built
+for another environment. The hosted API and worker must both select OCI and the
+deployment target. Check the effective mail route without printing private bindings.
+
+Two gaps remain before production qualification.
+
+- The OCI required-user worker does not pass a notifier to its missing-account check.
+  Delivery revalidation also assumes a simulated snapshot. Wire both ends and prove one
+  notice per missing-account episode, suppression after recovery and correct mail routing.
+  A successful onboarding email does not qualify these alerts.
+- The production Actions workflow currently handles infrastructure. Qualify the application
+  deployment procedure separately, including the production release role, verified image,
+  database migration and rollback. Do not reuse staging credentials or cluster bindings.
+
 ## Starting point
 
 | Area | Evidence and outstanding work |

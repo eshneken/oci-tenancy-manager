@@ -131,8 +131,7 @@ def project(config, current, previous, issues=()):
             finding(
                 person,
                 "EMPLOYEE_ADDED",
-                "Added to the organization. Tenancy onboarding will be available "
-                "in a later development slice.",
+                "Added to the organization.",
                 "change",
             )
     return tuple(rows), tuple(findings)
