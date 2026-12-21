@@ -42,7 +42,12 @@ def setup_case():
         if isinstance(statement, Insert):
             c.writes.append(params)
             c.steps[params["step_key"]] = dict(params)
-            return Mock(rowcount=1)
+            changed = Mock(rowcount=-1)
+            if [d["name"] for d in statement.returning_column_descriptions] == [
+                "current_attempt_id"
+            ]:
+                changed.scalar_one_or_none.return_value = params["current_attempt_id"]
+            return changed
         if isinstance(statement, Update):
             if statement.table.name == "otm_operation":
                 c.row.update(
@@ -62,7 +67,12 @@ def setup_case():
                         }
                     }
                 )
-            return Mock(rowcount=1)
+            changed = Mock(rowcount=1)
+            if [d["name"] for d in statement.returning_column_descriptions] == [
+                "current_attempt_id"
+            ]:
+                changed.scalar_one_or_none.return_value = params["current_attempt_id"]
+            return changed
         if statement.get_final_froms()[0].name == "audit_event":
             return result(c.events[params["id_1"]])
         return result(c.steps.get(params["step_key_1"]))

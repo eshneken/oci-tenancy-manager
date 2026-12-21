@@ -207,3 +207,24 @@ def test_activation_throttle(monkeypatch):
         == 1
     )
     assert c.users.client.list_grants.call_count == 2
+
+
+# An unknown insert count is harmless, but no returned attempt must roll back publication.
+def test_activation_requires_returned_attempt(monkeypatch):
+    from sqlalchemy.sql.dml import Insert
+
+    c = owner_case(monkeypatch)
+    execute = c.connection.execute.side_effect
+
+    # Simulate a lost match without treating the driver's optimistic row count as evidence.
+    def missing_attempt(statement):
+        if isinstance(statement, Insert):
+            result = Mock(rowcount=1)
+            result.scalar_one_or_none.return_value = None
+            return result
+        return execute(statement)
+
+    c.connection.execute.side_effect = missing_attempt
+    with pytest.raises(ValueError, match="OCI_SETUP_ATTEMPT_CHANGED"):
+        adopt_activation_owner(*c.args)
+    assert not c.steps
