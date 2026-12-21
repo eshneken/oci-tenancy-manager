@@ -80,6 +80,7 @@ const ociSetupStepLabels: Record<string, string> = {
   "oci:console:allow": "Configure the recovery allow rule",
   "oci:console:deny": "Configure the recovery deny rule",
   "oci:console:policy": "Verify recovery Console policy",
+  retire_temporary: "Retire temporary access",
   "oci:retire:bootstrap_key": "Remove the temporary bootstrap API key",
   "oci:retire:bootstrap_user": "Remove the temporary bootstrap user",
   "oci:retire:activation_user": "Remove the temporary activation administrator",

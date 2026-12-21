@@ -239,3 +239,65 @@ def test_completed_setup_readers_work_in_restricted_readonly_snapshot(oci_admiss
             driver = connection.connection.driver_connection
             driver.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))
             driver.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+
+
+# Exercise the installed SQL retirement contract independently of the provider's Python branch.
+# A matching email alone or either missing administrator receipt must never waive cleanup.
+def test_activation_owner_sql_retirement_contract(oci_admission):
+    from psycopg.errors import RaiseException
+    from psycopg.types.json import Jsonb
+
+    handoff = dict(
+        scope={"tenancy": "child"},
+        activation_user_ocid="activation",
+        activation_scim_id="subject",
+        bootstrap_user_ocid="bootstrap",
+        bootstrap_scim_id="temporary",
+        administrator_targets={"group": "admins", "role": "administrator"},
+    )
+    email = "owner@example.test"
+    subject = dict(
+        purpose="owner",
+        adopted=True,
+        user_name=email,
+        scope=handoff["scope"],
+        user_ocid="activation",
+        scim_id="subject",
+    )
+    request = dict(
+        purpose="owner",
+        owner_profile="email-1",
+        user_name=email,
+        contact={"original_email": email, "effective_email": email},
+    )
+    step = dict(receipt=subject, plan={"inputs": {"activation": subject, "request": request}})
+    group = dict(
+        kind="group", subject=subject, targets=handoff["administrator_targets"], provider_id="g"
+    )
+    role = dict(group, kind="role", provider_id="r", via_administrators=True)
+    short = ["bootstrap_key", "bootstrap_user", "bootstrap_secret"]
+    with oci_admission.c.engine.begin() as connection:
+        driver = connection.connection.driver_connection
+
+        # Isolate rejected proofs in savepoints so each case exercises the same installed guard.
+        def keys(action="create_tenancy", proof=handoff, owner=step, member=group, grant=role):
+            with driver.transaction():
+                return driver.execute(
+                    "SELECT public.otm_oci_retirement_keys(%s,%s,%s,%s,%s)",
+                    (action, Jsonb(proof), Jsonb(owner), Jsonb(member), Jsonb(grant)),
+                ).fetchone()[0]
+
+        assert keys() == keys("import_tenancy", owner=None) == short
+        distinct = dict(subject, adopted=False, user_ocid="another", scim_id="another")
+        assert keys(owner={"receipt": distinct}) == list(RETIREMENT_KEYS)
+        for changed in (
+            {"proof": dict(handoff, activation_user_ocid="other")},
+            {"proof": dict(handoff, activation_scim_id="other")},
+            {"proof": dict(handoff, scope={"tenancy": "different"})},
+            {"member": None},
+            {"grant": dict(role, subject=distinct)},
+            {"owner": dict(step, receipt=dict(subject, adopted=False))},
+            {"owner": dict(step, plan={})},
+        ):
+            with pytest.raises(RaiseException, match="OCI_COMPLETION_RETIREMENT_CHANGED"):
+                keys(**changed)
