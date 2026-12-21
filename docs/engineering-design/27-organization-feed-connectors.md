@@ -54,6 +54,7 @@ Serialize both channels under the existing workspace lock. Check binding and exa
 
 | Check | Proposed acceptance rule |
 | --- | --- |
+| Root profile | A descendants-only publication can continue to omit the configured root row. Reject a newly missing required root or any missing intermediate manager. This intake exception preserves the separate completeness and absence-review rules. |
 | Top managers | Compare both the canonical root direct reports and distinct normalized `TOP_MGR` values with the latest published full input. Require both sets to match. Exclude the root employee. Any number of approved direct reports can name themselves or the root as their top manager, even without a segment. Normalize both conventions to the direct report's own address. This exception never extends to their descendants. Other employees need a hint matching the resolved segment leader. Reject blank non-root hints and unusable baselines. |
 | Size | Count unique employee rows in that input and the candidate, excluding inferred or retained people. For baseline B and candidate N, accept `75 × B ≤ 100 × N ≤ 125 × B`. The proposed inclusive ±25% band allows 76–126 employees for B = 101. Absolute parser limits still apply. |
 

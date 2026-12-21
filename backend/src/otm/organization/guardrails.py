@@ -74,8 +74,15 @@ def guard_failure(baseline, records, config, candidate):
             "missing_managers": len((expected - actual) | (approved_direct - direct)),
             "unexpected_managers": len((actual - expected) | (direct - approved_direct)),
         }
-    # Retained historical profiles must not silently complete a truncated incoming path.
-    if any(item.code == "MANAGER_PROFILE_MISSING" for item in candidate.diagnostics):
+    # A descendants-only baseline already relies on the configured root. Never use a
+    # retained employee to fill a new gap or change the separate census eligibility.
+    root = config.policy.root_email
+    baseline_has_root = any(canonical_email(config, row.email) == root for row in baseline)
+    if any(
+        item.code == "MANAGER_PROFILE_MISSING"
+        and (baseline_has_root or item.affected_email != root)
+        for item in candidate.diagnostics
+    ):
         return {"code": "REPORTING_PATH_INVALID"}
     supplied = set(candidate.employee_row_emails)
     for person in candidate.people:

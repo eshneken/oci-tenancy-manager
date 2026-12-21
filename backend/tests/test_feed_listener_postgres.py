@@ -130,7 +130,7 @@ def test_multiple_direct_reports(organization_case):
     c = organization_case
     web = OrganizationWeb(c.store, c.clock)
     binding = (c.policy.workspace_id, "fixture", "fixture-org")
-    seed = CSV + (
+    seed = CSV.replace(b"Root,root@example.test,,\n", b"") + (
         b"Staff,staff@example.test,root@example.test,staff@example.test\n"
         b"Advisor,advisor@example.test,root@example.test,root@example.test\n"
     )

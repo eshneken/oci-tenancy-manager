@@ -95,6 +95,20 @@ def test_unmapped_direct_report_boundary():
         assert (guard_failure(seed, rows, config, graph) or {}).get("code") == expected
 
 
+# Preserve the approved root omission without excusing a newly missing row or intermediate.
+def test_descendants_only_baseline():
+    config = example_config(required_root_profile=True, connector_receipt_census=True)
+    full = parse_csv(CSV)
+    rows = full[1:]
+    graph = prepare(rows, envelope("connector:" + str(uuid4())), config, None, NOW)
+    assert not graph.absence_eligible
+    assert guard_failure(rows, rows, config, graph) is None
+    assert guard_failure(full, rows, config, graph)["code"] == "REPORTING_PATH_INVALID"
+    broken = rows[:-1] + (rows[-1].model_copy(update={"manager_email": "lost@example.test"}),)
+    graph = prepare(broken, envelope(), config, None, NOW)
+    assert guard_failure(rows, broken, config, graph)["code"] == "REPORTING_PATH_INVALID"
+
+
 # Defend against identity substitution, omitted managers and wrong hints even at a stable size.
 @pytest.mark.parametrize(
     "before,after,expected",
