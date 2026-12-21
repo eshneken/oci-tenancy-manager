@@ -344,3 +344,82 @@ def test_not_sent_retirement_reclaims_only_with_current_finalization(monkeypatch
                 c.kernel.failed(original, not_sent=True)
             assert all(canonical_hash(c.events[k]["data"]) == v for k, v in prior_events.items())
     c.mutate.assert_not_called()
+
+
+# A slow target inspection can exhaust the proof after claim. Exercise the actual step
+# journal and provider error masking, counting only requests past the final send gate.
+@pytest.mark.parametrize("mode", ["expiry", "read", "twice", "revoked", "unknown", "unrelated"])
+def test_retirement_renews_only_unsent_expiry(monkeypatch, mode):
+    from otm.tenancies.setup_oci import RetirementReadinessExpired
+
+    c, r = setup_case(), retirement_case(monkeypatch)
+    c.row.update(wait_reason="oci_finalize", state="queued")
+    c.kernel.bootstrap_reference = Mock(return_value=r.prepared.reference)
+    sends, inspections, renewals = [], [], []
+    writer = Mock()
+    original_gate = c.kernel.before_send
+
+    # Expire only the bootstrap user gate, after a verified key retirement.
+    def gate(expected):
+        original_gate(expected)
+        if expected.plan.inputs.logical_key == "bootstrap_user" and (
+            not renewals or mode == "twice"
+        ):
+            if mode == "unrelated":
+                raise ValueError("changed target")
+            if mode != "unknown" or "bootstrap_user" in sends:
+                raise RetirementReadinessExpired("expired")
+
+    # Match the adapter's sanitized refusal and an ambiguous failure after egress.
+    def retire(frozen, *, consent, before_send, capture_receipt):
+        inspections.append(frozen.logical_key)
+        try:
+            if mode == "read":
+                before_send.check_read()
+            before_send()
+            sends.append(frozen.logical_key)
+            if mode == "unknown" and frozen.logical_key == "bootstrap_user":
+                before_send()
+        except Exception:
+            raise RuntimeError("sanitized") from None
+        capture_receipt(
+            ChildRetirementReceipt(
+                logical_key=frozen.logical_key,
+                scope=r.scope,
+                resource_id=r.retirement.target(frozen),
+                deletion_at=frozen.deletion_at,
+            )
+        )
+
+    # A new proof must observe the closed attempt and cannot ignore revocation.
+    def renew(identifier):
+        assert not c.in_transaction and identifier == c.identifier
+        assert c.row["state"] == "queued" and c.row["effect_knowledge"] == "none"
+        step = c.steps["oci:retire:bootstrap_user"]
+        assert step["last_outcome"]["safe_code"] == "OCI_SETUP_NOT_SENT"
+        renewals.append(identifier)
+        if mode == "revoked":
+            raise ValueError("revoked")
+
+    c.kernel.before_send = gate
+    writer.retire.side_effect = retire
+    writer.absent.side_effect = lambda receipt, frozen: receipt
+    monkeypatch.setattr(
+        "otm.tenancies.retirement_oci.ChildRetirementWriter", Mock(return_value=writer)
+    )
+    args = (c.kernel, c.identifier, r.writer, r.proof, r.protected, r.vault, {"policy": Mock()})
+    options = dict(verify_management=lambda: True, renew_readiness=renew)
+    if mode in {"twice", "revoked"}:
+        with pytest.raises(RetirementReadinessExpired if mode == "twice" else ValueError):
+            retire_child_access(*args, **options)
+        assert sends == ["bootstrap_key"]
+    elif mode in {"unknown", "unrelated"}:
+        assert retire_child_access(*args, **options) is None
+        assert len(sends) == (2 if mode == "unknown" else 1)
+        assert c.row["state"] == "needs_attention"
+    else:
+        assert retire_child_access(*args, **options)
+        assert retire_child_access(*args, **options)
+        assert sends == list(RETIREMENT_KEYS)
+    assert len(renewals) == int(mode not in {"unknown", "unrelated"})
+    assert inspections.count("bootstrap_user") == (2 if mode in {"expiry", "read", "twice"} else 1)

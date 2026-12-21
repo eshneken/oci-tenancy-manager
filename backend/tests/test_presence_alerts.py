@@ -558,7 +558,9 @@ def test_missing_email_envelope(purpose, origin):
         patch.object(worker, "_context_issue", return_value=None),
         patch("otm.notifications.worker.record_evidence"),
     ):
+        c.connection.execute.return_value.all.return_value = [("demochild", "Demo Owner")]
         envelope, _ = worker._prepare(row["id"])
+        assert "Tenancy: demochild\nPrimary owner: Demo Owner" in envelope.body
     assert (
         envelope.recipient == "capture@example.test"
         and envelope.subject == "Required tenancy user is missing"

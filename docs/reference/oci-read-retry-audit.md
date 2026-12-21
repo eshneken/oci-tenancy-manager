@@ -5,6 +5,22 @@ that every propagation condition has been reproduced in OCI. Live qualification 
 
 Signing-rotation sections below retain dated historical checkpoints. The [simplified rotation section](#simplified-signing-rotation--3-december-2026) describes the current source; earlier 13-read proofs and 123-read operation models are historical.
 
+## Temporary access readiness renewal
+
+The 30-second proof still starts before access checks. The worker already refreshes
+between targets at 20 seconds. A slow inspection can also expire after a claim.
+Only expiry of otherwise valid authority before the send gate closes that attempt
+as unsent and permits one automatic renewal for that target. The worker rechecks
+the original consent, intent, management registration, signer and retirement receipts,
+then reclaims the identical plan and repeats target inspection. No setup writes
+or baseline inventory repeat. A second expiry or changed authority stops cleanup.
+An acknowledged or uncertain send cannot enter this path.
+
+Normal traffic adds zero calls. Each renewal costs one existing read-only readiness
+pass plus one target preflight, with unchanged pagination and per-read backoff.
+The worker never retries a DELETE inside a read callback. Verified earlier targets
+retain their original receipts. No extra job or scheduled delay is required.
+
 ## Hosted email delivery
 
 After the database outbox claim and a local settings check the worker signs one

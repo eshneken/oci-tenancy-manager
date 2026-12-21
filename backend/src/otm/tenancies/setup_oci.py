@@ -23,6 +23,11 @@ class ChildSetupBlocked(RuntimeError):
     pass
 
 
+# Only a valid but expired access proof can request a new preflight before egress.
+class RetirementReadinessExpired(ChildSetupBlocked):
+    pass
+
+
 # Only bounded status and a one-way request-ID digest survive SDK exception sanitization.
 # Provider bodies, messages, URLs, response headers and credentials are never retained.
 def safe_http_failure(error):
@@ -502,8 +507,8 @@ class OciChildSetupSteps:
                 self._project(connection, row, expected, "queued", "known")
             return result
 
-    # Definitive pre-egress failure differs from a lost response; neither permits automatic resend.
-    def failed(self, expected, *, not_sent, failure=None):
+    # Only proven pre-egress expiry can queue another preflight. Lost responses stay held.
+    def failed(self, expected, *, not_sent, failure=None, renew=False):
         with self.engine.begin() as connection:
             row = self.authority._locked(connection, expected.operation_id)
             step = self._step(connection, expected.operation_id, expected.plan.step_key)
@@ -547,7 +552,10 @@ class OciChildSetupSteps:
                 and row["stage"] == expected.plan.step_key
                 and row["current_intent_event_id"] == step["intent_event_id"]
             ):
-                self._project(connection, row, expected, "needs_attention", effect)
+                # Keep an expired unsent retirement eligible for the same delivery's
+                # bounded renewal. The original attempt remains closed in the journal.
+                state = "queued" if renew and not_sent else "needs_attention"
+                self._project(connection, row, expected, state, effect)
             return result
 
     # Checkpoint reads have no write claim; pin their current revision and exact setup approval.
@@ -590,24 +598,40 @@ class OciChildSetupSteps:
             return None
         if fresh:
             egress_ready = False
+            expired = False
+
+            # The provider sanitizes preflight errors. Remember only an expiry raised by
+            # our own gate, never a provider refusal, transport error or unknown write.
+            def check_authority():
+                nonlocal expired
+                try:
+                    self.before_send(expected)
+                except RetirementReadinessExpired:
+                    expired = not egress_ready and isinstance(plan.inputs, ChildRetirementInput)
+                    raise
 
             # Only a successfully completed final authority check can make an SDK failure uncertain.
             def before_send():
                 nonlocal egress_ready
-                self.before_send(expected)
+                check_authority()
                 egress_ready = True
 
             try:
                 with write_retry_authority(lambda: self.before_send(expected)):
                     mutate(
                         expected.plan.inputs,
-                        before_send=DispatchReadGate(
-                            before_send, lambda: self.before_send(expected)
-                        ),
+                        before_send=DispatchReadGate(before_send, check_authority),
                         capture_receipt=lambda receipt: self.publish(expected, receipt),
                     )
             except Exception as failure:
-                self.failed(expected, not_sent=not egress_ready, failure=failure)
+                if expired and not egress_ready:
+                    refused = self.failed(expected, not_sent=True, failure=failure, renew=True)
+                    if refused.safe_code == "OCI_SETUP_NOT_SENT" and refused.receipt is None:
+                        raise RetirementReadinessExpired(
+                            "OCI_RETIREMENT_READINESS_EXPIRED"
+                        ) from None
+                else:
+                    self.failed(expected, not_sent=not egress_ready, failure=failure)
             with self.engine.begin() as connection:
                 row = self.authority._locked(connection, identifier)
                 self.authorize(connection, row, expected.plan, writing=False)

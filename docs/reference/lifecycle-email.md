@@ -14,6 +14,17 @@ The ER has matching [SVG](../architecture/diagrams/lifecycle-email-implemented.s
 The scene contains the ER as one image, not separately editable table cells; edit the Mermaid
 source to change schema fields and rerender.
 
+## Tenancy identification
+
+Each application tenancy email starts with the environment, a blank line, the tenancy
+name and primary owner on consecutive lines, then a blank line before the message.
+Create and import use the approved name and intended owner before registration.
+Other notices use the workspace registry and applied directory at message preparation.
+Offboarding lists each affected tenancy once. If the envelope would exceed its size
+limit, the message counts remaining pairs and preserves the operation link.
+A missing display name appears as `Unavailable`. No employee address substitutes for a name.
+The body does not change the recipient, send a copy to the owner or alter routing.
+
 ## What this slice implements
 
 Durable create/import, deletion, shared-membership, ownership-transfer and person-offboarding

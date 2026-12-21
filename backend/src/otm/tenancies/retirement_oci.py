@@ -8,6 +8,7 @@ from otm.providers.onboarding_retirement_oci import (
     ChildRetirementWriter,
     retirement_keys,
 )
+from otm.tenancies.setup_oci import RetirementReadinessExpired
 from otm.tenancies.setup_oci_contracts import ChildSetupPlan
 
 
@@ -24,6 +25,7 @@ def retire_child_access(
     *,
     verify_management,
     step_verified=None,
+    renew_readiness=None,
 ):
     writer = ChildRetirementWriter(users, vault, steps.authority.clock)
     completed = {}
@@ -92,7 +94,15 @@ def retire_child_access(
         def verify(receipt, frozen=inputs):
             return writer.absent(receipt, frozen)
 
-        receipt = steps.run(identifier, plan, mutate=mutate, verify=verify)
+        try:
+            receipt = steps.run(identifier, plan, mutate=mutate, verify=verify)
+        except RetirementReadinessExpired:
+            # One fresh proof per target, outside transactions and read retries. The
+            # kernel must reclaim the exact unsent plan and repeat target inspection.
+            if renew_readiness is None:
+                raise
+            renew_readiness(identifier)
+            receipt = steps.run(identifier, plan, mutate=mutate, verify=verify)
         if receipt is None:
             return None
         if step_verified is not None:

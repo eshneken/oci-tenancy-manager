@@ -15,6 +15,7 @@ from otm.notifications.contracts import (
     SigningKeyFailureNotice,
 )
 from otm.notifications.service import decode_intent, record_evidence
+from otm.notifications.tenancy_context import identify_tenancies, lifecycle_names, registered_names
 from otm.operations.contracts import canonical_hash
 from otm.operations.responsibility import execution_authority
 from otm.storage.tables import administrator, notification_outbox, operation
@@ -173,10 +174,13 @@ class NotificationDeliveryWorker:
             if row["next_attempt_at"] and row["next_attempt_at"] > at:
                 return None
             intent = decode_intent(row)
-            problem = self._context_issue(connection, row, op, intent)
+            names = []
+            problem = self._context_issue(connection, row, op, intent, names=names)
             if problem:
                 self._change(connection, row, *problem, at)
                 return None
+            if hasattr(intent, "tenancy_id"):
+                names = registered_names(connection, self.workspace, {intent.tenancy_id})
             recipient = intent.delivery_recipient
             if row["attempts"] >= 3:
                 self._change(connection, row, "failed", "EMAIL_RETRIES_EXHAUSTED", at)
@@ -213,7 +217,7 @@ class NotificationDeliveryWorker:
                     notification_id=identifier,
                     recipient=recipient,
                     subject=subject,
-                    body=f"Environment: {intent.route.environment}\n\n{body}",
+                    body=identify_tenancies(intent.route.environment, names, body),
                 ), attempt
 
             if isinstance(intent, RecoveryPasswordNotice):
@@ -301,7 +305,7 @@ class NotificationDeliveryWorker:
 
     # Reuse the same exact authority, assignment, route and transport fences at both send
     # boundaries.
-    def _context_issue(self, connection, row, op, intent):
+    def _context_issue(self, connection, row, op, intent, *, names=None):
         if isinstance(intent, RecoveryPasswordNotice):
             from otm.tenancies.recovery_password_notices import delivery_issue
 
@@ -362,6 +366,8 @@ class NotificationDeliveryWorker:
             return "blocked", "EMAIL_APPLICATION_ORIGIN_CHANGED"
         if intent.delivery_profile_hash != getattr(self.transport, "profile_hash", None):
             return "blocked", "EMAIL_TRANSPORT_CHANGED"
+        if names is not None:
+            names.extend(lifecycle_names(connection, self.workspace, frozen.intent))
         return None
 
     # Persisted sending is rechecked just before delivery; a known unsent context change is safe to

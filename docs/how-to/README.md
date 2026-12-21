@@ -1,5 +1,7 @@
 # How-to and review procedures
 
+[Finalization and notice checks](real-oci-test-manifest.md#readiness-renewal-and-email-context)
+
 [Activation administrator as accountable owner](real-oci-test-manifest.md#activation-administrator-as-accountable-owner) covers account reuse, grant verification and bootstrap cleanup.
 
 [Hosted lifecycle permissions and child deletion safeguards](oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](hosted-startup.md#worker-activation)

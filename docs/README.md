@@ -1,5 +1,7 @@
 # Documentation
 
+[Finalization renewal](reference/oci-read-retry-audit.md#temporary-access-readiness-renewal) · [Tenancy email context](reference/lifecycle-email.md#tenancy-identification)
+
 [Activation administrator as accountable owner](how-to/real-oci-test-manifest.md#activation-administrator-as-accountable-owner) covers account reuse, grant verification and bootstrap cleanup.
 
 [Hosted lifecycle permissions and child deletion safeguards](how-to/oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](how-to/hosted-startup.md#worker-activation)
