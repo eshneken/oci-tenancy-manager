@@ -149,6 +149,9 @@ def test_multiple_direct_reports(organization_case):
         rejected = push(client, moved, uuid4())
         assert rejected.status_code == 422
         assert rejected.json()["code"] == "TOP_MANAGER_SET_CHANGED"
+        directory = web.directory(c.principal, OrganizationQuery())
+        assert directory.latest_received_at == c.clock()
+        assert directory.source_as_of < directory.latest_received_at
         assert c.store.head(c.principal).snapshot_id == head.snapshot_id
 
 

@@ -159,6 +159,7 @@ describe("Organization screens", () => {
   it("shows drift tabs and safe intake diagnostics without fake action buttons", async () => {
     vi.spyOn(api, "organization").mockResolvedValue({
       ...directory,
+      latest_received_at: "2026-10-30T11:59:32Z",
       latest: {
         ...outcome,
         state: "rejected",
@@ -173,8 +174,18 @@ describe("Organization screens", () => {
     });
     mount(<Organization drift expired={vi.fn()} navigate={vi.fn()} />);
     expect(await screen.findByText("Review absence")).toBeInTheDocument();
-    expect(screen.getByText(/GRAPH CYCLE/)).toBeInTheDocument();
-    expect(screen.getByText(/Feed not applied/)).toBeInTheDocument();
+    expect(screen.queryByText(/Intake diagnostics/)).toBeNull();
+    expect(screen.getByText("Current")).toBeVisible();
+    const warning = screen.getByRole("button", { name: "Latest organization import failed" });
+    await userEvent.hover(warning);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(/11:59:32 AM UTC.*GRAPH CYCLE.*Previous data remains in use/);
+    expect(screen.queryByText(/source@example/)).toBeNull();
+    await userEvent.unhover(warning);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await userEvent.click(warning);
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Delete|Resolve|Create tenancy/ }),
     ).not.toBeInTheDocument();
@@ -185,6 +196,18 @@ describe("Organization screens", () => {
     expect(screen.queryByText("Review absence")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Actionable/ }));
     expect(screen.getByText("Review absence")).toBeInTheDocument();
+  });
+
+  // A first failure or issues on an applied feed need full diagnostic details.
+  it.each(["rejected", "published"] as const)("keeps detail for %s without a failed refresh", async (state) => {
+    vi.spyOn(api, "organization").mockResolvedValue({
+      ...directory,
+      applied_at: state === "published" ? directory.applied_at : null,
+      latest: { ...outcome, state, diagnostics: [{code: "SOURCE_WARNING", fatal: state === "rejected"}] },
+    });
+    mount(<Organization drift={false} expired={vi.fn()} navigate={vi.fn()} />);
+    expect(await screen.findByText(/Intake diagnostics/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Latest organization import failed"})).toBeNull();
   });
 
   // Empty, unconfigured and filtered results offer accurate guidance without a clean/reset bypass.

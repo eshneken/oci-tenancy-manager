@@ -66,6 +66,12 @@ In the existing [Organization header](../../frontend/src/Organization.tsx), plac
 
 Return the applied feed’s `received_at` and server UTC in the organization read model. Recompute age at the boundary using elapsed time since that response. Refresh on successful upload, tab focus and every minute while visible so an overnight push appears without reload. Show refresh failure distinctly if current status cannot be verified. A rejected, superseded or duplicate delivery and a mapping edit cannot refresh the clock. A manual publication can. Monitor scheduled success separately so a manual reset cannot conceal a broken job from operators.
 
+When an applied directory exists, show the latest rejected or superseded attempt
+as an amber warning beside its freshness timestamp on both organization pages.
+Show the attempt's separate UTC receipt time, error and continued use of the
+previous data on hover, focus or tap. Keep detailed diagnostics below the
+metrics for initial failures and applied feeds with issues.
+
 ## Acceptance and rollout
 
 1. Use synthetic contract and disposable PostgreSQL cases for missing definition, definition alone, failed seed, cross-scope seed, mapping changes and reversions, concurrent reset and push, stale ordering, response loss, conflicting replay and rejected replay after reset. Assert unchanged heads, identities, reviews and freshness on rejection. Exercise both census qualification states and denied administrator access.

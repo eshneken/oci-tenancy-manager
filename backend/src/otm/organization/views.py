@@ -71,4 +71,6 @@ class OrganizationDirectory(Contract):
     source_as_of: datetime | None
     absence_eligible: bool
     latest: OrganizationOutcome | None
+    # The latest attempt may have failed after the last successful publication.
+    latest_received_at: datetime | None = None
     findings: tuple[OrganizationFinding, ...]

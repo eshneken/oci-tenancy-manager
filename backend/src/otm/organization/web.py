@@ -218,6 +218,7 @@ class OrganizationWeb:
             source_as_of=current.received_at if current else None,
             absence_eligible=current.absence_eligible if current else False,
             latest=outcome(latest) if latest else None,
+            latest_received_at=latest["received_at"] if latest else None,
             findings=findings,
         )
 
