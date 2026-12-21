@@ -14,6 +14,7 @@ from otm.providers.onboarding_retirement_oci import (
     RETIREMENT_KEYS,
     ChildRetirementInput,
     ChildRetirementReceipt,
+    retirement_keys,
 )
 from otm.providers.signing_key_rotation import SigningKeyMaterial
 from otm.tenancies.finalization_oci import OciChildFinalization, finalization_consent
@@ -296,7 +297,7 @@ def test_finalization_registered_state_checks_current_owned_rows(monkeypatch, da
 # Exact receipts remain one-per-step; their independent actual absence checks are separate adapters.
 def verified_retirement(c):
     protected = (c.genesis.signer.subject, c.genesis.recovery.subject, c.owner)
-    for key in RETIREMENT_KEYS:
+    for key in retirement_keys(c.handoff, protected):
         reference = c.genesis.signer.credential.model_copy(
             update={
                 "binding": c.genesis.signer.credential.binding.model_copy(
@@ -519,7 +520,7 @@ def test_finalizer_orchestrates_existing_worker_without_duplicate_setup(
     "damage,refresh",
     [
         (damage, refresh)
-        for damage in (None, "extra_key", "network", "material")
+        for damage in (None, "adopted", "extra_key", "network", "material")
         for refresh in (False, True)
     ]
     + [("quota", False), ("budget", False)],
@@ -588,6 +589,21 @@ def test_provider_readiness_reads_complete_permanent_configuration(monkeypatch, 
         retirement.assert_not_called()
         assert c.finalizer.ready_event_id is None
         return
+    adopted = damage == "adopted"
+    if adopted:
+        damage = None
+        owner = c.owner.model_copy(
+            update={
+                "adopted": True,
+                "user_ocid": c.handoff.activation_user_ocid,
+                "scim_id": c.handoff.activation_scim_id,
+                "external_id": None,
+            }
+        )
+        facts["oci:user:owner"].receipt = owner
+        monkeypatch.setattr(
+            "otm.providers.activation_owner_oci.activation_subject", Mock(return_value=owner)
+        )
     if damage == "material":
         from dataclasses import replace
 
@@ -608,7 +624,14 @@ def test_provider_readiness_reads_complete_permanent_configuration(monkeypatch, 
             )
             == c.baseline_keys
         )
-        assert c.users.inspect.call_count == 3 and access.read.call_count == 7
+        if adopted:
+            access.read_administrator_assignments.assert_called_once_with(
+                owner,
+                tuple(facts[f"oci:access:owner:{kind}"].receipt for kind in ("group", "role")),
+            )
+            assert c.users.inspect.call_count == 2 and access.read.call_count == 5
+        else:
+            assert c.users.inspect.call_count == 3 and access.read.call_count == 7
         password.assert_called_once()
         console.applied.assert_called_once()
         if refresh:
@@ -912,3 +935,27 @@ def test_shared_import_checks_human_inventory_before_final_publication(
         reviewed=c.facts["import_manifest"].inventory,
     )
     assert c.runtime.clients.call_count == int(not existing_client)
+
+
+# Historical completion must agree with the three exact bootstrap retirements and registered owner.
+def test_activation_owner_survives_finalization(monkeypatch):
+    from otm.tenancies.finalization_oci import completed_finalization
+
+    c = finalization_case(monkeypatch)
+    c.owner = c.owner.model_copy(
+        update={
+            "adopted": True,
+            "user_ocid": c.handoff.activation_user_ocid,
+            "scim_id": c.handoff.activation_scim_id,
+            "external_id": None,
+        }
+    )
+    c.facts["oci:user:owner"].receipt = c.owner
+    verified_retirement(c)
+    c.finalizer.provider_checks = Mock(return_value=c.baseline_keys)
+    monkeypatch.setattr("otm.tenancies.finalization_oci.ChildRetirementWriter", Mock())
+    c.finalizer.fresh(c.identifier)
+    assert c.finalizer.activate(c.identifier)
+    assert c.member["user_ocid"] == c.handoff.activation_user_ocid
+    completed = completed_finalization(c.kernel, c.connection, c.row, c.intent)
+    assert completed.retirement_checks == ("bootstrap_key", "bootstrap_user", "bootstrap_secret")

@@ -191,7 +191,16 @@ def establish_child_setup(
         identifier, lambda: read_accepted_recovery_installation(users, password, frozen, vault)
     )
     owner = None
-    if approval.import_manifest is None:
+    if (
+        approval.import_manifest is None
+        and intent.oci_owner_profile == "email-1"
+        and intent.email_contacts.owner.original_email.casefold()
+        == intent.email_contacts.activation.effective_email.casefold()
+    ):
+        from otm.tenancies.activation_owner_oci import adopt_activation_owner
+
+        owner = adopt_activation_owner(steps, identifier, intent, users, handoff)
+    elif approval.import_manifest is None:
         owner = establish_child_user(steps, identifier, intent, users, "owner")
         if owner is None:
             return None

@@ -1,5 +1,7 @@
 # Documentation
 
+[Activation administrator as accountable owner](how-to/real-oci-test-manifest.md#activation-administrator-as-accountable-owner) covers account reuse, grant verification and bootstrap cleanup.
+
 [Hosted lifecycle permissions and child deletion safeguards](how-to/oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](how-to/hosted-startup.md#worker-activation)
 
 - [One-time database bootstrap](how-to/database-bootstrap.md) — staging procedure and production prerequisites.

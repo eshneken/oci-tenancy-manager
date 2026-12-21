@@ -27,9 +27,22 @@ RetirementKey = Literal["bootstrap_key", "bootstrap_user", "activation_user", "b
 RETIREMENT_KEYS = ("bootstrap_key", "bootstrap_user", "activation_user", "bootstrap_secret")
 
 
-# Transferred children never authorize an activation-user deletion.
-def retirement_keys(handoff):
-    if isinstance(handoff.child, ImportedChildBinding):
+# Only the adopted owner may coincide with activation, and both immutable IDs must match.
+def retained_activation(handoff, subject):
+    return (
+        subject.purpose == "owner"
+        and subject.adopted is True
+        and subject.scope == handoff.scope
+        and subject.user_ocid == handoff.activation_user_ocid
+        and subject.scim_id == handoff.activation_scim_id
+    )
+
+
+# Imports and verified activation owners retire bootstrap custody only.
+def retirement_keys(handoff, protected=()):
+    if isinstance(handoff.child, ImportedChildBinding) or any(
+        retained_activation(handoff, x) for x in protected
+    ):
         return ("bootstrap_key", "bootstrap_user", "bootstrap_secret")
     return RETIREMENT_KEYS
 
@@ -52,15 +65,20 @@ class ChildRetirementInput(Contract):
             or (
                 "owner" not in purposes and not isinstance(self.handoff.child, ImportedChildBinding)
             )
-            or self.logical_key not in retirement_keys(self.handoff)
+            or self.logical_key not in retirement_keys(self.handoff, self.protected)
             or len({x.user_ocid for x in self.protected}) != len(purposes)
             or len({x.scim_id for x in self.protected}) != len(purposes)
             or len(self.protected) != len(purposes)
             or any(
                 x.scope != self.handoff.scope
-                or x.user_ocid
-                in {self.handoff.bootstrap_user_ocid, self.handoff.activation_user_ocid}
-                or x.scim_id in {self.handoff.bootstrap_scim_id, self.handoff.activation_scim_id}
+                or x.user_ocid == self.handoff.bootstrap_user_ocid
+                or x.scim_id == self.handoff.bootstrap_scim_id
+                or (
+                    bool(x.adopted)
+                    or x.user_ocid == self.handoff.activation_user_ocid
+                    or x.scim_id == self.handoff.activation_scim_id
+                )
+                and not retained_activation(self.handoff, x)
                 for x in self.protected
             )
         ):

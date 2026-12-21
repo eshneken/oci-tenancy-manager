@@ -1,5 +1,7 @@
 # How-to and review procedures
 
+[Activation administrator as accountable owner](real-oci-test-manifest.md#activation-administrator-as-accountable-owner) covers account reuse, grant verification and bootstrap cleanup.
+
 [Hosted lifecycle permissions and child deletion safeguards](oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](hosted-startup.md#worker-activation)
 
 Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.

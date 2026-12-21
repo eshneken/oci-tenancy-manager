@@ -15,7 +15,7 @@ _OWNER_ATTRIBUTES = (
 
 
 # A disabled, federated, substituted or renamed account must never receive administrator access.
-def verify_owner_subject(users, subject, guard):
+def verify_owner_subject(users, subject, guard, *, primary_email=None):
     if subject.scope != users.scope or subject.purpose not in {"owner", "member"}:
         raise ValueError("OCI_OWNER_TRANSFER_SUBJECT_CHANGED")
 
@@ -23,7 +23,7 @@ def verify_owner_subject(users, subject, guard):
     def read():
         user = users.client.get_user(
             subject.scim_id,
-            attributes=_OWNER_ATTRIBUTES,
+            attributes=_OWNER_ATTRIBUTES + (",emails" if primary_email else ""),
             retry_strategy=oci.retry.NoneRetryStrategy(),
         ).data
         extension = user.urn_ietf_params_scim_schemas_oracle_idcs_extension_user_user
@@ -33,6 +33,11 @@ def verify_owner_subject(users, subject, guard):
             or user.domain_ocid != subject.scope.domain_ocid
             or user.tenancy_ocid != subject.scope.tenancy_ocid
             or user.user_name != subject.user_name
+            or (
+                primary_email is not None
+                and [e.value.casefold() for e in user.emails or () if e.primary is True]
+                != [primary_email.casefold()]
+            )
             or user.external_id != subject.external_id
             or user.active is not True
             or user.delete_in_progress not in (False, None)
@@ -96,7 +101,8 @@ def prove_owner_access(
 def revoke_owner_assignment(writer, receipt, guard, fence, capture):
     receipt = ChildAccessReceipt.model_validate(receipt)
     if (
-        receipt.subject.purpose not in {"owner", "member"}
+        receipt.via_administrators
+        or receipt.subject.purpose not in {"owner", "member"}
         or receipt.subject.scope != writer.scope
         or receipt.kind not in {"group", "role"}
     ):

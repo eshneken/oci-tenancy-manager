@@ -1,5 +1,7 @@
 # Implemented application reference
 
+[Tenancy onboarding](tenancy-onboarding.md) covers activation account retention and bootstrap cleanup.
+
 [Hosted lifecycle permissions and child deletion safeguards](../how-to/oke-workload-identity.md#identities-and-authority)
 
 

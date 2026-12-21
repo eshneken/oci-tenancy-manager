@@ -27,7 +27,7 @@ def retire_child_access(
 ):
     writer = ChildRetirementWriter(users, vault, steps.authority.clock)
     completed = {}
-    keys = retirement_keys(handoff)
+    keys = retirement_keys(handoff, protected)
     for index, key in enumerate(keys):
         if verify_management() is not True:
             raise ValueError("OCI_MANAGEMENT_NOT_VERIFIED")

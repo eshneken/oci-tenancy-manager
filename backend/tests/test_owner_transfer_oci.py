@@ -196,12 +196,15 @@ def test_owner_assignment_absence_requires_authorized_inventories():
         "wrong_group_ack",
         "wrong_user_ack",
         "same_account",
+        "activation",
     ],
 )
 def test_transfer_workflow_proves_recipient_before_any_former_owner_mutation(monkeypatch, mode):
     from otm.email_policy import MailPolicy
 
     replacement, former = subject("owner" if mode == "fresh" else "member", 2), subject("owner", 1)
+    if mode == "activation":
+        former = former.model_copy(update={"adopted": True, "external_id": None})
     if mode == "same_account":
         replacement = former
     child_id, identifier = uuid4(), uuid4()
@@ -210,7 +213,8 @@ def test_transfer_workflow_proves_recipient_before_any_former_owner_mutation(mon
         recipient_domain_ocid="foreign" if mode == "foreign_domain" else SCOPE.domain_ocid,
         recipient_compartment_ocid=COMP,
         former_owner_disposition="remove"
-        if mode in {"proof_failure", "remove", "replay", "wrong_group_ack", "wrong_user_ack"}
+        if mode
+        in {"activation", "proof_failure", "remove", "replay", "wrong_group_ack", "wrong_user_ack"}
         else "keep_member",
         recipient_display_name="Synthetic Owner",
     )
@@ -222,6 +226,8 @@ def test_transfer_workflow_proves_recipient_before_any_former_owner_mutation(mon
     worker.engine.begin.return_value = nullcontext(Mock())
     worker._ack.side_effect = lambda receipts, phase: (receipts.get(phase) or {}).get("ack")
     old_grants = grants(former)
+    if mode == "activation":
+        old_grants = (old_grants[0], old_grants[1].model_copy(update={"via_administrators": True}))
     new_grants = grants(replacement)
     genesis = NS(
         signer=NS(group=old_grants[0], subject=subject("automation", 3)),
@@ -249,6 +255,13 @@ def test_transfer_workflow_proves_recipient_before_any_former_owner_mutation(mon
     )
     monkeypatch.setattr(transfer.policy, "preflight_policy", Mock(return_value="policy-version"))
     events = []
+    if mode == "activation":
+        writer.users.scope = SCOPE
+        monkeypatch.setattr(
+            transfer,
+            "retire_adopted_member",
+            Mock(side_effect=lambda *_, **__: events.append("adopted")),
+        )
 
     # Model accepted grants without granting any access to the test process.
     def grant(kind, subject, _operation, _targets, *, before_send, capture_receipt):
@@ -351,6 +364,7 @@ def test_transfer_workflow_proves_recipient_before_any_former_owner_mutation(mon
             *args, retained=(replacement, *new_grants) if mode == "retained" else None
         )
         expected = {
+            "activation": ["proof", "policy", "proof", "proof", "adopted", "proof"],
             "remove": ["proof", "policy", "proof", "revoke", "revoke", "proof", "delete", "proof"],
             "keep_member": ["proof", "policy", "proof"],
             "fresh": ["proof", "proof"],
