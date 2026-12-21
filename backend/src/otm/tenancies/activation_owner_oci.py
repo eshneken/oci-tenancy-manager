@@ -150,6 +150,8 @@ def adopt_activation_owner(steps, identifier, intent, users, handoff):
                 receipt=receipt,
             )
             event = authority._audit(db, row, verified)
+            # INSERT rowcount can be unknown. Require PostgreSQL to return the exact
+            # attempt just published for both inserts and fenced conflict resolution.
             changed = db.execute(
                 statement.values(
                     inputs=plan.model_dump(mode="json"),
@@ -159,9 +161,9 @@ def adopt_activation_owner(steps, identifier, intent, users, handoff):
                     last_outcome=verified.model_dump(mode="json"),
                     evidence_event_id=event,
                     verified_at=authority.clock(),
-                )
+                ).returning(operation_step.c.current_attempt_id)
             )
-            if changed.rowcount != 1:
+            if changed.scalar_one_or_none() != verified.attempt_id:
                 raise ValueError("OCI_SETUP_ATTEMPT_CHANGED")
             if plan == plans[-1]:
                 steps._project(db, row, verified, "queued", "known")
