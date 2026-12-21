@@ -125,6 +125,33 @@ def test_mapping_seed_invalidation(organization_case):
         assert push(client, CSV, uuid4()).status_code == 200
 
 
+# Publish approved direct reports without creating segments or authorizing new root edges.
+def test_multiple_direct_reports(organization_case):
+    c = organization_case
+    web = OrganizationWeb(c.store, c.clock)
+    binding = (c.policy.workspace_id, "fixture", "fixture-org")
+    seed = CSV.replace(b"Root,root@example.test,,\n", b"") + (
+        b"Staff,staff@example.test,root@example.test,staff@example.test\n"
+        b"Advisor,advisor@example.test,root@example.test,root@example.test\n"
+    )
+    assert web.upload(c.principal, seed, c.clock(), uuid4()).state == "published"
+    with TestClient(feed_application(c.store, binding)) as client:
+        c.clock.return_value += timedelta(seconds=1)
+        accepted = push(client, seed, uuid4()).json()
+        assert accepted["state"] == "published"
+        head = c.store.head(c.principal)
+        assert str(head.snapshot_id) == accepted["snapshot_id"]
+        assert {
+            p.email for p in head.people if not p.lob_id and p.manager_email == "root@example.test"
+        } == {"staff@example.test", "advisor@example.test"}
+        c.clock.return_value += timedelta(seconds=1)
+        moved = seed.replace(b"staff@example.test,root@", b"staff@example.test,one@")
+        rejected = push(client, moved, uuid4())
+        assert rejected.status_code == 422
+        assert rejected.json()["code"] == "TOP_MANAGER_SET_CHANGED"
+        assert c.store.head(c.principal).snapshot_id == head.snapshot_id
+
+
 # Publication order must follow receipt instants even if an older push reaches the lock last.
 def test_manual_reset_wins_over_earlier_delivery(organization_case):
     from otm.organization.csv_feed import parse_csv

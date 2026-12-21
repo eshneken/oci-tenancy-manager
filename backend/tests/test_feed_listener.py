@@ -1,5 +1,6 @@
 """Synthetic contract checks for the isolated listener, receipt clock and automated guardrails."""
 
+import json
 from datetime import timedelta
 from hashlib import sha256
 from unittest.mock import MagicMock, Mock, patch
@@ -61,6 +62,53 @@ def test_size_boundaries(count, expected):
     assert (result or {}).get("code") == expected
 
 
+# Accept both direct-report conventions, but never extend a personal exemption to a subtree.
+def test_unmapped_direct_report_boundary():
+    config = example_config()
+    seed = parse_csv(CSV + b"Staff,staff@example.test,root@example.test,staff@example.test\n")
+    normalized = seed[:-1] + (
+        seed[-1].model_copy(update={"reported_top_manager_email": config.policy.root_email}),
+    )
+    for rows, expected in (
+        (normalized, None),
+        (seed[:-1], "TOP_MANAGER_SET_CHANGED"),
+        (
+            seed[:-1] + (seed[-1].model_copy(update={"email": "other@example.test"}),),
+            "TOP_MANAGER_SET_CHANGED",
+        ),
+        (
+            seed
+            + (
+                seed[-2].model_copy(
+                    update={
+                        "email": "sub@example.test",
+                        "source_record_id": "sub",
+                        "manager_email": "staff@example.test",
+                        "reported_top_manager_email": "staff@example.test",
+                    }
+                ),
+            ),
+            "REPORTING_PATH_INVALID",
+        ),
+    ):
+        graph = prepare(rows, envelope(), config, None, NOW)
+        assert (guard_failure(seed, rows, config, graph) or {}).get("code") == expected
+
+
+# Preserve the approved root omission without excusing a newly missing row or intermediate.
+def test_descendants_only_baseline():
+    config = example_config(required_root_profile=True, connector_receipt_census=True)
+    full = parse_csv(CSV)
+    rows = full[1:]
+    graph = prepare(rows, envelope("connector:" + str(uuid4())), config, None, NOW)
+    assert not graph.absence_eligible
+    assert guard_failure(rows, rows, config, graph) is None
+    assert guard_failure(full, rows, config, graph)["code"] == "REPORTING_PATH_INVALID"
+    broken = rows[:-1] + (rows[-1].model_copy(update={"manager_email": "lost@example.test"}),)
+    graph = prepare(broken, envelope(), config, None, NOW)
+    assert guard_failure(rows, broken, config, graph)["code"] == "REPORTING_PATH_INVALID"
+
+
 # Defend against identity substitution, omitted managers and wrong hints even at a stable size.
 @pytest.mark.parametrize(
     "before,after,expected",
@@ -101,7 +149,7 @@ def test_channel_qualification(manual, automatic):
 
 
 # Only delivery identity and the bounded full CSV cross the internal HTTP boundary.
-def test_listener_validation_and_scope():
+def test_listener_validation_and_scope(capsys):
     store = Mock(clock=Mock(return_value=NOW))
     with pytest.raises(ValueError):
         feed_application(store, ("", "s", "p"))
@@ -149,6 +197,15 @@ def test_listener_validation_and_scope():
             if state == "published":
                 assert response.json()["accepted_rows"] == 4
         store.submit_connector.assert_called_with(BINDING, parse_csv(CSV), CSV, delivery, NOW)
+        logs = capsys.readouterr().out
+        assert "private" not in logs and "@" not in logs and "invalid" not in logs
+        events = [json.loads(line) for line in logs.splitlines()]
+        assert events[1]["code"] == "INVALID_DELIVERY" and "delivery_id" not in events[1]
+        assert events[-4]["outcome"] == "duplicate" and events[-4]["original_state"] == "published"
+        assert events[-1]["status"] == 422 and events[-1]["code"] == "VALIDATION_FAILED"
+        assert events[-1]["delivery_id"] == str(delivery) and events[-1]["received_rows"] == 4
+        with patch("builtins.print", side_effect=BrokenPipeError):
+            assert client.post(URL, content=CSV, headers=headers).status_code == 422
 
 
 # Cluster traffic must target a dedicated selector, server certificate and isolated database role.

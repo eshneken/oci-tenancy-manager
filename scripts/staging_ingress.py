@@ -698,6 +698,8 @@ def feed_resources(image, config_name, release, environment):
     job = dict(
         backoffLimit=0,
         activeDeadlineSeconds=900,
+        # Bound terminal Job and pod retention even when the schedule stays suspended.
+        ttlSecondsAfterFinished=86400,
         template=dict(metadata=dict(labels=dict(app=target)), spec=job_pod),
     )
     cron = dict(

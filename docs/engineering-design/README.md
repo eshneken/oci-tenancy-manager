@@ -66,7 +66,7 @@ integration remains separately qualified.
 | [23: proposed managed signing-key rotation execution and accounting](23-signing-key-rotation.md) |
 | [24: staging preflight, isolated environments and build-once promotion](24-environments-and-promotion.md) |
 | [26: Atlas administrator sign-in, federation and Terraform ownership](26-administrator-sso.md) |
-| [27: Organization feeds, central deployment and manual Secret provisioning](27-organization-feed-connectors.md) |
+| [27: Organization feeds, direct-report validation and deployment](27-organization-feed-connectors.md) |
 
 ## Authority and decisions
 

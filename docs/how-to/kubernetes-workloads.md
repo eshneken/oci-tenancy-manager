@@ -236,9 +236,15 @@ deferred until production release controls are qualified. Never point staging at
    `image` (approved private GHCR package matching the namespace with immutable SHA-256 digest),
    `root` (connector-approved HTTPS source root) and `ca` (PEM server CA certificate only).
    Keep these private installation details out of the public repository and logs.
+   Set this secret on the OTM deployment repository. The connector repository publishes
+   the image. Anyone able to read the CronJob can see the source URL in
+   `FABRIC_BASE_URL`, so never include credentials in the URL.
 6. Verify the signed application build and its database fingerprint against protected master.
    Grant the deployment subject temporary named get/patch access to the receiver Deployment
-   and Service, connector CronJob and `connector-otm-ca` ConfigMap only. Run `deploy-feed`
+   and Service, connector CronJob and `connector-otm-ca` ConfigMap only. For missing objects,
+   include `create` with the same exact `resourceNames` restriction. Kubernetes checks
+   create authorization on the named server-side apply request during first installation.
+   Dry-run the apply as the deployment subject before dispatch. Run `deploy-feed`
    through the protected workflow with the verified build and fingerprint and the approved
    application configuration revision. Remove temporary grants on every exit. The operation
    never runs a Job, modifies application workloads or enables a schedule.
@@ -250,6 +256,31 @@ deferred until production release controls are qualified. Never point staging at
    and segment counts against the manual import. Keep raw files and person details private.
    Follow [V1 replay and recovery](../contracts/organization-feed-v1.md#replay-and-recovery)
    before replacing any uncertain delivery. Test conflicting payloads in isolation.
+
+For the first manual submission, set `context` and `namespace` to the verified cluster
+context and connector namespace. The CronJob has the same name as its namespace.
+Confirm there are no active Jobs or concurrent CSV uploads. Run the create command once
+only when ready to publish real organization data.
+
+```sh
+kubectl --context "${context:?}" -n "${namespace:?}" get cronjobs,jobs
+job="$namespace-manual-$(date -u +%s)"
+kubectl --context "$context" -n "$namespace" create job "$job" --from="cronjob/$namespace"
+kubectl --context "$context" -n "$namespace" get job "$job" --watch
+```
+
+Successful and failed connector Jobs and their pods become eligible for cleanup
+24 hours after completion, including manual Jobs copied from this template.
+CronJob history limits can remove older Jobs sooner. Inspect pod logs promptly.
+Kubernetes cleanup leaves the database receipt and applied organization intact.
+
+Match the connector delivery UUID to the `organization_feed` event in the
+`otm-org-feed` pod logs. Check the HTTP status, outcome, elapsed milliseconds and
+parsed row count. For duplicates check the original state. For a rejection inspect
+the code and any aggregate counts. Compare the root's direct reports and segment
+leaders to the last published full input before approving a changed structure
+through a manual upload. Direct reports without segments can name themselves or
+the root in `TOP_MGR`. A rejected delivery keeps its original result on replay.
 
 For rollback keep the CronJob suspended, settle outstanding Jobs and scale the receiver to
 zero. Reapply only a known compatible signed release with its matching trust and configuration.

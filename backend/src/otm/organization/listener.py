@@ -1,5 +1,7 @@
 """Internal-only full CSV receiver. This application never mounts the browser router."""
 
+import json
+from time import monotonic
 from uuid import UUID
 
 from fastapi import FastAPI, Request
@@ -75,9 +77,30 @@ def feed_application(store, binding):
     def live():
         return {"live": True}
 
-    # Bound the stream before parsing and capture arrival before waiting on database locks.
+    # Log each handled decision without logging request fields, people or error text.
     @app.post("/internal/v1/organization/feeds")
     async def submit(request: Request):
+        started = monotonic()
+        event = {"event": "organization_feed"}
+        response = await receive(request, event)
+        result = json.loads(response.body)
+        event.update(
+            status=response.status_code,
+            elapsed_ms=int((monotonic() - started) * 1000),
+            outcome=result.get("state", "failed"),
+        )
+        for key in ("code", "original_state", "snapshot_id", *COUNTS):
+            if key in result:
+                event[key] = result[key]
+        try:
+            print(json.dumps(event), flush=True)
+        except OSError:
+            # A broken output stream must not change an already committed receipt.
+            pass
+        return response
+
+    # Bound the stream before parsing and capture arrival before waiting on database locks.
+    async def receive(request, event):
         headers = request.headers
         media = headers.get("content-type", "").lower().replace(" ", "")
         if len(headers.getlist("content-type")) != 1 or media not in {
@@ -97,6 +120,7 @@ def feed_application(store, binding):
             delivery = UUID(headers["x-otm-delivery"])
         except ValueError:
             return failure(400, "INVALID_DELIVERY")
+        event["delivery_id"] = str(delivery)
         content = bytearray()
         async for chunk in request.stream():
             if len(content) + len(chunk) > MAX_BYTES:
@@ -107,6 +131,7 @@ def feed_application(store, binding):
             records = await run_in_threadpool(parse_csv, bytes(content))
         except ValueError:
             return failure(400, "INVALID_CSV")
+        event["received_rows"] = len(records)
         try:
             feed, duplicate = await run_in_threadpool(
                 store.submit_connector,
