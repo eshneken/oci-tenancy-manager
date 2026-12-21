@@ -188,7 +188,9 @@ After migration 0083, refresh the [browser API grants](../../infra/postgresql/ho
 Provision a separate non-owner, non-inheriting login `otm_org_feed` without role memberships.
 Apply [receiver grants](../../infra/postgresql/hosted-organization-feed-grants.sql) as table owner.
 Provide the verified PostgreSQL URL as key `url` of Secret `otm-org-feed-database` and a Service
-DNS certificate and key as `tls.crt` and `tls.key` of Secret `otm-org-feed-tls` in the Atlas namespace.
+DNS certificate and key as `tls.crt` and `tls.key` of Secret `otm-org-feed-tls` in the application namespace.
+Include the dedicated connector client CA as `client-ca.crt` in the same Secret. Only the
+operator installs credentials. Use [the connector release procedure](#release-the-organization-connector).
 
 Pass `--org-feed` to the existing bundle command with a complete hosted profile including
 `local_auth.workspace_id` and `hosted.organization_source`. The optional zero-replica Deployment
@@ -205,3 +207,50 @@ the cluster. Test a rejected push, exact replay and recovery before scheduling. 
 intentional reset suspend automation and settle active deliveries before manual publication.
 A structural change clears the seed even if reverted. A label edit preserves it. Disable
 the receiver by scaling its Deployment to zero. Hosted activation remains pending.
+
+## Release the organization connector
+
+Use the same receiver, connector digest, database privileges and manual test in each hosted
+environment. Keep each cluster, credential set, trust chain and organization binding separate.
+The current Actions entry point targets staging. Production application dispatch remains
+deferred until production release controls are qualified. Never point staging at production.
+
+1. Verify the active configuration contains the intended workspace, source and population.
+   Confirm a published full manual CSV after the last structural edit. Read only aggregate
+   counts and the presence of a seed in the intended workspace. If the seed is missing,
+   repeat the full manual import. Never update the seed pointer directly.
+2. Through the verified Bastion tunnel, create the restricted login above on the environment
+   database system. As the migration owner, grant it CONNECT on this database only and apply
+   the receiver grants. Install its URL with the private database hostname and port 5432.
+   Confirm schema readiness and denial of mapping, manual seed and administrator updates.
+3. Create the tokenless `otm-org-feed` service account in the application namespace. Issue a
+   server certificate for `otm-org-feed.otm-<environment>.svc`. Use a separate private client
+   CA that issues only this installation's connector certificate. Store signing keys offline
+   or discard them after issuance. Monitor expiration. Rotate during a suspended window.
+4. In the isolated connector namespace enforce restricted pod security. Install
+   `connector-fabric` with the four upstream values, `connector-ghcr` with read-only package
+   access and `connector-client` with `tls.crt` and `tls.key`. Keep all three out of Actions.
+   Verify Secret names, required keys and ownership without printing contents.
+5. Configure the protected environment secret `OTM_FEED_RELEASE` as JSON. Its five fields are
+   `environment` (exact target), `namespace` (installation name ending in `-org-connector`),
+   `image` (approved private GHCR package matching the namespace with immutable SHA-256 digest),
+   `root` (connector-approved HTTPS source root) and `ca` (PEM server CA certificate only).
+   Keep these private installation details out of the public repository and logs.
+6. Verify the signed application build and its database fingerprint against protected master.
+   Grant the deployment subject temporary named get/patch access to the receiver Deployment
+   and Service, connector CronJob and `connector-otm-ca` ConfigMap only. Run `deploy-feed`
+   through the protected workflow with the verified build and fingerprint and the approved
+   application configuration revision. Remove temporary grants on every exit. The operation
+   never runs a Job, modifies application workloads or enables a schedule.
+7. Check one available receiver, private ClusterIP and no public route. Verify rejection
+   without a client certificate, then check authenticated health from an isolated connector
+   pod. Check the exact approved digest and `suspend: true` before a manual run.
+   Keep schedules suspended and avoid overlapping manual Jobs. Use a fresh Job name starting
+   with the connector name and a hyphen. Review the safe receipt, total, reporting paths
+   and segment counts against the manual import. Keep raw files and person details private.
+   Follow [V1 replay and recovery](../contracts/organization-feed-v1.md#replay-and-recovery)
+   before replacing any uncertain delivery. Test conflicting payloads in isolation.
+
+For rollback keep the CronJob suspended, settle outstanding Jobs and scale the receiver to
+zero. Reapply only a known compatible signed release with its matching trust and configuration.
+Keep existing manual publications and Secrets intact. Manual CSV remains available.

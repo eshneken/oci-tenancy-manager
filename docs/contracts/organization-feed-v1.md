@@ -4,7 +4,7 @@ Atlas HTTP contract for organization-owned connectors. [Architecture, manual see
 
 ## Request
 
-After successful extraction of every page, immediately send one full snapshot to `POST /internal/v1/organization/feeds` on the dedicated internal HTTPS Service `otm-org-feed` in the Atlas namespace. The deployment binds one workspace, source, population and service actor. Atlas requires a saved organization definition and a successful full manual seed for that definition before accepting automation.
+After successful extraction of every page, immediately send one full snapshot to `POST /internal/v1/organization/feeds` on the dedicated internal HTTPS Service `otm-org-feed` in the Atlas namespace. Hosted callers verify the Service DNS name and present the environment connector client certificate during the TLS handshake. The deployment binds one workspace, source, population and service actor. Atlas requires a saved organization definition and a successful full manual seed for that definition before accepting automation.
 
 | Input | Rule |
 | --- | --- |

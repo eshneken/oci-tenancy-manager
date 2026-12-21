@@ -649,6 +649,8 @@ def test_hosted_api_command_dispatch(hosted, capsys):
 
 # The listener uses a dedicated verified pool and TLS process without mounting browser routes.
 def test_hosted_feed_process(hosted, monkeypatch):
+    import ssl
+
     monkeypatch.setenv("OTM_FEED_POD_IP", "10.42.0.7")
     monkeypatch.setenv("OTM_DATABASE_URL", "synthetic")
     monkeypatch.setenv("OTM_DATABASE_CA_FILE", "ca.crt")
@@ -667,6 +669,8 @@ def test_hosted_feed_process(hosted, monkeypatch):
         assert engine.call_args.kwargs["role"] == "org_feed"
         assert serve.call_args.kwargs["host"] == "10.42.0.7"
         assert serve.call_args.kwargs["ssl_keyfile"] == "/etc/otm-feed/tls.key"
+        assert serve.call_args.kwargs["ssl_ca_certs"] == "/etc/otm-feed/client-ca.crt"
+        assert serve.call_args.kwargs["ssl_cert_reqs"] == ssl.CERT_REQUIRED
         assert serve.call_args.kwargs["proxy_headers"] is False
         assert {route.path for route in serve.call_args.args[0].routes} == {
             "/health/live",

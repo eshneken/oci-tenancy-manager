@@ -347,7 +347,7 @@ def migrated(tls_database):
 
 
 # Lose the idle TLS socket between requests, then prove a failure during work still propagates.
-@pytest.mark.parametrize("role", ["api", "worker"])
+@pytest.mark.parametrize("role", ["api", "worker", "org_feed"])
 def test_hosted_stale_checkout(migrated, role):
     engine = pool(migrated, role)
     with engine.connect() as connection:
@@ -509,12 +509,20 @@ def test_hosted_authenticated_api_and_health(migrated, tmp_path, factors, enviro
         clock.return_value += timedelta(seconds=1)
         store = runtime.SqlOrganizationStore(listener, None, clock)
         with TestClient(feed_application(store, binding)) as receiver:
-            accepted = receiver.post(
-                "/internal/v1/organization/feeds",
-                content=csv,
-                headers={"content-type": "text/csv", "x-otm-delivery": str(uuid4())},
-            )
+            endpoint = "/internal/v1/organization/feeds"
+            headers = {"content-type": "text/csv", "x-otm-delivery": str(uuid4())}
+            accepted = receiver.post(endpoint, content=csv, headers=headers)
             assert accepted.status_code == 200, accepted.json()
+            clock.return_value += timedelta(seconds=1)
+            replay = receiver.post(endpoint, content=csv, headers=headers)
+            assert replay.status_code == 200
+            assert replay.json() == dict(
+                accepted.json(), state="duplicate", original_state="published"
+            )
+            changed = receiver.post(
+                endpoint, content=csv.replace("employee@", "other@"), headers=headers
+            )
+            assert changed.status_code == 409
         delivery = client.get("/api/email-policy").json()
         assert delivery["effective_test_email"] == settings.mail_policy().email_override
         handle = client.cookies.get(COOKIE_NAME)

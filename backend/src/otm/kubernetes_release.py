@@ -161,6 +161,50 @@ def pinned_image(image):
     return image
 
 
+# Share the dedicated process, TLS mounts and internal-only routing between preview and release.
+def configure_feed(template, namespace, environment):
+    role = "org-feed"
+    labels = template["metadata"]["labels"]
+    spec = template["spec"]
+    container = spec["containers"][0]
+    container["command"] = [
+        "python",
+        "-m",
+        "otm.hosted_runtime",
+        "org-feed",
+        "--config",
+        "/etc/otm/application.toml",
+        "--expected-environment",
+        environment,
+    ]
+    # Expose the primary pod address to the internal TLS listener alone.
+    container["env"].append(
+        {
+            "name": "OTM_FEED_POD_IP",
+            "valueFrom": {"fieldRef": {"fieldPath": "status.podIP"}},
+        }
+    )
+    container["ports"] = [{"name": "https", "containerPort": 8443}]
+    # The listener opens only after database readiness. Kubelet has no client certificate.
+    container["readinessProbe"] = {"tcpSocket": {"port": "https"}}
+    container["volumeMounts"].append(
+        {"name": "feed-tls", "mountPath": "/etc/otm-feed", "readOnly": True}
+    )
+    spec["volumes"].append(
+        {"name": "feed-tls", "secret": {"secretName": "otm-org-feed-tls", "defaultMode": 0o440}}
+    )
+    return {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": metadata("otm-org-feed", namespace, role),
+        "spec": {
+            "type": "ClusterIP",
+            "selector": labels,
+            "ports": [{"name": "https", "port": 443, "targetPort": "https"}],
+        },
+    }
+
+
 # Validate the environment independently of TOML and render only immutable, explicitly held source.
 def hosted_bundle(raw_settings, image, environment, *, org_feed=False):
     if not isinstance(raw_settings, str) or len(raw_settings.encode()) > 524288:
@@ -215,47 +259,7 @@ def hosted_bundle(raw_settings, image, environment, *, org_feed=False):
             ),
         }
         if role == "org-feed":
-            spec = template["spec"]
-            container = spec["containers"][0]
-            container["command"] = [
-                "python",
-                "-m",
-                "otm.hosted_runtime",
-                "org-feed",
-                "--config",
-                "/etc/otm/application.toml",
-                "--expected-environment",
-                environment,
-            ]
-            # Expose the primary pod address to the internal TLS listener alone.
-            container["env"].append(
-                {
-                    "name": "OTM_FEED_POD_IP",
-                    "valueFrom": {"fieldRef": {"fieldPath": "status.podIP"}},
-                }
-            )
-            container["ports"] = [{"name": "https", "containerPort": 8443}]
-            container["readinessProbe"] = {
-                "httpGet": {"scheme": "HTTPS", "port": "https", "path": "/health/live"}
-            }
-            container["volumeMounts"].append(
-                {"name": "feed-tls", "mountPath": "/etc/otm-feed", "readOnly": True}
-            )
-            spec["volumes"].append(
-                {"name": "feed-tls", "secret": {"secretName": "otm-org-feed-tls"}}
-            )
-            objects.append(
-                {
-                    "apiVersion": "v1",
-                    "kind": "Service",
-                    "metadata": metadata("otm-org-feed", namespace, role),
-                    "spec": {
-                        "type": "ClusterIP",
-                        "selector": labels,
-                        "ports": [{"name": "https", "port": 443, "targetPort": "https"}],
-                    },
-                }
-            )
+            objects.append(configure_feed(template, namespace, environment))
         if role == "migration":
             template["spec"]["restartPolicy"] = "Never"
             objects.append(

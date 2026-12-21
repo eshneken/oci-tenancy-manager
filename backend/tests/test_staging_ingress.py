@@ -596,3 +596,139 @@ def test_immutable_application_revision():
     for revision in ("", "old", "012345abcdef/other", "012345ABCDEF"):
         with pytest.raises(probe.ScopeError, match="application_binding_revision"):
             probe.application_binding({"OTM_APPLICATION_BINDING_REVISION": revision})
+
+
+# Use synthetic installation data to exercise the exact chart-free deployment in both environments.
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_feed_deployment(monkeypatch, environment):
+    import json
+    import ssl
+
+    ns = "otm-" + environment
+    data = dict(
+        environment=environment,
+        namespace="test-org-connector",
+        image="ghcr.io/fixture/test-org-connector@sha256:" + "a" * 64,
+        root="https://example.test/ords/fake",
+        ca=ssl.DER_cert_to_PEM_cert(ssl.create_default_context().get_ca_certs(binary_form=True)[0]),
+    )
+    image = "ghcr.io/fixture/app@sha256:" + "b" * 64
+    release = json.dumps(data)
+    args = (None, None, image, CONFIG, release, environment)
+    applied = []
+
+    # Simulate the one observed generation while keeping submitted manifests separate.
+    def request(binding, ca, path, method="GET", body=None):
+        if method == "PATCH":
+            applied.append(body)
+            return dict(body, metadata=dict(uid="receiver", generation=2))
+        if len(applied) == 2:
+            return dict(
+                metadata=dict(uid="receiver", generation=2),
+                status=dict(
+                    observedGeneration=2, updatedReplicas=1, availableReplicas=1, replicas=1
+                ),
+            )
+        return None
+
+    monkeypatch.setattr(probe, "kube", request)
+    probe.deploy_feed(*args)
+    service, receiver, trust, cron = applied
+    assert service["spec"]["type"] == "ClusterIP"
+    assert service["metadata"]["namespace"] == ns
+    pod = receiver["spec"]["template"]["spec"]
+    assert pod["automountServiceAccountToken"] is False
+    assert pod["containers"][0]["image"] == image
+    assert pod["containers"][0]["readinessProbe"] == {"tcpSocket": {"port": "https"}}
+    assert pod["containers"][0]["command"][-1] == environment
+    assert pod["volumes"][0]["configMap"]["items"] == [
+        dict(key="application.toml", path="application.toml")
+    ]
+    assert trust["data"] == {"ca.crt": data["ca"]}
+    assert cron["spec"]["suspend"] and cron["spec"]["concurrencyPolicy"] == "Forbid"
+    job = cron["spec"]["jobTemplate"]["spec"]
+    assert job["backoffLimit"] == 0
+    connector = job["template"]["spec"]
+    assert connector["automountServiceAccountToken"] is False
+    assert connector["containers"][0]["image"] == data["image"]
+    assert f"https://otm-org-feed.{ns}.svc/internal/v1/organization/feeds" in str(connector)
+    assert "otm-org-feed-database" not in str(connector)
+    for damage in (
+        dict(environment="development"),
+        dict(namespace="default"),
+        dict(image="ghcr.io/fixture/test-org-connector:latest"),
+        dict(root="http://example.test"),
+        dict(ca="invalid"),
+        dict(command="other"),
+    ):
+        with pytest.raises(probe.ScopeError):
+            probe.feed_resources(image, CONFIG, json.dumps(dict(data, **damage)), environment)
+    for index, code in ((0, "feed_exposed"), (1, "foreign_feed"), (3, "feed_busy")):
+        objects = json.loads(json.dumps(applied))
+        for obj in objects:
+            obj["metadata"]["resourceVersion"] = "1"
+        objects[0]["spec"]["type"] = "LoadBalancer" if index == 0 else "ClusterIP"
+        if index == 1:
+            objects[1]["metadata"]["labels"] = {}
+        objects[3]["spec"]["suspend"] = False
+        calls = Mock(side_effect=objects)
+        monkeypatch.setattr(probe, "kube", calls)
+        with pytest.raises(probe.ScopeError, match=code):
+            probe.deploy_feed(*args)
+        assert all(len(c.args) == 3 for c in calls.call_args_list)
+
+
+# Feed rollout must use the verified release, skip migrations and close runner admission.
+def test_feed_dispatch_only(monkeypatch, tmp_path):
+    values = dict(
+        GITHUB_REPOSITORY=probe.REPOSITORY,
+        GITHUB_REPOSITORY_ID="1447218976",
+        GITHUB_SHA="a" * 40,
+        GITHUB_OUTPUT=str(tmp_path / "output"),
+        GITHUB_RUN_ID="123",
+        GITHUB_RUN_ATTEMPT="1",
+        OTM_INFRASTRUCTURE_INPUTS_JSON="{}",
+        OTM_INFRA_IDENTITY_DOMAIN_URL="fixture",
+        OTM_INFRA_CLIENT_ID="fixture",
+        OTM_INFRA_CLIENT_SECRET="fixture",
+        OTM_PROBE_MODE="deploy-feed",
+        OTM_STAGING_INGRESS='{"deployment_nsg":"sg","endpoint":"endpoint","ca":"Y2E="}',
+        OTM_HOSTING_COMPARTMENT_OCID="fixture",
+        OTM_DATABASE_BUILD="123",
+        OTM_DATABASE_FINGERPRINT="b" * 64,
+        OTM_APPLICATION_BINDING_REVISION="012345abcdef",
+        OTM_FEED_RELEASE="private fixture",
+    )
+    monkeypatch.setattr(probe.infra, "context", Mock(return_value={}))
+    monkeypatch.setattr(probe.infra, "request_json", Mock(return_value={"keys": []}))
+    for name in (
+        "service",
+        "clients",
+        "admit",
+        "connected",
+        "verify_role",
+        "deploy_feed",
+        "provision",
+        "deploy_application",
+        "cleanup",
+    ):
+        monkeypatch.setattr(probe, name, Mock())
+    report = dict(
+        staging_eligibility="eligible", source_sha="stale", image_digest="sha256:" + "d" * 64
+    )
+    monkeypatch.setattr(probe, "verify_run", Mock(return_value=report))
+    with pytest.raises(probe.ScopeError, match="database_eligibility"):
+        probe.run(values)
+    probe.admit.assert_not_called()
+    report["source_sha"] = values["GITHUB_SHA"]
+    probe.run(values)
+    probe.deploy_feed.assert_called_once()
+    assert probe.deploy_feed.call_args.args[2:] == (
+        "ghcr.io/" + probe.REPOSITORY + "@" + report["image_digest"],
+        CONFIG,
+        "private fixture",
+        "staging",
+    )
+    probe.provision.assert_not_called()
+    probe.deploy_application.assert_not_called()
+    probe.cleanup.assert_called_once()
