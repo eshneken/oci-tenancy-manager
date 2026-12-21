@@ -413,12 +413,12 @@ describe("Recorded operation detail", () => {
   // OCI Console and retirement actions retain individual labels in a multi-step operation.
   it("distinguishes network, Console policy, and bootstrap retirement steps", async () => {
     vi.spyOn(api, "operation").mockResolvedValue({...detail, operation: {...row, provider_mode:"oci"},
-      steps: ["oci:console:network","oci:console:policy","oci:retire:bootstrap_user","oci:recovery_replace:retired_perimeter"].map(step_key=>({...detail.steps[0],step_key}))});
+      steps: ["oci:console:network","oci:console:policy","oci:retire:bootstrap_user","retire_temporary","oci:recovery_replace:retired_perimeter"].map(step_key=>({...detail.steps[0],step_key}))});
     mount(<Operations operationId={id} expired={vi.fn()} navigate={vi.fn()}/>);
     const checklist=within(await screen.findByRole("region",{name:"Steps and verification"}));
     expect(checklist.getAllByRole("heading",{level:3}).map(heading=>heading.textContent)).toEqual([
       "Set the approved recovery networks","Verify recovery Console policy","Remove the temporary bootstrap user",
-      "Recovery replacement · retired perimeter",
+      "Retire temporary access", "Recovery replacement · retired perimeter",
     ]);
   });
 
