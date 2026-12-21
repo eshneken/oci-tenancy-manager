@@ -12,7 +12,7 @@ from test_organization_storage_postgres import factors, login_case, organization
 from otm.organization.listener import feed_application
 from otm.organization.views import OrganizationQuery
 from otm.organization.web import OrganizationWeb
-from otm.storage.tables import org_workspace
+from otm.storage.tables import org_recommendation, org_workspace
 
 __all__ = ["factors", "login_case", "organization_case"]
 pytestmark = pytest.mark.postgres
@@ -134,12 +134,16 @@ def test_multiple_direct_reports(organization_case):
         b"Staff,staff@example.test,root@example.test,staff@example.test\n"
         b"Advisor,advisor@example.test,root@example.test,root@example.test\n"
     )
-    assert web.upload(c.principal, seed, c.clock(), uuid4()).state == "published"
+    manual = web.upload(c.principal, seed, c.clock(), uuid4())
+    assert manual.state == "published"
+    assert not any(d.code == "MANAGER_PROFILE_MISSING" for d in manual.diagnostics)
     with TestClient(feed_application(c.store, binding)) as client:
         c.clock.return_value += timedelta(seconds=1)
         accepted = push(client, seed, uuid4()).json()
         assert accepted["state"] == "published"
         head = c.store.head(c.principal)
+        latest = web.directory(c.principal, OrganizationQuery()).latest
+        assert not any(d.code == "MANAGER_PROFILE_MISSING" for d in latest.diagnostics)
         assert str(head.snapshot_id) == accepted["snapshot_id"]
         assert {
             p.email for p in head.people if not p.lob_id and p.manager_email == "root@example.test"
@@ -153,6 +157,32 @@ def test_multiple_direct_reports(organization_case):
         assert directory.latest_received_at == c.clock()
         assert directory.source_as_of < directory.latest_received_at
         assert c.store.head(c.principal).snapshot_id == head.snapshot_id
+
+
+# Resolve a legacy root warning on a new full publication without rewriting its receipt.
+def test_legacy_root_warning(organization_case):
+    from test_organization_storage_postgres import intake
+
+    from otm.organization.csv_feed import parse_csv
+
+    c = organization_case
+    seed = CSV.replace(b"Root,root@example.test,,\n", b"")
+    legacy = intake(c, rows=parse_csv(seed))
+    original = c.store.ingest(c.principal, legacy)
+    assert any(d.code == "MANAGER_PROFILE_MISSING" for d in original.diagnostics)
+    status = select(org_recommendation.c.status).where(
+        org_recommendation.c.workspace_id == c.policy.workspace_id,
+        org_recommendation.c.kind == "MANAGER_PROFILE_MISSING",
+        org_recommendation.c.target == c.config.policy.root_email,
+    )
+    with c.engine.connect() as connection:
+        assert connection.execute(status).scalar_one() == "open"
+    c.clock.return_value += timedelta(seconds=1)
+    web = OrganizationWeb(c.store, c.clock)
+    assert web.upload(c.principal, seed, c.clock(), uuid4()).state == "published"
+    with c.engine.connect() as connection:
+        assert connection.execute(status).scalar_one() == "resolved"
+    assert c.store.ingest(c.principal, legacy).diagnostics == original.diagnostics
 
 
 # Publication order must follow receipt instants even if an older push reaches the lock last.

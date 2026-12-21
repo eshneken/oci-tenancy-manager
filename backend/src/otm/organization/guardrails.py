@@ -78,13 +78,13 @@ def guard_failure(baseline, records, config, candidate):
     # retained employee to fill a new gap or change the separate census eligibility.
     root = config.policy.root_email
     baseline_has_root = any(canonical_email(config, row.email) == root for row in baseline)
-    if any(
+    supplied = set(candidate.employee_row_emails)
+    if (config.policy.required_root_profile and baseline_has_root and root not in supplied) or any(
         item.code == "MANAGER_PROFILE_MISSING"
         and (baseline_has_root or item.affected_email != root)
         for item in candidate.diagnostics
     ):
         return {"code": "REPORTING_PATH_INVALID"}
-    supplied = set(candidate.employee_row_emails)
     for person in candidate.people:
         if person.email not in supplied or person.email == config.policy.root_email:
             continue
