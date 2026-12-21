@@ -288,8 +288,9 @@ gates must pass at 95% or higher. Run targeted disposable PostgreSQL/native-work
 cases for changed behavior. Cosmetic changes over already qualified behavior may use affected
 units, build and independent responsive review instead of another full integration run.
 
-For deployment-only fixes with no application, schema, IAM or image changes, focused local
-checks may replace the full local checkpoint. Verify any observed failures and report local
+For small, scoped application fixes and deployment-only fixes without schema, IAM or image
+changes, focused local regression tests may replace the full local checkpoint. Investigate
+every observed failure and report local
 test gaps. Require the full GitHub Actions suite on the PR before merging and verify it
 again on master before deploying. No CI checks may be skipped.
 
