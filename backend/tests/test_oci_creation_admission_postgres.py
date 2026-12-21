@@ -202,11 +202,17 @@ def test_confirmed_duplicate_releases_only_exact_reservation_and_preserves_histo
             cleanup_proof = authority.step_evidence(connection, cleanup_step)
             assert cleanup_proof.safe_code == "OCI_CREATE_NAME_TAKEN"
             assert cleanup_proof.retirement.phase == "verified"
+        from otm.operations.views import OperationQuery
         from otm.storage.operation_directory import SqlOperationDirectory
 
         historical = SqlOperationDirectory(c.engine).detail(
             c.policy.workspace_id, accepted.operation_id
         )
+        assert historical.operation.target_label == "takenchild"
+        page = SqlOperationDirectory(c.engine).directory(
+            c.policy.workspace_id, OperationQuery(query=str(accepted.operation_id))
+        )
+        assert [item.target_label for item in page.items] == ["takenchild"]
         assert historical.creation_correction.person_id == x.person.id
         assert historical.creation_correction.name == "takenchild"
         assert historical.creation_correction.home_region == "us-ashburn-1"
