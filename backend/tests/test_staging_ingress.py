@@ -647,6 +647,7 @@ def test_feed_deployment(monkeypatch, environment):
     assert trust["data"] == {"ca.crt": data["ca"]}
     assert cron["spec"]["suspend"] and cron["spec"]["concurrencyPolicy"] == "Forbid"
     job = cron["spec"]["jobTemplate"]["spec"]
+    assert job["ttlSecondsAfterFinished"] == 86400
     assert job["backoffLimit"] == 0
     connector = job["template"]["spec"]
     assert connector["automountServiceAccountToken"] is False

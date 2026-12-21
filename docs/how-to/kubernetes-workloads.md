@@ -269,6 +269,11 @@ kubectl --context "$context" -n "$namespace" create job "$job" --from="cronjob/$
 kubectl --context "$context" -n "$namespace" get job "$job" --watch
 ```
 
+Successful and failed connector Jobs and their pods become eligible for cleanup
+24 hours after completion, including manual Jobs copied from this template.
+CronJob history limits can remove older Jobs sooner. Inspect pod logs promptly.
+Kubernetes cleanup leaves the database receipt and applied organization intact.
+
 Match the connector delivery UUID to the `organization_feed` event in the
 `otm-org-feed` pod logs. Check the HTTP status, outcome, elapsed milliseconds and
 parsed row count. For duplicates check the original state. For a rejection inspect
