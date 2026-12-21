@@ -269,6 +269,14 @@ kubectl --context "$context" -n "$namespace" create job "$job" --from="cronjob/$
 kubectl --context "$context" -n "$namespace" get job "$job" --watch
 ```
 
+Match the connector delivery UUID to the `organization_feed` event in the
+`otm-org-feed` pod logs. Check the HTTP status, outcome, elapsed milliseconds and
+parsed row count. For duplicates check the original state. For a rejection inspect
+the code and any aggregate counts. Compare the root's direct reports and segment
+leaders to the last published full input before approving a changed structure
+through a manual upload. Direct reports without segments can name themselves or
+the root in `TOP_MGR`. A rejected delivery keeps its original result on replay.
+
 For rollback keep the CronJob suspended, settle outstanding Jobs and scale the receiver to
 zero. Reapply only a known compatible signed release with its matching trust and configuration.
 Keep existing manual publications and Secrets intact. Manual CSV remains available.

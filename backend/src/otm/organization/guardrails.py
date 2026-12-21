@@ -24,19 +24,22 @@ def definition_key(config):
     )
 
 
-# Normalize direct leaders who report the root as their own top manager.
+# Track root edges separately so a retained hint cannot conceal a reporting change.
 def manager_hints(records, config):
     root = config.policy.root_email
     hints = {}
+    direct = set()
     for record in records:
         address = canonical_email(config, record.email)
         if address == root:
             continue
         hint = canonical_email(config, record.reported_top_manager_email)
-        if hint == root and canonical_email(config, record.manager_email) == root:
-            hint = address
+        if canonical_email(config, record.manager_email) == root:
+            direct.add(address)
+            if hint == root:
+                hint = address
         hints[address] = hint
-    return hints
+    return hints, direct
 
 
 # Count source rows only. Retained profiles and referenced managers cannot hide a truncated feed.
@@ -52,18 +55,24 @@ def guard_failure(baseline, records, config, candidate):
             "minimum_rows": minimum,
             "maximum_rows": maximum,
         }
-    expected = set(manager_hints(baseline, config).values())
-    if not expected or not expected.issubset({lob.leader_email for lob in config.lobs}):
+    prior, approved_direct = manager_hints(baseline, config)
+    leaders = {lob.leader_email for lob in config.lobs}
+    # A direct report may represent only themselves without a segment assignment.
+    if not prior or any(
+        hint != address if address in approved_direct else hint not in leaders
+        for address, hint in prior.items()
+    ):
         return {"code": "BASELINE_INVALID"}
-    hints = manager_hints(records, config)
+    expected = set(prior.values())
+    hints, direct = manager_hints(records, config)
     actual = set(hints.values())
     if None in actual:
         return {"code": "TOP_MANAGER_INVALID"}
-    if expected != actual:
+    if approved_direct != direct or expected != actual:
         return {
             "code": "TOP_MANAGER_SET_CHANGED",
-            "missing_managers": len(expected - actual),
-            "unexpected_managers": len(actual - expected),
+            "missing_managers": len((expected - actual) | (approved_direct - direct)),
+            "unexpected_managers": len((actual - expected) | (direct - approved_direct)),
         }
     # Retained historical profiles must not silently complete a truncated incoming path.
     if any(item.code == "MANAGER_PROFILE_MISSING" for item in candidate.diagnostics):
@@ -72,8 +81,11 @@ def guard_failure(baseline, records, config, candidate):
     for person in candidate.people:
         if person.email not in supplied or person.email == config.policy.root_email:
             continue
-        if person.ancestry != "resolved" or not person.accountable_leader_email:
+        if person.ancestry != "resolved":
             return {"code": "REPORTING_PATH_INVALID"}
-        if hints[person.email] != person.accountable_leader_email:
+        leader = person.email if person.email in direct else person.accountable_leader_email
+        if not leader:
+            return {"code": "REPORTING_PATH_INVALID"}
+        if hints[person.email] != leader:
             return {"code": "TOP_MANAGER_INVALID"}
     return None
