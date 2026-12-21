@@ -280,7 +280,12 @@ def test_console_rejects_unrelated_subject(change):
     if change.get("scope", True) is None:
         change["scope"] = c.scope.model_copy(update={"domain_ocid": "ocid1.domain.oc1..other"})
     with pytest.raises(ValueError):
-        ChildConsoleWriter(c.writer, c.binding.model_copy(update=change), c.console.desired)
+        ChildConsoleWriter(
+            c.writer,
+            c.binding.model_copy(update=change),
+            c.console.desired,
+            environment="development",
+        )
 
 
 # Missing ancestors, modified payload commitments and foreign resources never authorize a create.
@@ -586,6 +591,7 @@ def test_console_conditional_replacement(existing):
         c.writer,
         c.binding.model_copy(update={"scim_id": "f" * 32}),
         c.console.desired,
+        environment="development",
         administrator_targets=c.targets,
         replacement_operation=uuid4(),
     )

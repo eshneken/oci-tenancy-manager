@@ -27,7 +27,7 @@ def apply_child_console(
     desired,
     *,
     administrator_targets=None,
-    environment="development",
+    environment,
     temporary_owner=None,
 ):
     with steps.engine.begin() as connection:

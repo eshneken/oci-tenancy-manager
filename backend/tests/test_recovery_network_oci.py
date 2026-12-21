@@ -48,7 +48,12 @@ def test_oci_repair_replaces_only_the_owned_perimeter(result, monkeypatch):
     # Cache scope is per graph. Invalidate the first post-write perimeter observation only.
     def writer():
         return ChildConsoleWriter(
-            c.writer, c.binding, command.desired, administrator_targets=c.targets, read_guard=guard
+            c.writer,
+            c.binding,
+            command.desired,
+            environment="development",
+            administrator_targets=c.targets,
+            read_guard=guard,
         )
 
     # All graph reads retain the setup fixture; only the one exact conditional PATCH can change it.

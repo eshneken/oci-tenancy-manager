@@ -327,7 +327,8 @@ def test_fixed_baseline_graph_binds_every_exact_parent_and_reviewed_recipe(monke
         )
 
 
-# The fixed recovery graph recomputes every private payload hash from trusted settings and receipts.
+# Recompute each payload from the approved environment, private settings and prior receipts.
+@pytest.mark.parametrize("environment", ["development", "staging", "production"])
 @pytest.mark.parametrize(
     "key",
     [
@@ -342,17 +343,22 @@ def test_fixed_baseline_graph_binds_every_exact_parent_and_reviewed_recipe(monke
         "policy",
     ],
 )
-def test_console_plan_uses_exact_original_snapshot_and_private_policy(monkeypatch, key):
+def test_console_plan_uses_exact_original_snapshot_and_private_policy(
+    monkeypatch, key, environment
+):
     from test_onboarding_console_oci import console_case
 
     from otm.providers.onboarding_console_oci import KEYS
     from otm.tenancies.setup_oci_inputs import ChildConsoleInput
 
-    c, p = approval_case(monkeypatch), console_case()
+    c, p = approval_case(monkeypatch), console_case(environment=environment)
     p.complete()
     snapshot = p.console.policy()
     c.intent = c.intent.model_copy(
-        update={"recovery_console_fingerprint": p.console.desired.fingerprint}
+        update={
+            "recovery_console_fingerprint": p.console.desired.fingerprint,
+            "oci_resource_environment": environment,
+        }
     )
     index = len(KEYS) if key == "policy" else KEYS.index(key)
     previous = {name: p.receipts[name] for name in KEYS[:index]}
@@ -392,6 +398,19 @@ def test_console_plan_uses_exact_original_snapshot_and_private_policy(monkeypatc
         console_desired=p.console.desired,
         initial_console_snapshot=lambda: snapshot,
     )
+    if key == "group":
+        assert payload["displayName"] == f"otm-{environment}-recovery-console"
+        other = "production" if environment == "staging" else "staging"
+        with pytest.raises(ValueError):
+            require_fixed_plan(
+                plan,
+                c.intent.model_copy(update={"oci_resource_environment": other}),
+                c.identifier,
+                c.proof,
+                receipts.__getitem__,
+                automation_public=Mock(),
+                console_desired=p.console.desired,
+            )
     assert all(cidr not in inputs.model_dump_json() for cidr in p.console.desired.allowed_cidrs)
     for change in (
         {"policy_fingerprint": "0" * 64},

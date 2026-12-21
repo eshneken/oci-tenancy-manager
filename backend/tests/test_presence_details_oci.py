@@ -286,7 +286,9 @@ def test_oci_console_refresh_reads_unique_expected_graph(damage, ownerless):
 @pytest.mark.parametrize("method", ["create", "clear_group_ownership", "apply"])
 def test_console_refresh_reader_cannot_write(method):
     c = console_case()
-    console = ChildConsoleWriter(c.writer, c.binding, c.console.desired, read_guard=Mock())
+    console = ChildConsoleWriter(
+        c.writer, c.binding, c.console.desired, environment="development", read_guard=Mock()
+    )
     args = ({},) if method == "clear_group_ownership" else (None, {})
     with pytest.raises(ValueError, match="READ_ONLY"):
         getattr(console, method)(*args, before_write=Mock(), capture_receipt=Mock())
