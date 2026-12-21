@@ -394,7 +394,8 @@ def test_release_migration_template():
 # The protected release must run the migration before updating the API using the same digest.
 @pytest.mark.parametrize("failed", [False, True])
 @pytest.mark.parametrize("transition", [False, True])
-def test_release_rollout_sequence(monkeypatch, failed, transition):
+@pytest.mark.parametrize("change", ["initial", "status", "replacement", "edit", "appeared"])
+def test_release_rollout_sequence(monkeypatch, failed, transition, change):
     manifest = {"metadata": {"annotations": {}}, "spec": {"ports": [{"port": 8080}]}}
     live = {
         "metadata": {"annotations": {}, "uid": "edge"},
@@ -430,14 +431,37 @@ def test_release_rollout_sequence(monkeypatch, failed, transition):
         initial.append(
             dict(live, spec=legacy, metadata=dict(live["metadata"], resourceVersion="7"))
         )
-    request = Mock(side_effect=[*initial, live, None, None, job, job, {}, None, live, api, api])
+    old = dict(api, metadata=dict(api["metadata"], resourceVersion="8"))
+    fresh = dict(api, metadata=dict(api["metadata"], resourceVersion="9"))
+    if change == "replacement":
+        fresh["metadata"]["uid"] = "different"
+    if change == "edit":
+        fresh["spec"] = dict(api["spec"], replicas=4)
+    if change in ("initial", "appeared"):
+        old = None
+    if change == "initial":
+        fresh = None
+    request = Mock(
+        side_effect=[*initial, live, old, None, job, job, {}, None, live, fresh, api, api]
+    )
     monkeypatch.setattr(probe, "kube", request)
     binding = {"private_ip": "10.0.0.1"}
     if failed:
         with pytest.raises(probe.ScopeError, match="database_job_failed"):
             probe.deploy_application(binding, None, manifest, "signed", CONFIG)
+    elif change not in ("initial", "status"):
+        with pytest.raises(probe.ScopeError, match="api_changed"):
+            probe.deploy_application(binding, None, manifest, "signed", CONFIG)
+        assert not any(
+            c.args[4].get("kind") == "Deployment"
+            for c in request.call_args_list
+            if "PATCH" in c.args and isinstance(c.args[4], dict)
+        )
+        return
     else:
         probe.deploy_application(binding, None, manifest, "signed", CONFIG)
+        if change == "status":
+            assert request.call_args_list[-2].args[4]["metadata"]["resourceVersion"] == "9"
     changes = [c.args[4] for c in request.call_args_list if "PATCH" in c.args]
     if transition:
         assert request.call_args_list[1].args[2] == probe.SERVICE

@@ -35,7 +35,7 @@ def test_oci_native_worker_composes_creation_and_credentials(monkeypatch, once, 
     require = Mock()
     monkeypatch.setattr(module, "require_runtime_role", require)
     worker, native = Mock(), Mock()
-    management = NS(signing_worker=Mock(), password_worker=Mock())
+    management = NS(signing_worker=Mock(), password_worker=Mock(), policy=Mock())
     presence_worker, configuration_check_worker, override_worker = Mock(), Mock(), Mock()
     network_worker, network = Mock(), Mock()
     compose = Mock(
@@ -43,6 +43,7 @@ def test_oci_native_worker_composes_creation_and_credentials(monkeypatch, once, 
             worker=worker,
             management=None if missing_management else management,
             presence_worker=presence_worker,
+            cost_worker=Mock(),
             configuration_check_worker=configuration_check_worker,
             override_worker=override_worker,
             recovery_network_worker=network_worker,
@@ -52,6 +53,7 @@ def test_oci_native_worker_composes_creation_and_credentials(monkeypatch, once, 
     monkeypatch.setattr(module.procrastinate, "App", Mock(return_value=native))
     connector = Mock()
     monkeypatch.setattr(module.procrastinate, "PsycopgConnector", connector)
+    monkeypatch.setattr(module, "register_cost_task", Mock())
     register = Mock()
     monkeypatch.setattr(module, "register_organization_task", register)
     signing, password = Mock(), Mock()
@@ -93,6 +95,12 @@ def test_oci_native_worker_composes_creation_and_credentials(monkeypatch, once, 
     assert native.run_worker.call_args.kwargs["concurrency"] == 1
     if delivery:
         notification.assert_called_once_with(native, delivery_worker.return_value, queue)
+        assert delivery_worker.call_args.kwargs["presence_context_loader"] is management.policy
+        load_cost = delivery_worker.call_args.kwargs["cost_context_loader"]
+        assert load_cost() == (
+            management.policy.return_value,
+            compose.return_value.cost_worker.profile_loader.return_value,
+        )
         current = delivery_worker.call_args.args[3]
         assert current() == settings.mail_policy()
         from otm.email_policy import EmailPolicyBlocked

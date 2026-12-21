@@ -152,6 +152,12 @@ def register_oci_tasks(
                 mail_policy,
                 transport,
                 email_enqueuer,
+                presence_context_loader=composed.management.policy,
+                cost_context_loader=(
+                    lambda: (composed.management.policy(), composed.cost_worker.profile_loader())
+                )
+                if getattr(composed, "cost_worker", None) is not None
+                else None,
                 application_origin=settings.local_server.public_origin
                 if settings.local_server
                 else settings.hosted.public_origin,

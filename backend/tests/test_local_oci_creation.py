@@ -104,7 +104,12 @@ def composition_case(monkeypatch):
 # The concrete graph retains one authority and exact configured signer; construction never sends.
 def test_laptop_creation_composes_only_explicit_oci_paths(monkeypatch):
     c = composition_case(monkeypatch)
+    notifier = Mock()
+    monkeypatch.setattr(module, "compose_notifications", Mock(return_value=(notifier, None, None)))
     result = module.compose_laptop_creation(c.store, c.loader, c.clock, c.queue)
+    assert result.management.signing_worker.notifier is notifier
+    assert result.presence_worker.notifications is notifier
+    assert result.cost_worker.notifications is notifier
     worker, workflow = result.worker, result.workflows
     assert workflow.mode == "oci" and workflow.onboarding_service is worker.controller
     assert worker.pending_registry.authority is worker.authority

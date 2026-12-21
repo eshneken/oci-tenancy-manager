@@ -433,8 +433,11 @@ def test_stage_notifications(mode):
         ("redirect", "NOTIFICATION_ROUTE_INVALID"),
     ],
 )
-def test_delivery_fences(fault, expected):
+@pytest.mark.parametrize("mode", ["simulated", "oci"])
+def test_delivery_fences(fault, expected, mode):
     c = notice_case()
+    if mode == "oci":
+        c.delivery.presence_context_loader.return_value.provider_mode = mode
     source = c.latest
     latest = c.latest
     snapshot = c.snapshot
@@ -477,7 +480,7 @@ def test_delivery_fences(fault, expected):
     c.connection.execute.side_effect = [first, second, third]
     with (
         patch("otm.tenancies.presence_alerts.latest_check", return_value=latest),
-        patch("otm.tenancies.presence_alerts.capture_snapshot", return_value=snapshot),
+        patch("otm.tenancies.presence_alerts.capture_snapshot", return_value=snapshot) as capture,
         patch("otm.tenancies.presence_alerts.registry_state", return_value=c.routing),
     ):
         if fault == "redirect":
@@ -486,6 +489,8 @@ def test_delivery_fences(fault, expected):
         else:
             outcome = delivery_issue(c.delivery, c.connection, {}, c.row, c.notice)
             assert outcome is None if expected is None else outcome[1] == expected
+            if expected is None:
+                assert capture.call_args.kwargs["provider_mode"] == mode
 
 
 # Legacy reads stay non-alerting; incident evidence advances even while delivery is disabled.

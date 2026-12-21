@@ -37,12 +37,14 @@ resource environment. Test the three naming profiles together and reject a plan 
 for another environment. The hosted API and worker must both select OCI and the
 deployment target. Check the effective mail route without printing private bindings.
 
-Two gaps remain before production qualification.
+Remaining live checks before production qualification
 
-- The OCI required-user worker does not pass a notifier to its missing-account check.
-  Delivery revalidation also assumes a simulated snapshot. Wire both ends and prove one
-  notice per missing-account episode, suppression after recovery and correct mail routing.
-  A successful onboarding email does not qualify these alerts.
+- Verify missing-account alerts once per recipient and episode, suppression after recovery,
+  signing-key failure and cost collection failure notifications. The OCI worker now uses
+  the configured notifier for all three. Check staging admin routing and use synthetic
+  recipients to verify production routing before release.
+- During rollout, verify the API update tolerates status changes during migration and
+  worker startup. Stop if the Deployment was replaced, is being deleted or has a changed spec.
 - The production Actions workflow currently handles infrastructure. Qualify the application
   deployment procedure separately, including the production release role, verified image,
   database migration and rollback. Do not reuse staging credentials or cluster bindings.
@@ -90,8 +92,8 @@ pass. A merge alone must never trigger a staging mutation.
 | Data | Bootstrap leaves an empty schema and a second run preserves credentials and grants |
 | Sign-in | The real UI opens at the gateway hostname, survives a restart and shows parent inventory |
 | First operation | A disposable child becomes Active with permanent access, a verified baseline and one routed notice |
-| Parity | The same capability checklist passes on staging without any dependency on the laptop |
 | Organization connector | A manual connector run updates the existing directory through the private receiver and a replay leaves it unchanged |
+| Parity | The same capability checklist passes on staging without any dependency on the laptop |
 | Scheduling | A scheduled occurrence runs once, reports failures and can be paused without losing queued work |
 
 ### 1. Prove Actions can deploy and withdraw a harmless workload
@@ -212,26 +214,7 @@ audit history and sign out after a pod replacement. Recovery works without corpo
 **Exit** — A real browser operation completes through PostgreSQL, the worker and OCI using
 staging identity alone. A second release and a deliberate failure recover predictably.
 
-### 5. Close parity with 8445
-
-Qualify each group through the existing screens. Keep separate status for deployed, exercised
-and passed. Do not assume a shared Python handler proves hosted permissions.
-
-| Order | Coverage | Required evidence |
-| --- | --- | --- |
-| 1 | Organization mapping, CSV import, directory and admin grants | Controlled accounts, stale feed refusal, two-admin responsibility transfer and revocation |
-| 2 | Individual and shared create/import, ownership and membership | Adopt existing accounts, preserve shared resources, remove temporary credentials, verify replacement access first |
-| 3 | Baseline publication, fleet and individual rollout, overrides, drift and repair | Correct effective configuration, missing-object recovery, partial-failure resume |
-| 4 | Dashboard, user health, manual refresh, actual cost, forecast and budget | Real OCI results, timestamps, unavailable versus zero, consistent badges and clean rechecks |
-| 5 | Automation replacement, key rotation, recovery access and notices | Vault CURRENT, old key retirement, deprecated version cleanup, delayed password closure across restarts |
-| 6 | Offboarding and termination on disposable children only | Preserve unrelated access, resume partial work, verify retained identities and queued secret cleanup |
-
-Use staging-owned children only. Development and staging share a parent, so distinguish visible
-inventory from staging authority. Prove staging cannot adopt, mutate or schedule work against
-development children. Never copy the pilot database, keys, sessions or operation queue.
-Track long-duration checks separately. Simulated time tests do not prove live expiry.
-
-### 6. Integrate the organization connector
+### 5. Integrate the organization connector
 
 Qualify `oracle-org-connector` against the existing organization structure before
 enabling any schedule. Use the same steps in staging and production with separate
@@ -253,6 +236,25 @@ credentials, workspaces, source and population bindings.
 **Exit** — The operator confirms the resulting structure and delivery receipts. Manual
 CSV import remains available. Census authority and automated absence review stay disabled
 until separately approved.
+
+### 6. Close parity with 8445
+
+Qualify each group through the existing screens. Keep separate status for deployed, exercised
+and passed. Do not assume a shared Python handler proves hosted permissions.
+
+| Order | Coverage | Required evidence |
+| --- | --- | --- |
+| 1 | Organization mapping, CSV import, directory and admin grants | Controlled accounts, stale feed refusal, two-admin responsibility transfer and revocation |
+| 2 | Individual and shared create/import, ownership and membership | Adopt existing accounts, preserve shared resources, remove temporary credentials, verify replacement access first |
+| 3 | Baseline publication, fleet and individual rollout, overrides, drift and repair | Correct effective configuration, missing-object recovery, partial-failure resume |
+| 4 | Dashboard, user health, manual refresh, actual cost, forecast and budget | Real OCI results, timestamps, unavailable versus zero, consistent badges and clean rechecks |
+| 5 | Automation replacement, key rotation, recovery access and notices | Vault CURRENT, old key retirement, deprecated version cleanup, delayed password closure across restarts |
+| 6 | Offboarding and termination on disposable children only | Preserve unrelated access, resume partial work, verify retained identities and queued secret cleanup |
+
+Use staging-owned children only. Development and staging share a parent, so distinguish visible
+inventory from staging authority. Prove staging cannot adopt, mutate or schedule work against
+development children. Never copy the pilot database, keys, sessions or operation queue.
+Track long-duration checks separately. Simulated time tests do not prove live expiry.
 
 ### 7. Add recurring automation in small releases
 
