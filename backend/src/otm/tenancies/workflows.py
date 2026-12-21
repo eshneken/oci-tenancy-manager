@@ -1905,6 +1905,7 @@ class OrganizationWorkflows:
                 source_as_of=current.head.received_at if current else None,
                 absence_eligible=current.head.absence_eligible if current else False,
                 latest=outcome(latest) if latest else None,
+                latest_received_at=latest["received_at"] if latest else None,
                 findings=(),
                 test_reset_enabled=test_reset_enabled,
                 pending_workflows=sum(

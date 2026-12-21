@@ -13,6 +13,7 @@ Review the [staging application rollout plan](staging-rollout.md) for the propos
 | Task | Procedure |
 | --- | --- |
 | Initialize an empty application database before the first release | [One-time database bootstrap](database-bootstrap.md) |
+| Install the private feed receiver, verify mutual TLS or run the first feed manually | [Organization connector release](kubernetes-workloads.md#release-the-organization-connector) |
 | Connect to PostgreSQL, verify TLS or troubleshoot a refused connection | [Staging pgAdmin access through OCI Bastion](staging-pgadmin.md) |
 | Review an infrastructure change or reconcile an interrupted apply | [Infrastructure plans and applies](infrastructure-plans.md) |
 | Inspect current and future application tables with the existing administrator | [pgAdmin checks](staging-pgadmin.md#inspect-the-application-database) and [bootstrap checklist](staging-pgadmin.md#database-bootstrap-checklist) |

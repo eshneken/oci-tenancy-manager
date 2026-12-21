@@ -347,6 +347,42 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
   expect(unhandled).toEqual([]);expect(errors).toEqual([]);
 });
 
+// A rejected attempt must leave the last successful directory visible at every width.
+test("Organization import warning identifies the failed receipt", async ({page}) => {
+  await page.route("**/api/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const fixtures: Record<string, unknown> = {
+      "/api/session": {administrator:{id,identity_kind:"local_recovery",display_name:"Recovery administrator"},absolute_expires_at:"2099-01-01T00:00:00Z",idle_expires_at:"2099-01-01T00:00:00Z"},
+      "/api/branding": {display_name:"Synthetic fixture",logo_url:null,icon_url:null},
+      "/api/auth/sso/status": {enabled:true},
+      "/api/email-policy": {environment:"local",redirected:true,effective_test_email:"capture@example.test"},
+      "/api/organization": {
+        configured:true, items:[], total:0, pages:1, page:1, page_size:10, employee_count:0,
+        absence_count:0, findings:[], upload_enabled:true, source_as_of:time, applied_at:time,
+        server_time:"2026-11-30T13:00:00Z", latest_received_at:"2026-11-30T12:35:00Z",
+        latest:{snapshot_id:id,state:"rejected",diagnostics:[{code:"BASELINE_INVALID",fatal:true}]},
+      },
+    };
+    await route.fulfill({json:fixtures[path] ?? {items:[],total:0}});
+  });
+  await page.goto("/organization");
+  const warning = page.getByRole("button",{name:"Latest organization import failed"});
+  for (const width of [1280,390,320]) {
+    await page.setViewportSize({width,height:800});
+    await expect(page.locator(".feed-current")).toContainText("Current");
+    await expect(page.locator(".feed-freshness time")).toHaveAttribute("datetime",time);
+    await warning.click();
+    expect(await warning.evaluate(e => e.offsetWidth >= 44 && e.offsetHeight >= 44)).toBe(true);
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toContainText("12:35:00 PM UTC");
+    await expect(tip).toContainText("BASELINE INVALID");
+    await expect(page.locator(".intake-diagnostics")).toHaveCount(0);
+    expect(await tip.evaluate(e => e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    await warning.press("Escape");
+    await expect(tip).toHaveCount(0);
+  }
+});
+
 // Real responsive controls preserve choices after a confirmed provider rejection; no live OCI call occurs.
 test("OCI duplicate Close dismisses the error and preserves the creation form",async({page})=>{
  const commands:Record<string,unknown>[]=[],unhandled:string[]=[];

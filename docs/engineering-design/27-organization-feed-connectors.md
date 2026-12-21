@@ -54,7 +54,8 @@ Serialize both channels under the existing workspace lock. Check binding and exa
 
 | Check | Proposed acceptance rule |
 | --- | --- |
-| Top managers | Compare the distinct canonical `TOP_MGR` emails with the latest published full input. Require the same set. Reject unknown or missing leaders, blank hints on non-root rows and hints inconsistent with the resolved LOB leader. Allow the existing direct-report convention where a leader names the configured root. Exclude the root employee and normalize that convention to the leader’s own email on both sides. Reject an unusable baseline until corrected manually. |
+| Root profile | A descendants-only publication can continue to omit the configured root row. Reject a newly missing required root or any missing intermediate manager. This intake exception preserves the separate completeness and absence-review rules. |
+| Top managers | Compare both the canonical root direct reports and distinct normalized `TOP_MGR` values with the latest published full input. Require both sets to match. Exclude the root employee. Any number of approved direct reports can name themselves or the root as their top manager, even without a segment. Normalize both conventions to the direct report's own address. This exception never extends to their descendants. Other employees need a hint matching the resolved segment leader. Reject blank non-root hints and unusable baselines. |
 | Size | Count unique employee rows in that input and the candidate, excluding inferred or retained people. For baseline B and candidate N, accept `75 × B ≤ 100 × N ≤ 125 × B`. The proposed inclusive ±25% band allows 76–126 employees for B = 101. Absolute parser limits still apply. |
 
 Each successful full publication becomes the next comparison point. This rolling size check detects abrupt changes and can miss gradual drift. Reuse the existing proposal calculation to check reporting paths before writing versions. Reject unresolved non-root paths or unmapped leaders on automated intake. Return the [contract error](../contracts/organization-feed-v1.md) and commit only rejected receipt evidence and audit for guardrail failures. A rejected replay stays rejected after a reset. A new run evaluates the new baseline. For accepted feeds, publish through the existing transactional proposal, application, review and audit path.
@@ -64,6 +65,12 @@ Each successful full publication becomes the next comparison point. This rolling
 In the existing [Organization header](../../frontend/src/Organization.tsx), place **Organization data as of {UTC date and time}** beside a text status with an icon. Use **Current** through exactly 48 hours and **Overdue** with warning emphasis beyond 48 hours. Before first publication show **No organization data**. Remove the entire absence qualification suffix in both states. Keep **Upload CSV** visible as a neutral secondary action with existing permission and mapping checks. Follow the [Field Console button roles](../../DESIGN.md).
 
 Return the applied feed’s `received_at` and server UTC in the organization read model. Recompute age at the boundary using elapsed time since that response. Refresh on successful upload, tab focus and every minute while visible so an overnight push appears without reload. Show refresh failure distinctly if current status cannot be verified. A rejected, superseded or duplicate delivery and a mapping edit cannot refresh the clock. A manual publication can. Monitor scheduled success separately so a manual reset cannot conceal a broken job from operators.
+
+When an applied directory exists, show the latest rejected or superseded attempt
+as an amber warning beside its freshness timestamp on both organization pages.
+Show the attempt's separate UTC receipt time, error and continued use of the
+previous data on hover, focus or tap. Keep detailed diagnostics below the
+metrics for initial failures and applied feeds with issues.
 
 ## Acceptance and rollout
 
