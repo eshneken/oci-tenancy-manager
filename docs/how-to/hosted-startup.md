@@ -1,6 +1,6 @@
 # Hosted startup foundation
 
-The Milestone 3 staging release runs the migration Job and three API replicas. The worker requires the separate activation below. The organization feed remains a later milestone.
+The Milestone 3 staging release runs the migration Job and three API replicas. The worker requires the separate activation below. Use the [separate organization release](kubernetes-workloads.md#release-the-organization-connector) after manual seeding.
 
 ## Review the settings before release
 

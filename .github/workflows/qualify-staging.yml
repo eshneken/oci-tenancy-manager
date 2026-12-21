@@ -44,7 +44,7 @@ jobs:
           enable-cache: false
       - run: uv sync --project backend --locked
       # Only ephemeral read credentials; the action logs out during its cleanup step.
-      - if: inputs.operation == 'bootstrap-database' || inputs.operation == 'deploy-application' || inputs.operation == 'deploy-probe' || inputs.operation == 'upgrade-probe'
+      - if: inputs.operation == 'bootstrap-database' || inputs.operation == 'deploy-application' || inputs.operation == 'deploy-feed' || inputs.operation == 'deploy-probe' || inputs.operation == 'upgrade-probe'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -58,6 +58,8 @@ jobs:
           OTM_INFRASTRUCTURE_ENABLED: ${{ vars.OTM_INFRASTRUCTURE_ENABLED || 'false' }}
           # Fresh 12-digit hexadecimal revision for each private application configuration.
           OTM_APPLICATION_BINDING_REVISION: ${{ vars.OTM_APPLICATION_BINDING_REVISION }}
+          # Only reviewed connector coordinates and its public trust anchor. No runtime credentials.
+          OTM_FEED_RELEASE: ${{ inputs.operation == 'deploy-feed' && secrets.OTM_FEED_RELEASE || '' }}
           # Start the singleton only after runtime bindings and sender qualification.
           OTM_WORKER_ENABLED: ${{ vars.OTM_WORKER_ENABLED || 'false' }}
           OTM_PROBE_MODE: ${{ inputs.operation }}

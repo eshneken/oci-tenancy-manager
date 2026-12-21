@@ -9,7 +9,7 @@
 Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.
 
 - [One-time database bootstrap](database-bootstrap.md) — staging procedure and production prerequisites.
-- [Staging application rollout plan](staging-rollout.md) — [environment audit](staging-rollout.md#environment-audit-and-remaining-checks), hosted deployment, [staging mailbox checks](lifecycle-email-runbook.md#staging-mailbox-qualification), [organization connector](staging-rollout.md#5-integrate-the-organization-connector) and scheduling.
+- [Staging application rollout plan](staging-rollout.md) — [environment audit](staging-rollout.md#environment-audit-and-remaining-checks), hosted deployment, [staging mailbox checks](lifecycle-email-runbook.md#staging-mailbox-qualification), [organization connector](staging-rollout.md#5-integrate-the-organization-connector), [private feed release](kubernetes-workloads.md#release-the-organization-connector) and scheduling.
 
 - [External OCI tenancy import operator handoff](external-tenancy-import-operator.md) — invitation verification, bootstrap handoff and individual or shared owner mapping.
 

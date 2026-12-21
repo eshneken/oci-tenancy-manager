@@ -7,7 +7,7 @@
 [Hosted lifecycle permissions and child deletion safeguards](how-to/oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](how-to/hosted-startup.md#worker-activation)
 
 - [One-time database bootstrap](how-to/database-bootstrap.md) — staging procedure and production prerequisites.
-- [Staging application rollout plan](how-to/staging-rollout.md) — [environment audit](how-to/staging-rollout.md#environment-audit-and-remaining-checks), Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks, [organization connector](how-to/staging-rollout.md#5-integrate-the-organization-connector) and recurring jobs.
+- [Staging application rollout plan](how-to/staging-rollout.md) — [environment audit](how-to/staging-rollout.md#environment-audit-and-remaining-checks), Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks, [organization connector](how-to/staging-rollout.md#5-integrate-the-organization-connector), [private feed release](how-to/kubernetes-workloads.md#release-the-organization-connector) and recurring jobs.
 
 - [OCI employee offboarding](how-to/real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — existing OCI tenancy actions and partial-failure operator qualification.
 

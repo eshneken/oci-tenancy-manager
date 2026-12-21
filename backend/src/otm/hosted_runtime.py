@@ -1,6 +1,7 @@
 """Explicit hosted composition seams and migration CLI; no local or simulated provider fallback."""
 
 import os
+import ssl
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from ipaddress import ip_address
@@ -545,6 +546,9 @@ def main(argv=None):
                 port=8443,
                 ssl_certfile="/etc/otm-feed/tls.crt",
                 ssl_keyfile="/etc/otm-feed/tls.key",
+                # Trust only the dedicated environment client CA, even on a direct pod IP.
+                ssl_ca_certs="/etc/otm-feed/client-ca.crt",
+                ssl_cert_reqs=ssl.CERT_REQUIRED,
                 proxy_headers=False,
                 access_log=False,
                 server_header=False,

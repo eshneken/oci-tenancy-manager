@@ -8,7 +8,7 @@ on:
         required: true
         type: choice
         default: plan
-        options: [plan, verify-exchange, verify-catalog, apply, deploy-probe, upgrade-probe, remove-probe, close-admission, bootstrap-database, deploy-application]
+        options: [plan, verify-exchange, verify-catalog, apply, deploy-probe, upgrade-probe, remove-probe, close-admission, bootstrap-database, deploy-application, deploy-feed]
       database_build:
         description: Signed master release run for bootstrap or application deployment
         type: string
@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   ingress:
-    if: github.ref == 'refs/heads/master' && (endsWith(inputs.operation, '-probe') || inputs.operation == 'bootstrap-database' || inputs.operation == 'deploy-application' || inputs.operation == 'close-admission')
+    if: github.ref == 'refs/heads/master' && (endsWith(inputs.operation, '-probe') || inputs.operation == 'bootstrap-database' || inputs.operation == 'deploy-application' || inputs.operation == 'deploy-feed' || inputs.operation == 'close-admission')
     permissions:
       contents: read
       actions: read
@@ -55,7 +55,7 @@ jobs:
 
   infrastructure:
     name: Infrastructure
-    if: github.ref == 'refs/heads/master' && !endsWith(inputs.operation, '-probe') && inputs.operation != 'bootstrap-database' && inputs.operation != 'deploy-application' && inputs.operation != 'close-admission'
+    if: github.ref == 'refs/heads/master' && !endsWith(inputs.operation, '-probe') && inputs.operation != 'bootstrap-database' && inputs.operation != 'deploy-application' && inputs.operation != 'deploy-feed' && inputs.operation != 'close-admission'
     environment: staging
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.operation == 'apply' && 90 || 30 }}

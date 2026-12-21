@@ -2,6 +2,7 @@
 
 import base64
 import ipaddress
+import json
 import os
 import re
 import signal
@@ -15,6 +16,7 @@ import oci
 import requests
 
 from otm import infrastructure_plan as infra
+from otm.kubernetes_release import configure_feed, metadata, pod_spec
 from otm.providers.read_backoff_oci import retry_refresh_read
 from otm.release_verification import verify_run
 
@@ -596,6 +598,176 @@ def deploy_worker(binding, ca, image, config_name):
     print("worker_rollout=available", flush=True)
 
 
+# Only the protected environment supplies the approved package, endpoint and trust anchor.
+# Runtime credentials and private TLS material are installed separately by the operator.
+def feed_resources(image, config_name, release, environment):
+    import ssl
+
+    require(environment in ("staging", "production"), "feed_environment")
+    ns = "otm-" + environment
+    data = json.loads(release)
+    require(
+        set(data) == {"environment", "namespace", "image", "root", "ca"}
+        and data["environment"] == environment,
+        "feed_scope",
+    )
+    target, package = data["namespace"], data["image"]
+    require(re.fullmatch(r"[a-z][a-z0-9-]{0,39}-org-connector", target), "feed_namespace")
+    require(
+        re.fullmatch(
+            r"ghcr\.io/[a-z0-9-]+/" + re.escape(target) + r"@sha256:[0-9a-f]{64}", package
+        ),
+        "feed_image",
+    )
+    require(re.fullmatch(r"https://[a-z0-9.-]+/[a-zA-Z0-9_/-]+", data["root"]), "feed_root")
+    require(
+        re.fullmatch(
+            r"-----BEGIN CERTIFICATE-----[a-zA-Z0-9+/=\n]+-----END CERTIFICATE-----\n?", data["ca"]
+        ),
+        "feed_ca",
+    )
+    ssl.create_default_context(cadata=data["ca"])
+    labels = {"app.kubernetes.io/name": "otm", "app.kubernetes.io/component": "org-feed"}
+    spec = pod_spec(image, config_name, "org-feed")
+    template = dict(metadata=dict(labels=labels), spec=spec)
+    service = configure_feed(template, ns, environment)
+    # Project only the application settings and database CA. No browser bindings or Vault access.
+    for volume in spec["volumes"]:
+        if volume["name"] == "settings":
+            volume["configMap"]["items"] = [dict(key="application.toml", path="application.toml")]
+        if volume["name"] == "database-ca":
+            volume["configMap"] = dict(
+                name="otm-database-binding", items=[dict(key="ca.pem", path="ca.crt")]
+            )
+    receiver = dict(
+        apiVersion="apps/v1",
+        kind="Deployment",
+        metadata=metadata("otm-org-feed", ns, "org-feed"),
+        spec=dict(replicas=1, selector=dict(matchLabels=labels), template=template),
+    )
+    trust = dict(
+        apiVersion="v1",
+        kind="ConfigMap",
+        metadata=metadata("connector-otm-ca", target, "connector"),
+        data={"ca.crt": data["ca"]},
+    )
+    container = dict(
+        name="connector",
+        image=package,
+        args=["submit", "--secret-dir", "/run/fabric"],
+        securityContext=spec["containers"][0]["securityContext"],
+        resources=dict(
+            requests=dict(cpu="100m", memory="128Mi"), limits=dict(cpu="1", memory="512Mi")
+        ),
+        env=[
+            dict(
+                name="JOB_NAME",
+                valueFrom=dict(
+                    fieldRef=dict(fieldPath="metadata.labels['batch.kubernetes.io/job-name']")
+                ),
+            ),
+            dict(name="IMAGE_DIGEST", value=package.split("@")[1]),
+            dict(name="ENVIRONMENT", value=environment),
+            dict(name="FABRIC_BASE_URL", value=data["root"]),
+            dict(
+                name="OTM_FEED_URL",
+                value=f"https://otm-org-feed.{ns}.svc/internal/v1/organization/feeds",
+            ),
+            dict(name="OTM_CA_FILE", value="/run/otm/ca.crt"),
+        ],
+        volumeMounts=[
+            dict(name="fabric", mountPath="/run/fabric", readOnly=True),
+            dict(name="trust", mountPath="/run/otm", readOnly=True),
+            dict(name="client", mountPath="/run/client", readOnly=True),
+        ],
+    )
+    job_pod = dict(
+        restartPolicy="Never",
+        enableServiceLinks=False,
+        automountServiceAccountToken=False,
+        nodeSelector=spec["nodeSelector"],
+        securityContext=spec["securityContext"],
+        imagePullSecrets=[dict(name="connector-ghcr")],
+        containers=[container],
+        volumes=[
+            dict(name="fabric", secret=dict(secretName="connector-fabric", defaultMode=0o440)),
+            dict(name="trust", configMap=dict(name="connector-otm-ca")),
+            dict(name="client", secret=dict(secretName="connector-client", defaultMode=0o440)),
+        ],
+    )
+    job = dict(
+        backoffLimit=0,
+        activeDeadlineSeconds=900,
+        template=dict(metadata=dict(labels=dict(app=target)), spec=job_pod),
+    )
+    cron = dict(
+        apiVersion="batch/v1",
+        kind="CronJob",
+        metadata=metadata(target, target, "connector"),
+        spec=dict(
+            schedule="0 3 * * *",
+            timeZone="Etc/UTC",
+            suspend=True,
+            concurrencyPolicy="Forbid",
+            startingDeadlineSeconds=900,
+            jobTemplate=dict(spec=job),
+        ),
+    )
+    return [
+        (f"/api/v1/namespaces/{ns}/services/otm-org-feed", service),
+        (f"/apis/apps/v1/namespaces/{ns}/deployments/otm-org-feed", receiver),
+        (f"/api/v1/namespaces/{target}/configmaps/connector-otm-ca", trust),
+        (f"/apis/batch/v1/namespaces/{target}/cronjobs/{target}", cron),
+    ]
+
+
+# Refuse foreign resources, a running schedule or an externally exposed listener.
+# Never run an import as a side effect of deploying the connector.
+def deploy_feed(binding, ca, image, config_name, release, environment):
+    resources = feed_resources(image, config_name, release, environment)
+    for path, obj in resources:
+        old = kube(binding, ca, path)
+        if old is not None:
+            meta = old["metadata"]
+            require(
+                not meta.get("deletionTimestamp")
+                and meta.get("labels", {}).get("app.kubernetes.io/managed-by") == "otm-release",
+                "foreign_feed",
+            )
+            if obj["kind"] == "CronJob":
+                require(
+                    old["spec"]["suspend"] and not old.get("status", {}).get("active"), "feed_busy"
+                )
+            if obj["kind"] == "Service":
+                require(
+                    old["spec"]["type"] == "ClusterIP" and not old["spec"].get("externalIPs"),
+                    "feed_exposed",
+                )
+            obj["metadata"]["resourceVersion"] = meta["resourceVersion"]
+    for path, obj in resources:
+        result = kube(binding, ca, path, "PATCH", obj)
+        if obj["kind"] == "Deployment":
+            # Only the acknowledged receiver generation can satisfy this rollout.
+            def ready(current, expected=result["metadata"]):
+                require(
+                    current["metadata"]["uid"] == expected["uid"]
+                    and current["metadata"]["generation"] == expected["generation"],
+                    "feed_changed",
+                )
+                status = current.get("status", {})
+                return (
+                    status.get("observedGeneration") == expected["generation"]
+                    and status.get("availableReplicas")
+                    == status.get("updatedReplicas")
+                    == status.get("replicas")
+                    == 1
+                )
+
+            observe(lambda path=path: kube(binding, ca, path), ready, "feed_unavailable")
+        if obj["kind"] == "CronJob":
+            require(result["spec"]["suspend"] is True, "feed_schedule")
+
+
 # Fail closed on a retained migration, service drift or a different Deployment owner.
 def deploy_application(binding, ca, manifest, image, config_name, *, worker=False):
     existing = kube(binding, ca, SERVICE)
@@ -977,6 +1149,7 @@ def run(values):
             "close-admission",
             "bootstrap-database",
             "deploy-application",
+            "deploy-feed",
         },
         "mode",
     )
@@ -997,9 +1170,9 @@ def run(values):
         )
         require(report["staging_eligibility"] == "eligible", "eligibility")
         image = "ghcr.io/" + REPOSITORY + "@" + report["image_digest"]
-    if mode == "deploy-application":
+    if mode in {"deploy-application","deploy-feed"}:
         config_name = application_binding(values)
-    if mode in {"bootstrap-database", "deploy-application"}:
+    if mode in {"bootstrap-database", "deploy-application","deploy-feed"}:
         build = values["OTM_DATABASE_BUILD"]
         fingerprint = values["OTM_DATABASE_FINGERPRINT"]
         require(
@@ -1042,6 +1215,8 @@ def run(values):
             print("stage=workload", flush=True)
             if mode == "bootstrap-database":
                 provision(binding, ca, image)
+            elif mode == "deploy-feed":
+                deploy_feed(binding, ca, image, config_name, values["OTM_FEED_RELEASE"], "staging")
             elif mode == "deploy-application":
                 worker = values.get("OTM_WORKER_ENABLED", "false")
                 require(worker in {"true", "false"}, "worker_setting")

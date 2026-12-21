@@ -1202,7 +1202,7 @@ def test_workflow_contract(environment):
     if environment == "staging":
         expected += (
             " && !endsWith(inputs.operation, '-probe') && inputs.operation != 'bootstrap-database'"
-            " && inputs.operation != 'deploy-application'"
+            " && inputs.operation != 'deploy-application' && inputs.operation != 'deploy-feed'"
             " && inputs.operation != 'close-admission'"
         )
         ingress = workflow["jobs"]["ingress"]
@@ -1210,7 +1210,7 @@ def test_workflow_contract(environment):
         assert ingress["if"] == (
             "github.ref == 'refs/heads/master' && (endsWith(inputs.operation, '-probe')"
             " || inputs.operation == 'bootstrap-database'"
-            " || inputs.operation == 'deploy-application'"
+            " || inputs.operation == 'deploy-application' || inputs.operation == 'deploy-feed'"
             " || inputs.operation == 'close-admission')"
         )
     assert job["environment"] == environment and job["if"] == expected
@@ -1253,6 +1253,7 @@ def test_workflow_contract(environment):
             "close-admission",
             "bootstrap-database",
             "deploy-application",
+            "deploy-feed",
         ]
         if environment == "staging"
         else ["plan", "apply"]
