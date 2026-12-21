@@ -93,7 +93,8 @@ def test_directory_projection_search_sort_and_clamped_pages():
     assert page.employee_count == 5 and page.pages == page.page == 1
     assert page.latest.snapshot_id == c.feed["id"]
     assert page.items[0].full_name == "Root"
-    assert any(f.code == "EMPLOYEE_ADDED" for f in page.findings)
+    added = [f.detail for f in page.findings if f.code == "EMPLOYEE_ADDED"]
+    assert added and set(added) == {"Added to the organization."}
     searched = c.web.directory("p", OrganizationQuery(query="LOB One", sort="manager_name"))
     assert searched.total == 3
     assert c.web.directory("p", OrganizationQuery(query="' OR 1=1 --")).total == 0

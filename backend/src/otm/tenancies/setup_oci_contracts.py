@@ -191,7 +191,11 @@ class ChildSetupEvidence(Contract):
                 and isinstance(value, ChildUserBinding)
                 and (
                     value.user_name == inputs.request.user_name
-                    and value.external_id == inputs.request.marker
+                    and (
+                        value == inputs.activation
+                        if inputs.activation is not None
+                        else not value.adopted and value.external_id == inputs.request.marker
+                    )
                 )
             )
         elif isinstance(inputs, ChildAccessInput):

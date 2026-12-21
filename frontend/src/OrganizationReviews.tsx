@@ -20,7 +20,7 @@ const names: Record<string, string> = {
   ORGANIZATION_BASELINE: "Organization baseline",
   EMPLOYEE_ADDED: "Employee added",
   METADATA_UPDATED: "Metadata updated",
-  LIFECYCLE_COMPLETED: "Simulated lifecycle verified",
+  LIFECYCLE_COMPLETED: "Lifecycle completed",
 };
 const descriptions: Record<string, string> = {
   TENANCY_SETUP_REVIEW:
@@ -386,7 +386,9 @@ export function OrganizationReviews({
                           )}
                         </td>
                         <td>
-                          {names[row.kind] ?? row.kind.replaceAll("_", " ")}
+                          {row.kind === "LIFECYCLE_COMPLETED" && row.data.provider_mode === "simulated"
+                            ? "Simulated lifecycle verified"
+                            : names[row.kind] ?? row.kind.replaceAll("_", " ")}
                           {row.category === "informational" && (
                             <span
                               className={

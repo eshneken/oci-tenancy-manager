@@ -2167,3 +2167,20 @@ automation and recovery accounts, and both delayed Vault cleanup targets. Check 
 membership history and the employee records remain available. If OCI refuses deletion,
 verify the child returns to Active and no user removal or Vault cleanup starts. See the
 [deletion reference](../reference/tenancy-deletion.md#active-import-lifecycle-parity).
+
+### Activation administrator as accountable owner
+
+Pending live qualification in staging and production. For a new tenancy with the same
+activation mailbox and original owner login, expect a read-only owner step. Verify the
+approved activation OCID and SCIM ID, active local account, username, primary address,
+Administrators membership and fulfilled Identity Domain Administrator grant. An inherited
+grant must target that exact group. Redirecting another employee’s mail to the operator
+does not select the operator as owner.
+
+Setup uses three independent reads (GetUser, a membership page limited to two and a
+grant page limited to 100). Reject incomplete pages. Retry eligible failures only on the
+affected read. Replay verified receipts locally. A held duplicate create may be reconciled
+only from the original audited conflict and positive evidence, without another POST.
+Finalization independently checks the account and both grants with permanent credentials.
+Verify only bootstrap key, user and secret retirement, then confirm the activation account
+is the registered owner. A later explicit removal must preserve the shared group grant.

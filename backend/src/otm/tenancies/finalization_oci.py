@@ -13,8 +13,8 @@ from otm.providers.onboarding_baseline_oci import ChildBaselineScope
 from otm.providers.onboarding_console_oci import ChildConsoleWriter
 from otm.providers.onboarding_password_oci import read_accepted_recovery_installation
 from otm.providers.onboarding_retirement_oci import (
-    RETIREMENT_KEYS,
     ChildRetirementWriter,
+    retained_activation,
     retirement_keys,
 )
 from otm.providers.onboarding_signer_oci import inspect_automation_signer
@@ -48,6 +48,12 @@ from otm.tenancies.retirement_oci import retire_child_access
 from otm.tenancies.setup_oci_policy import approved_context
 from otm.tenancies.signer_oci import OciAutomationSigner
 from otm.tenancies.signing_key_records import current_key
+
+
+# All readiness and cleanup stages derive the same target set from authenticated setup evidence.
+def cleanup_keys(handoff, facts):
+    owner = facts.get("oci:user:owner")
+    return retirement_keys(handoff, (owner.receipt,) if owner else ())
 
 
 # Historical success comes from the protected worker receipt committed with registry activation.
@@ -107,11 +113,12 @@ def completed_finalization(steps, connection, row, intent):
         or registered[0].intent_event_id != proof.intent_event_id
     ):
         raise ValueError("OCI_COMPLETION_EVIDENCE_CHANGED")
-    keys = (
-        RETIREMENT_KEYS
-        if intent.oci_import_child is None
-        else ("bootstrap_key", "bootstrap_user", "bootstrap_secret")
-    )
+    first_step = historical_step("oci:retire:bootstrap_key")
+    if first_step is None:
+        raise ValueError("OCI_COMPLETION_RETIREMENT_CHANGED")
+    first = steps.evidence(connection, first_step)
+    inputs = first.plan.inputs
+    keys = retirement_keys(inputs.handoff, inputs.protected)
     if proof.retirement_checks != keys:
         raise ValueError("OCI_COMPLETION_RETIREMENT_CHANGED")
     for name, identifier in zip(keys, proof.retirement_event_ids, strict=True):
@@ -123,12 +130,14 @@ def completed_finalization(steps, connection, row, intent):
             or retired["evidence_event_id"] != identifier
         ):
             raise ValueError("OCI_COMPLETION_RETIREMENT_CHANGED")
-        accepted = steps.evidence(connection, retired)
+        accepted = first if name == "bootstrap_key" else steps.evidence(connection, retired)
         if (
             accepted.safe_code != "OCI_SETUP_VERIFIED"
             or accepted.plan.step_key != "oci:retire:" + name
             or accepted.plan.scope != registered[0].signer.subject.scope
             or accepted.plan.inputs.handoff.child != registered[0].signer.child
+            or accepted.plan.inputs.handoff != inputs.handoff
+            or accepted.plan.inputs.protected != inputs.protected
         ):
             raise ValueError("OCI_COMPLETION_RETIREMENT_CHANGED")
     return proof
@@ -317,6 +326,21 @@ class OciChildFinalization:
         )
         for purpose in purposes:
             proof = facts["oci:user:" + purpose]
+            if purpose == "owner" and proof.receipt.adopted is True:
+                from otm.providers.activation_owner_oci import activation_subject
+
+                if (
+                    not retained_activation(handoff, proof.receipt)
+                    or activation_subject(users, proof.plan.inputs.request, handoff, read_guard)
+                    != proof.receipt
+                ):
+                    raise ValueError("OCI_ACTIVATION_OWNER_CHANGED")
+                access = ChildAccessWriter(users, read_guard=read_guard)
+                access.read_administrator_assignments(
+                    proof.receipt,
+                    tuple(facts[f"oci:access:owner:{kind}"].receipt for kind in ("group", "role")),
+                )
+                continue
             read(lambda proof=proof: users.inspect(proof.receipt, proof.plan.inputs.request))
             access = ChildAccessWriter(users)
             for kind in ("group", "role"):
@@ -661,7 +685,7 @@ class OciChildFinalization:
                 bootstrap_user_step is not None
                 and bootstrap_user_step["effect_knowledge"] != "none"
             )
-            for name in retirement_keys(handoff):
+            for name in cleanup_keys(handoff, facts):
                 step = self.steps._step(connection, identifier, "oci:retire:" + name)
                 if step and step["state"] == "verified" and step["effect_knowledge"] == "known":
                     accepted = self.steps.evidence(connection, step)
@@ -697,7 +721,7 @@ class OciChildFinalization:
         )
         checks = []
         writer = ChildRetirementWriter(users, self.runtime.vault, self.authority.clock)
-        for name in retirement_keys(handoff):
+        for name in cleanup_keys(handoff, facts):
             accepted = retirement.get(name)
             if accepted is None:
                 continue
@@ -831,8 +855,8 @@ class OciChildFinalization:
                 or evidence.operation_revision != ready.operation_revision + 1
                 or row["stage"] != plan.step_key
                 or tuple(ready.retirement_checks)
-                != retirement_keys(plan.inputs.handoff)[
-                    : retirement_keys(plan.inputs.handoff).index(name)
+                != retirement_keys(plan.inputs.handoff, plan.inputs.protected)[
+                    : retirement_keys(plan.inputs.handoff, plan.inputs.protected).index(name)
                 ]
             ):
                 raise ValueError("OCI_FINALIZATION_CONTEXT_CHANGED")
@@ -858,7 +882,7 @@ class OciChildFinalization:
             values = self.registered(connection, row)
             ready = self.readiness(connection, row, values[3], values[4], values[5])
             if (
-                ready.retirement_checks != retirement_keys(values[1])
+                ready.retirement_checks != cleanup_keys(values[1], values[2])
                 or ready.operation_revision != row["revision"]
             ):
                 raise ValueError("OCI_TEMPORARY_RETIREMENT_UNVERIFIED")
@@ -893,7 +917,7 @@ class OciChildFinalization:
             )
             users = retry_read(lambda: self.runtime.clients(material, values[3]), guard=guard)
         writer = ChildRetirementWriter(users, self.runtime.vault, self.authority.clock)
-        for name in retirement_keys(values[1])[1:]:
+        for name in cleanup_keys(values[1], values[2])[1:]:
             with self.engine.begin() as connection:
                 step = self.steps._step(connection, identifier, "oci:retire:" + name)
                 if (
@@ -1034,7 +1058,7 @@ class OciChildFinalization:
             if row["state"] != "queued" or row["wait_reason"] != "oci_finalize":
                 raise ValueError("OCI_FINALIZATION_CONTEXT_CHANGED")
             events = []
-            keys = retirement_keys(handoff)
+            keys = cleanup_keys(handoff, facts)
             for name in keys:
                 step = self.steps._step(connection, identifier, "oci:retire:" + name)
                 if (

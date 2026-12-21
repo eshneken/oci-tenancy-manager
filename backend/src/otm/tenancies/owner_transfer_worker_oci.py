@@ -231,6 +231,7 @@ def run_owner_transfer(
                 fence,
                 capture,
                 prove_current_owner,
+                (*protected, subject),
             )
 
     prove_current_owner()
@@ -250,7 +251,25 @@ def retire_owner_account(
     fence,
     capture,
     prove_current_owner,
+    protected,
 ):
+    # OCI seeds activation owners with service-manager and inherited grants. Only a later
+    # explicit removal can cascade this user's references. Never delete the group's grant.
+    if outgoing.adopted is True:
+        if outgoing.scope != writer.users.scope or outgoing.purpose != "owner":
+            raise ValueError("OCI_OWNER_TRANSFER_SUBJECT_CHANGED")
+        prove_current_owner()
+        retire_adopted_member(
+            writer.users,
+            SimpleNamespace(identity=outgoing, domain_ocid=outgoing.scope.domain_ocid),
+            protected,
+            receipts.get("outgoing"),
+            current,
+            lambda: fence("outgoing"),
+            lambda value: capture("outgoing", value),
+            purpose="owner",
+        )
+        return
     # This branch is unreachable without complete replacement administrator proof above.
     for phase, assignment_receipt in (("former_group", old_group), ("former_role", old_role)):
         existing = worker._ack(receipts, phase)
@@ -332,6 +351,7 @@ def run_retained_member_removal(worker, identifier, child, owner, retained, rece
         fence,
         capture,
         prove_current_owner,
+        (genesis.signer.subject, genesis.recovery.subject, subject),
     )
     prove_current_owner()
     current()

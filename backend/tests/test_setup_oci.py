@@ -42,7 +42,7 @@ def setup_case():
         if isinstance(statement, Insert):
             c.writes.append(params)
             c.steps[params["step_key"]] = dict(params)
-            return Mock()
+            return Mock(rowcount=1)
         if isinstance(statement, Update):
             if statement.table.name == "otm_operation":
                 c.row.update(

@@ -781,9 +781,10 @@ class OciSharedMemberWorker:
             step = self._step(connection, row)
             receipts = step["inputs"]
             if getattr(intent, "oci_retained_member_removal", False):
-                valid = (
-                    receipts.get("outgoing") == {"ack": binding.scim_id}
-                    and bool(receipts.get("former_group", {}).get("ack"))
+                valid = receipts.get("outgoing") == {"ack": binding.scim_id} and (
+                    binding.adopted is True
+                    and binding.purpose == "owner"
+                    or bool(receipts.get("former_group", {}).get("ack"))
                     and bool(receipts.get("former_role", {}).get("ack"))
                 )
             elif getattr(intent.associations[0], "imported_access", None) is not None:

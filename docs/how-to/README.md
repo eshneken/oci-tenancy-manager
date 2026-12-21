@@ -1,11 +1,13 @@
 # How-to and review procedures
 
+[Activation administrator as accountable owner](real-oci-test-manifest.md#activation-administrator-as-accountable-owner) covers account reuse, grant verification and bootstrap cleanup.
+
 [Hosted lifecycle permissions and child deletion safeguards](oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](hosted-startup.md#worker-activation)
 
 Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.
 
 - [One-time database bootstrap](database-bootstrap.md) — staging procedure and production prerequisites.
-- [Staging application rollout plan](staging-rollout.md) — hosted deployment, [staging mailbox checks](lifecycle-email-runbook.md#staging-mailbox-qualification), [organization connector](staging-rollout.md#6-integrate-the-organization-connector) and scheduling.
+- [Staging application rollout plan](staging-rollout.md) — [environment audit](staging-rollout.md#environment-audit-and-remaining-checks), hosted deployment, [staging mailbox checks](lifecycle-email-runbook.md#staging-mailbox-qualification), [organization connector](staging-rollout.md#6-integrate-the-organization-connector) and scheduling.
 
 - [External OCI tenancy import operator handoff](external-tenancy-import-operator.md) — invitation verification, bootstrap handoff and individual or shared owner mapping.
 

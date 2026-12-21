@@ -183,6 +183,20 @@ def require_fixed_plan(
             "recovery": ("oci:access:automation:key",),
             "owner": ("oci:set_recovery_password", "oci:console:policy"),
         }[purpose]
+        if inputs.activation is not None:
+            from otm.providers.activation_owner_oci import activation_matches
+            from otm.providers.onboarding_retirement_oci import retained_activation
+
+            if (
+                not retained_activation(handoff, inputs.activation)
+                or not activation_matches(expected.request)
+                or inputs.activation.user_name != expected.request.user_name
+                or inputs.activation.external_id is not None
+                or intent.email_contacts.activation.effective_email.casefold()
+                != expected.request.user_name.casefold()
+            ):
+                raise ValueError("OCI_ACTIVATION_OWNER_CHANGED")
+            expected = expected.model_copy(update={"activation": inputs.activation})
         valid = inputs == expected
     elif isinstance(inputs, ChildAccessInput):
         purpose, kind = inputs.subject.purpose, inputs.access_kind
@@ -272,7 +286,7 @@ def require_fixed_plan(
         protected = tuple(
             receipt_for("oci:user:" + p) for p in (core if adopted else (*core, "owner"))
         )
-        keys = retirement_keys(handoff)
+        keys = retirement_keys(handoff, protected)
         index = keys.index(inputs.logical_key)
         writer = ChildBaselineWriter(
             ChildBaselineScope(

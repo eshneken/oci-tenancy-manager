@@ -57,7 +57,11 @@ keep their original approval/step graph; the hosted dependency gate remains Bloc
    access, and checks required access. New version 2/3 work then applies and reads back the frozen
    baseline's four managed categories, reprobes automation/required access, and only then retires
    temporary access. Import preserves
-   existing human administrators; create retires only the verified activation account.
+   existing human administrators. Creation also retains the activation administrator when
+   the original owner login matches the activation address and the exact handoff account
+   passes both administrator checks. Otherwise the temporary activation administrator
+   retires after independent verification of the separate owner. See the
+   [owner reuse qualification](../how-to/real-oci-test-manifest.md#activation-administrator-as-accountable-owner).
 6. Local setup verified activates the owner association. Owner first sign-in remains unconfirmed.
    The review does not return on ordinary subsequent feeds.
 

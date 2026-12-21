@@ -282,6 +282,16 @@ class OciChildSetupSteps:
     # Commit unknown effect and a unique dispatch before calling an SDK outside the transaction.
     def claim(self, identifier, plan):
         plan = ChildSetupPlan.model_validate(plan)
+        # Adoption is a fenced observation, never a dispatchable user or assignment request.
+        from otm.tenancies.setup_oci_inputs import ChildAccessInput, ChildUserInput
+
+        if (
+            isinstance(plan.inputs, ChildUserInput)
+            and plan.inputs.activation is not None
+            or isinstance(plan.inputs, ChildAccessInput)
+            and plan.inputs.subject.adopted
+        ):
+            raise ChildSetupBlocked("OCI_SETUP_NOT_DISPATCHABLE")
         with self.engine.begin() as connection:
             row = self.authority._locked(connection, identifier)
             previous = self._step(connection, identifier, plan.step_key)

@@ -24,6 +24,10 @@ from otm.secrets.vault_writer_oci import SecretReference
 class ChildUserInput(Contract):
     kind: Literal["user"] = "user"
     request: ChildUserRequest
+    # Observation-only plans pin the activation identity. Omit for historical create hashes.
+    activation: ChildUserBinding | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     credential: SecretReference | None = None
     material_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     # Replacement changes the user marker but keeps the original registration-owned secret.
