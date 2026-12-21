@@ -84,8 +84,7 @@ def test_dispatch_fences_changed_membership_and_roles(registry):
         validate_deletion(s, frozen, op)
 
 
-# Publication computes other associations independently and retains immutable identity/history
-# anchors.
+# Whole-tenancy termination releases person locks without starting another setup episode.
 def test_publication_preserves_other_tenancies_and_records_each_person(registry):
     s = registry
     app, owner, member, row = shared_case(s)
@@ -96,12 +95,6 @@ def test_publication_preserves_other_tenancies_and_records_each_person(registry)
     )
     connection = MagicMock()
 
-    # Only the member has another tenancy; SQL still scopes that check to the exact person.
-    def results(statement):
-        values = statement.compile().params
-        return Mock(first=Mock(return_value=(uuid4(),) if member.id in values.values() else None))
-
-    connection.execute.side_effect = results
     with (
         patch("otm.tenancies.deletion.add_change") as history,
         patch("otm.storage.managed_bindings.retire_bindings") as retired,
@@ -115,8 +108,8 @@ def test_publication_preserves_other_tenancies_and_records_each_person(registry)
         if getattr(call.args[0], "is_update", False)
     ]
     assert not any(v.get("directory_status") == "offboarded" for v in updates)
-    assert any(v.get("setup_required") for v in updates)
-    assert any(v.get("directory_status") == "included" for v in updates)
+    assert all("setup_required" not in v and "setup_episode_id" not in v for v in updates)
+    assert sum("pending_operation_id" in v for v in updates) == 2
     assert any(v.get("status") == "terminated" for v in updates)
     with pytest.raises(LifecycleBlocked):
         publish_deletion(connection, s, frozen, Mock(bindings=("unexpected",)), op, NOW)

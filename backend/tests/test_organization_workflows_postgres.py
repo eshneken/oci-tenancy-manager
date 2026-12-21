@@ -536,7 +536,7 @@ def test_shared_owner_transfer_promotes_existing_member(workflow_case):
     assert next(a for a in detail.memberships if a.status == "active").role == "owner"
 
 
-# Source-present tenancy cleanup keeps directory presence and opens one new onboarding episode.
+# Repeated feeds after deletion keep the employee eligible without reporting a new arrival.
 def test_present_last_tenancy_deletion_preserves_employee(workflow_case):
     c = workflow_case
     p = next(p for p in c.store.head(c.principal).people if p.email == "engineer@example.test")
@@ -546,18 +546,15 @@ def test_present_last_tenancy_deletion_preserves_employee(workflow_case):
     _, deleted = action(c, p.id, "delete_tenancy", tenancy_id=tenant.id)
     c.worker.run(deleted.operation_id)
     assert c.workflow.preview(c.principal, p.id).directory_status == "included"
-    feed(c, example_records())
-    first = next(
-        r
-        for r in c.workflow.reviews(c.principal, ReviewQuery()).items
-        if r.person_id == p.id and r.kind == "TENANCY_SETUP_REVIEW"
-    )
-    feed(c, example_records())
-    reviews = c.workflow.reviews(c.principal, ReviewQuery()).items
-    assert [r.id for r in reviews if r.person_id == p.id and r.kind == "TENANCY_SETUP_REVIEW"] == [
-        first.id
-    ]
+    for _ in range(2):
+        feed(c, example_records())
+        assert not any(
+            r.person_id == p.id and r.kind == "TENANCY_SETUP_REVIEW"
+            for r in c.workflow.reviews(c.principal, ReviewQuery()).items
+        )
     assert c.workflow.tenancies(c.principal, TenancyQuery()).total == 0
+    _, replacement = action(c, p.id, "create_tenancy", name="replacementchild")
+    assert replacement.state == "queued"
 
 
 # Cancelling an absence handoff restores its original episode; the queued job cannot act.
@@ -728,6 +725,11 @@ def test_delete_shared_tenancy_complete_impact_and_replay(workflow_case):
     assert c.workflow.preview(c.principal, delegate).directory_status == "included"
     assert c.workflow.preview(c.principal, owner).directory_status == "included"
     assert c.workflow.preview(c.principal, engineer).directory_status == "included"
+    feed(c, tuple(r for r in example_records() if r.email != "engineer@example.test"))
+    assert not any(
+        r.person_id in (owner, delegate) and r.kind == "TENANCY_SETUP_REVIEW"
+        for r in c.workflow.reviews(c.principal, ReviewQuery()).items
+    )
     assert any(
         r.person_id == engineer and r.kind == "PERSON_ABSENCE_REVIEW"
         for r in c.workflow.reviews(c.principal, ReviewQuery()).items

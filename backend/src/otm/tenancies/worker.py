@@ -866,8 +866,10 @@ class OrganizationLifecycleWorker:
         # Only explicit offboarding changes directory presence; association work never does.
         if intent.action == "offboard_person":
             status = "offboarded" if remaining is None else "outside"
+        # Match whole-tenancy deletion when cleanup starts from an employee record.
         needs_setup = (
-            remaining is None
+            intent.action != "delete_tenancy"
+            and remaining is None
             and status == "included"
             and person.email in state.supplied
             and not control["setup_required"]

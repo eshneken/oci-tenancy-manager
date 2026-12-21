@@ -25,10 +25,9 @@ has completed permanent deletion. OCI handles permanent deletion during its susp
 
 Each person's associations remain independently tracked, but whole-tenancy termination preserves
 their existing directory status and removed_capture_at. It never settles an independent absence
-review, even when this was the last association and the employee is absent. For an included,
-source-present person losing their final association, existing setup flags can mark onboarding as
-needed for the next organization reconciliation without changing source identity or creating a
-replacement tenancy. Explicit Offboard employee remains separate and is refused while an actual
+review, even when this was the last association and the employee is absent.
+Deleting the last tenancy does not start a new setup episode. The employee remains eligible
+for manual provisioning under the usual directory rules. Explicit Offboard employee remains separate and is refused while an actual
 current employee row is present. No source snapshot, audit history or completed association is
 rewritten or restored.
 

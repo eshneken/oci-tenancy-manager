@@ -79,7 +79,7 @@ is in [the engineering chapters](../engineering-design/README.md).
 - [Organization reviews and tenancy workflows](organization-workflows.md), including [fresh directory return and destructive consent](organization-workflows.md#destructive-consent-and-directory-return-correction--source-checkpoint) — qualified locally; live OCI remains pending
 - [Guided onboarding responsibility takeover](responsibility.md) — simulator and OCI create/import.
 - [Submit and run a simulated inspection](simulation.md)
-- [Delete an individual or shared tenancy](tenancy-deletion.md)
+- [Delete an individual or shared tenancy](tenancy-deletion.md) — preserve employee status without reopening setup.
 - [Active import lifecycle parity](tenancy-deletion.md#active-import-lifecycle-parity)
 - [Parent Vault cleanup after OCI termination](tenancy-deletion.md#parent-vault-cleanup)
 - [Guided tenancy onboarding](tenancy-onboarding.md), including [permanent-user capture](tenancy-onboarding.md#permanent-user-capture--6-november-2026)
