@@ -92,7 +92,7 @@ The publication guard includes tracked files even if their paths would otherwise
 nonignored untracked candidates. It rejects private runtime paths, non-example contact addresses,
 private machine paths and unreviewed binary/data assets. Diagnostics contain locations and rule
 names, never matched values. [Reviewed assets](../../scripts/publication-assets.json) bind synthetic
-CSV fixtures, generated diagram images and user-authorized Atlas artwork to exact hashes.
+CSV fixtures, generated diagram images and user-authorized Forge artwork to exact hashes.
 A changed asset requires privacy/provenance review before updating that manifest.
 
 The guard cannot identify every arbitrary person's name or proprietary observation. Human review of

@@ -14,12 +14,12 @@ scheduled rotation has not started. The repair temporarily blocks password retri
 the original deadline. After successful repair the same scheduled rotation targets the replacement
 account with the verified binding.
 
-Atlas verifies the independent child owner and the seeded Console MFA rules, then reads the exact
+Forge verifies the independent child owner and the seeded Console MFA rules, then reads the exact
 CURRENT password from the existing parent Vault secret. It retires the original `otm-recovery`
 account if present,
 verifies the name is free, and creates a new account with both administrator assignments. A
 conditional Console policy update installs the replacement rules and preserves Oracle's MFA
-fallback. Atlas verifies the password installation and checks that Vault CURRENT is unchanged
+fallback. Forge verifies the password installation and checks that Vault CURRENT is unchanged
 before publishing the new identity generation. The operator verifies Console sign-in. Existing-account
 replacement includes the approved recovery sign-in interruption. Repair performs two Vault metadata
 reads and one exact bundle read,
@@ -48,16 +48,16 @@ acceptance, transport loss, or any other write error retains the operation's exi
 Already-verified mutations are never repeated. For this workflow the transport classifies the rejection and the durable dispatcher owns the
 retry. Other live write workflows use their [admitted dispatch and current authority](oci-read-retry-audit.md#explicit-oci-write-throttling).
 
-Full repairs retain the exact Atlas-owned perimeter under the environment's stable name, such as
-`otm-development-recovery-perimeter`. If approved networks changed, Atlas uses a conditional
+Full repairs retain the exact Forge-owned perimeter under the environment's stable name, such as
+`otm-development-recovery-perimeter`. If approved networks changed, Forge uses a conditional
 PATCH on that perimeter. If the perimeter is missing and inventory confirms the stable name is
-free, Atlas recreates it. For a legacy suffixed perimeter, Atlas can move the rules back to the
+free, Forge recreates it. For a legacy suffixed perimeter, Forge can move the rules back to the
 recorded onboarding perimeter if that perimeter's networks already match. An occupied name or
 changed detached perimeter requires review.
 
 Full repair builds the replacement Console graph under fixed staging names, such as
 `otm-development-recovery-replacement-console`. Once OCI verifies the new assignment and
-the preceding graph has been retired, Atlas updates the descriptive fields to the canonical
+the preceding graph has been retired, Forge updates the descriptive fields to the canonical
 names. The selector group is `otm-development-recovery-console`. The two rules, two condition
 groups, and two conditions use the same environment prefix and their fixed role suffixes.
 The operation ID stays in the durable receipts. An occupied staging or canonical name holds
@@ -66,15 +66,15 @@ Migration **0075_oci_canonical_names** records the conditional rename of each re
 Older proof records also accept the one canonical alias on their original OCI ID with the same
 managed content.
 
-After OCI confirms the replacement rule assignment, Atlas retires both detached rules, both
+After OCI confirms the replacement rule assignment, Forge retires both detached rules, both
 condition groups, the network and subject conditions, and the old selector group. It deletes the
 old perimeter if the verified replacement uses a different ID. Each deletion has a separate
 durable phase and requires an authorized inventory to confirm absence. Cleanup uses the sealed
 predecessor bindings. Earlier historical objects require a separate inventory and review.
 
-If the detached Atlas-owned selector group still has members, Atlas conditionally clears its
+If the detached Forge-owned selector group still has members, Forge conditionally clears its
 membership list and verifies that it is empty before deletion. The immutable group binding
-establishes Atlas ownership.
+establishes Forge ownership.
 The group ownership update is part of group setup and creates no separate object. The shared
 Console policy, Oracle's two fallback rules, and the child administrator group are outside
 cleanup. Account deletion already handles the former user's OCI assignments. The replacement
@@ -84,13 +84,13 @@ Migration **0073_oci_console_cleanup** extends the deletion phases added by
 **0072_oci_recovery_perimeter**. OCI can remove a condition when deleting a rule while a detached
 condition group still points to it. Migration **0074_oci_dangling_cleanup** records a scoped
 temporary condition, one conditional link replacement, and temporary-condition retirement when
-this occurs. Atlas verifies that no rule or other condition group references the detached group
+this occurs. Forge verifies that no rule or other condition group references the detached group
 before relinking it. The replacement condition stays outside the active Console graph.
 
 Each present predecessor object normally takes two reads and one non-force DELETE. A surviving
 condition group also requires an exact read of each linked condition. If the old selector group
 still has members, the conditional PATCH adds one write and one read. OCI can reject a SCIM
-metadata version as an HTTP ETag on DELETE. Atlas sends a conditional DELETE when an HTTP ETag
+metadata version as an HTTP ETag on DELETE. Forge sends a conditional DELETE when an HTTP ETag
 is available and uses the documented exact non-force DELETE otherwise. Only an affected
 read retries on delayed visibility. Historical cleanup was verified live. Automated execution
 of the dangling-condition path and Console sign-in remain pending operator qualification.
@@ -204,9 +204,9 @@ settings intact.
 
 For the 8445 operator test, edit only the recovery network perimeter in the child Default
 domain. Keep the existing ranges and add one documentation-only test CIDR such as
-`192.0.2.123/32`. In Atlas, select **Refresh user data** and verify that the recovery card flags
+`192.0.2.123/32`. In Forge, select **Refresh user data** and verify that the recovery card flags
 the approved-network restriction. Review and confirm **Repair approved networks**. Check that
-the extra range is gone in OCI and the subsequent Atlas user check verifies both recovery controls.
+the extra range is gone in OCI and the subsequent Forge user check verifies both recovery controls.
 Keep a separately verified child administrator session available throughout the test.
 
 ## Manual local checkpoint runbook
@@ -243,5 +243,5 @@ The disposable live test used the bound automation signer and documentation-only
 Using the pinned SDK’s upper-case `REPLACE` enum, an exact conditional PATCH changed only
 `ipAddresses`. An update with the stale ETag returned HTTP 412, and independent readback
 confirmed the first update remained in place. The unassigned test object was deleted and verified
-absent. Qualifying the actual Atlas repair still requires proof against the owned recovery graph.
+absent. Qualifying the actual Forge repair still requires proof against the owned recovery graph.
 [Live canary results](../how-to/real-oci-test-manifest.md#isolated-child-credential-and-perimeter-qualification--3-december-2026-et)

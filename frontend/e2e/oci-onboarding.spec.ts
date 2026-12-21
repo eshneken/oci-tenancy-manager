@@ -93,7 +93,7 @@ test("OCI handoff preserves drafts and scoped retry at desktop and phone widths"
     const request=route.request(),path=new URL(request.url()).pathname;
     let json:unknown;
     if(path==="/api/session"||path==="/api/session/activity")json=session;
-    else if(path==="/api/branding")json={display_name:"Synthetic Atlas fixture",logo_url:null,icon_url:null};
+    else if(path==="/api/branding")json={display_name:"Synthetic Forge fixture",logo_url:null,icon_url:null};
     else if(path==="/api/auth/sso/status")json={enabled:true};
     else if(path==="/api/configuration/baselines")json={configured:true,publication_mode:"oci",publication_available:true,
       draft:{id:"33333333-3333-4333-8333-333333333333",version_number:1,edit_revision:1,created_by:"synthetic-operator",created_at:time,content_hash:"a".repeat(64),
@@ -357,7 +357,7 @@ test("OCI duplicate Close dismisses the error and preserves the creation form",a
  await page.route("**/api/**",async route=>{
   const path=new URL(route.request().url()).pathname;let json:unknown;
   if(path==="/api/session"||path==="/api/session/activity")json={administrator:{id,identity_kind:"local_recovery",display_name:"Recovery administrator"},absolute_expires_at:"2099-01-01T00:00:00Z",idle_expires_at:"2099-01-01T00:00:00Z"};
-  else if(path==="/api/branding")json={display_name:"Synthetic Atlas fixture",logo_url:null,icon_url:null};
+  else if(path==="/api/branding")json={display_name:"Synthetic Forge fixture",logo_url:null,icon_url:null};
   else if(path==="/api/auth/sso/status")json={enabled:true};
   else if(path==="/api/email-policy")json={environment:"local",redirected:true,effective_test_email:"capture@example.test"};
   else if(path==="/api/tenancies/attention")json={access_issue_count:0};

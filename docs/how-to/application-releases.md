@@ -180,7 +180,7 @@ that GitHub API authentication alone was insufficient for that registry client.
 
 A modified descriptor was rejected by a real signature verification call. A Checkpoint run supplied
 where a publishing run was expected was also rejected. These read-only checks changed no OCI resource,
-application data or saved Atlas instance. They qualify that build and the laptop consumer path;
+application data or saved Forge instance. They qualify that build and the laptop consumer path;
 subsequent hosted evidence is recorded separately below.
 
 After the verifier merged in PR #11 at `a3883ed`, the [first hosted verification](https://github.com/eshneken/oci-tenancy-manager/actions/runs/43922343367)

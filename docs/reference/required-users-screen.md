@@ -240,10 +240,10 @@ account read stays unverified. A failed account read does not repeat the other a
 See the [OCI retry audit](oci-read-retry-audit.md#required-user-refresh).
 
 OCI tenancy details show the registered signing-key rotation schedule and recovery-password status.
-Both views use Atlas records and make no OCI requests. The laptop disables manual rotation by
+Both views use Forge records and make no OCI requests. The laptop disables manual rotation by
 default. A local operator can set `local_server.oci_signing_qualification_operation` to the
 approved scheduled operation’s canonical UUID for one early rotation. Restart the local API
-after setting or removing it. Atlas still requires an authenticated administrator, a current
+after setting or removing it. Forge still requires an authenticated administrator, a current
 preview and confirmation. The approval does not cover a successor or a held operation. The laptop
 has no operational notifier, which blocks password disclosure. Scheduled signing-key lifecycle
 work retains its existing worker path.

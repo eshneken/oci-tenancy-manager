@@ -55,7 +55,7 @@ is in [the engineering chapters](../engineering-design/README.md).
 - [Application settings, environment labels and session cleanup](application-settings.md)
 - [Audit History read directory](audit-history.md)
 - [Session verification and request authorization](authentication.md)
-- [Atlas corporate sign-in, Terraform ownership and administrator onboarding](corporate-sso.md)
+- [Alchemy Forge corporate sign-in, Terraform ownership and administrator onboarding](corporate-sso.md)
 - [Baseline authoring and publication history](baseline-authoring.md), including [approved OCI tag variables](baseline-authoring.md#approved-oci-tag-variables).
 - [Configuration drift: read-only on-demand checks](configuration-drift.md)
 - [Selected configuration repair](configuration-repair.md), including

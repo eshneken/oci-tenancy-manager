@@ -33,7 +33,7 @@ test("automation replacement closes the dialog and starts both read-only checks"
     }
     let json:unknown={items:[],total:0,page:1,pages:1,page_size:10};
     if(path==="/api/session"||path==="/api/session/activity")json={display_name:"Synthetic operator",workspace_id:"synthetic",expires_at:"2099-01-01T00:00:00Z"};
-    else if(path==="/api/branding")json={display_name:"Synthetic Atlas",logo_url:null,icon_url:null};
+    else if(path==="/api/branding")json={display_name:"Synthetic Forge",logo_url:null,icon_url:null};
     else if(path==="/api/email-policy")json={environment:"local",redirected:false};
     else if(path==="/api/configuration/updates/preview")json={baseline:null,blockers:[],ready_count:0};
     else if(path===tenantPath)json={tenancy:{id,name:"Synthetic OCI child",created_at:time,

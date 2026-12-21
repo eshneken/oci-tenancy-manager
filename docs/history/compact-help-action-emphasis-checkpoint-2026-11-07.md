@@ -44,6 +44,6 @@ data. Parallel 8444 remains healthy with its original asset fingerprint. No live
 GitHub push/merge or hosted CI result is claimed. Existing live-provider qualification remains
 pending; presentation-only changes introduce no new provider manual-test case.
 
-Reload main Atlas. Open a create/import handoff to expand OCI administrator checklist. On a
+Reload the main preview. Open a create/import handoff to expand OCI administrator checklist. On a
 shared tenancy, Refresh costs, Refresh user data, Manage overrides and Add member use the same
 white routine-action style; final form submission remains blue.

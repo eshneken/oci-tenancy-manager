@@ -453,7 +453,7 @@ run "development_adoption_adds_exact_native_read" {
   command = plan
 
   variables {
-    development_group_adoption_ocid      = "ocid1.group.oc1..syntheticatlas"
+    development_group_adoption_ocid      = "ocid1.group.oc1..syntheticforge"
     identity_app_management_environments = ["development"]
   }
 
@@ -461,9 +461,9 @@ run "development_adoption_adds_exact_native_read" {
     condition = (
       length(oci_identity_policy.github_identity[0].statements) == 3 &&
       oci_identity_policy.github_identity[0].statements[1] ==
-      "Allow any-user to inspect groups in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.domain.id = 'ocid1.domain.oc1..synthetic', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master', request.principal.ext_environment = 'development', any {all {target.resource.domain.name = 'Default', request.operation = 'ListGroups'}, all {target.group.name = 'otm-development-users', target.group.id = 'ocid1.group.oc1..syntheticatlas', request.operation = 'GetGroup'}}}" &&
+      "Allow any-user to inspect groups in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.domain.id = 'ocid1.domain.oc1..synthetic', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master', request.principal.ext_environment = 'development', any {all {target.resource.domain.name = 'Default', request.operation = 'ListGroups'}, all {target.group.name = 'otm-development-users', target.group.id = 'ocid1.group.oc1..syntheticforge', request.operation = 'GetGroup'}}}" &&
       alltrue([for idx, statement in oci_identity_policy.github_identity[0].statements :
-        !strcontains(statement, "syntheticatlas") if idx != 1
+        !strcontains(statement, "syntheticforge") if idx != 1
       ])
     )
     error_message = "Successful adoption read must use one exact native name and OCID inside the existing development inspect statement."
@@ -475,7 +475,7 @@ run "hosted_policy_cannot_use_development_adoption_pin" {
 
   variables {
     environment                     = "production"
-    development_group_adoption_ocid = "ocid1.group.oc1..syntheticatlas"
+    development_group_adoption_ocid = "ocid1.group.oc1..syntheticforge"
   }
 
   expect_failures = [var.development_group_adoption_ocid]
@@ -492,7 +492,7 @@ run "verified_dynamic_group_changes_development_subject_only" {
         grant_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       }
     }
-    development_group_adoption_ocid                    = "ocid1.group.oc1..syntheticatlas"
+    development_group_adoption_ocid                    = "ocid1.group.oc1..syntheticforge"
     identity_app_management_environments               = ["development"]
     runtime_application_policy_management_environments = ["development"]
     storage_policy = {
@@ -524,7 +524,7 @@ run "verified_dynamic_group_changes_development_subject_only" {
         strcontains(statement, "request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master'") &&
         strcontains(statement, "request.principal.ext_environment = 'development'")
       ]) &&
-      strcontains(oci_identity_policy.github_identity[0].statements[1], "target.group.name = 'otm-development-users', target.group.id = 'ocid1.group.oc1..syntheticatlas', request.operation = 'GetGroup'") &&
+      strcontains(oci_identity_policy.github_identity[0].statements[1], "target.group.name = 'otm-development-users', target.group.id = 'ocid1.group.oc1..syntheticforge', request.operation = 'GetGroup'") &&
       strcontains(oci_identity_policy.github_identity[0].statements[2], "target.domain.name = 'Default', target.domain.id = 'ocid1.domain.oc1..synthetic'") &&
       slice(oci_identity_policy.github_identity[0].statements, 3, 5) == tolist([
         "Allow dynamic-group Default/otm-development-github-identity to inspect policies in tenancy where all {request.principal.type = 'identityfederateddomainapp', request.principal.ext_workflow_ref = 'example/tenancy-manager/.github/workflows/infra-development.yml@refs/heads/master', request.principal.ext_environment = 'development', target.compartment.id = 'ocid1.tenancy.oc1..synthetic', target.policy.name = 'otm-development-localapp', request.operation = 'GetPolicy', request.permission = 'POLICY_READ'}",

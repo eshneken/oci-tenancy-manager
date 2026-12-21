@@ -20,7 +20,7 @@ CONFIG = Path(__file__).resolve().parents[1] / "config/application.toml"
 # Existing installations with no branding block retain their internal product's public name.
 def test_branding_defaults_and_explicit_instance():
     values = load_settings(CONFIG).model_dump()
-    assert values["branding"]["display_name"] == "Atlas"
+    assert values["branding"]["display_name"] == "Alchemy Forge"
     del values["branding"]
     fallback = ApplicationSettings.model_validate(values).branding
     assert fallback == BrandingSettings()

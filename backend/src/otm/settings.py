@@ -314,7 +314,7 @@ class ApplicationSettings(Contract):
             raise ValueError("HOSTED_SMTP_CREDENTIALS_FORBIDDEN")
         return self
 
-    # Ordinary Atlas messages share the environment's existing redirection policy.
+    # Ordinary Forge messages share the environment's existing redirection policy.
     def mail_policy(self):
         return MailPolicy(
             environment=self.environment,

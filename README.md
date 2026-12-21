@@ -1,10 +1,10 @@
-# OCI Tenancy Manager
+# Alchemy Forge
 
 **Independent tenancies. Central accountability. Automated operations.**
 
 OCI Tenancy Manager helps administrators run a fleet of OCI child tenancies without losing track
 of who owns them, where they sit in the organization, or which configuration they should have.
-**Atlas** is the display branding of this instance; the application name and artwork are configurable.
+**Forge** is the display branding for this OCI Tenancy Manager instance. The application name and artwork are configurable.
 
 [Operator runbook](docs/how-to/operator-runbook.md) · [Staging pgAdmin access](docs/how-to/staging-pgadmin.md) ·
 [Documentation](docs/README.md) · [Local setup](docs/reference/local-application.md) ·
@@ -31,11 +31,11 @@ fictional people with reserved `example.test` addresses. No private organization
 
 ### Organization and accountability
 
-![Atlas organization dashboard with fictional employees](docs/screenshots/atlas-organization.png)
+![Forge organization dashboard with fictional employees](docs/screenshots/forge-organization.png)
 
 ### Tenancy inventory
 
-![Atlas tenancy dashboard with fictional owners](docs/screenshots/atlas-tenancies.png)
+![Forge tenancy dashboard with fictional owners](docs/screenshots/forge-tenancies.png)
 
 [Capture provenance and image notes](docs/screenshots/README.md)
 

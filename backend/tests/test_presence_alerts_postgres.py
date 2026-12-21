@@ -63,7 +63,7 @@ def missing_factory(*purposes, denied=False, unknown_purposes=()):
 def prepare(c):
     policy = MailPolicy(environment="staging", email_override="capture@example.test")
     enqueue = NotificationEnqueuer(workspace_queue(c.policy.workspace_id))
-    notifier = LifecycleNotifier(policy, enqueue, application_origin="https://atlas.example.test")
+    notifier = LifecycleNotifier(policy, enqueue, application_origin="https://forge.example.test")
     c.reader.notifications = notifier
     transport = Mock(profile_hash=None)
     transport.send.return_value = DeliveryResult(state="accepted", safe_code="SMTP_ACCEPTED")

@@ -178,7 +178,7 @@ source validation. Major changes require an explicit reviewed upgrade opt-in and
 procedure; managed minor/security patch maintenance remains separate.
 
 Before increasing the major, qualify application drivers, migrations, native Procrastinate schema,
-extensions and recovery on that major. The saved local Atlas instance now runs PostgreSQL 18.7.
+extensions and recovery on that major. The saved local Forge instance now runs PostgreSQL 18.7.
 Disposable CI and fresh local installs pin the same PostgreSQL 18.7 Docker image by digest.
 The OCI build input specifies major 18. OCI manages minor versions separately. Production receives its
 version change through a separately reviewed infrastructure plan after staging qualification.
@@ -198,5 +198,5 @@ passed. Independent documentation and security reviews found no material issues;
 design review's complete-selection, saved-plan and qualification-boundary requirements are captured above.
 
 These are offline source checks, not OCI qualification. Full PostgreSQL/browser/frontend integration
-and the other required milestone gates still precede the combined milestone PR. The running Atlas
+and the other required milestone gates still precede the combined milestone PR. The running Forge
 snapshot and all live resources remain unchanged.

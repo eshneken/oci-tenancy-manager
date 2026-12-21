@@ -1087,6 +1087,132 @@ dialog p {
   overflow-wrap: anywhere;
 }
 
+/* The compact Forge lockup shares the dark brand surface with the sign-in page. */
+.brand .forge-lockup {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+
+.forge-lockup img {
+  width: var(--forge-icon-size, 46px);
+  height: var(--forge-icon-size, 46px);
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.brand .forge-wordmark {
+  font-size: var(--forge-wordmark-size, 20px);
+  line-height: 1.15;
+  letter-spacing: -0.055em;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.forge-wordmark strong {
+  font-weight: 800;
+}
+
+.signin-brand .forge-lockup {
+  --forge-icon-size: clamp(60px, 6.4vw, 112px);
+  --forge-wordmark-size: clamp(25px, 3vw, 49px);
+  gap: 12px;
+}
+
+@media (min-width: 701px) {
+  .sidebar:has(> .environment) {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+  }
+
+  .sidebar:has(> .environment) > nav {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .sidebar:has(> .environment) > nav a:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .sidebar > .environment {
+    flex-shrink: 0;
+  }
+
+  .sidebar-forge {
+    gap: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    background: linear-gradient(to bottom, #132035, #13203599 55%, #061b368c),
+      url("/branding-assets/forge-sidebar.png") center bottom / 100% auto no-repeat #132035;
+  }
+
+  .sidebar-forge > .brand {
+    min-height: 102px;
+    margin-inline: -20px;
+    padding-inline: 10px;
+    justify-content: center;
+    background: #061b36;
+  }
+
+  .sidebar-forge nav {
+    padding-top: 15px;
+  }
+
+  .sidebar-forge > .environment {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    margin: auto -20px 0;
+    padding: 0 30px;
+    color: #fff;
+  }
+}
+
+@media (701px <= width <= 900px) {
+  .sidebar-forge > .brand,
+  .sidebar-forge > .environment {
+    margin-inline: -14px;
+  }
+
+  .sidebar-forge .forge-lockup {
+    --forge-icon-size: 38px;
+    --forge-wordmark-size: 18px;
+  }
+}
+
+@media (max-width: 700px) {
+  html:has(.sidebar > .environment) {
+    --environment-bar-height: calc(36px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: var(--environment-bar-height);
+  }
+
+  .app-shell:has(.sidebar > .environment) {
+    padding-bottom: var(--environment-bar-height);
+  }
+
+  .sidebar > .environment {
+    position: fixed;
+    z-index: 10;
+    inset: auto 0 0;
+    min-height: var(--environment-bar-height);
+    display: flex;
+    align-items: center;
+    padding: 0 20px env(safe-area-inset-bottom, 0px);
+    background: #132035;
+  }
+
+  .signin-layout:has(.forge-lockup) {
+    grid-template-rows: auto 1fr;
+  }
+
+  .signin-brand .forge-lockup {
+    --forge-icon-size: 54px;
+    --forge-wordmark-size: 25px;
+  }
+}
+
 /* UTC range controls share directory control sizing and wrap rather than widening the page. */
 .audit-date-field {
   display: flex;

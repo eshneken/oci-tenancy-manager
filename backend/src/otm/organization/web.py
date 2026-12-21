@@ -263,7 +263,7 @@ def organization_router(service):
         except Exception:
             return JSONResponse({"code": "ORGANIZATION_UNAVAILABLE"}, status_code=503)
 
-    # Only Atlas supplies receipt time. Accept one full file and a stable transport identity.
+    # Only Forge supplies receipt time. Accept one full file and a stable transport identity.
     @router.post("/api/organization/feeds", response_model=OrganizationOutcome)
     async def upload(request: Request):
         try:

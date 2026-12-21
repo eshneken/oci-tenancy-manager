@@ -134,7 +134,7 @@ class SealInputsTests(unittest.TestCase):
 
     # Emit one validated OCID without exposing any other protected settings.
     def test_development_group_adoption_pin(self):
-        group_ocid = "ocid1.group.oc1..syntheticatlas"
+        group_ocid = "ocid1.group.oc1..syntheticforge"
         settings = {
             "inputs": {
                 "atlas_sso": {

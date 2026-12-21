@@ -127,9 +127,9 @@ key plus its root-default value. There is no separate row per policy statement a
 configuration blob to interpret. The sample statements are illustrative, not OCI grammar or permission
 qualification. Amounts shown here are decimal database values, not binary floating-point values.
 
-The user's December 2026 decision supersedes static-only OCI defaults. Atlas accepts literal text
+The user's December 2026 decision supersedes static-only OCI defaults. Forge accepts literal text
 and exactly `${iam.principal.name}`, `${iam.principal.type}` and `${oci.datetime}` in a defined-tag
-default value. OCI resolves those tokens when applying the tag. Atlas retains and compares the
+default value. OCI resolves those tokens when applying the tag. Forge retains and compares the
 authored template without evaluation and rejects other or malformed `${...}` expressions. [Oracle tag variable reference](https://docs.oracle.com/en-us/iaas/Content/Tagging/Tasks/usingtagvariables.htm)
 
 A shared tenancy assigned this baseline can have one `otm_tenancy_configuration` row containing:

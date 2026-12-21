@@ -492,7 +492,7 @@ No prototype fake-success lifecycle actions, mailbox/OCI effects or reset endpoi
 ### Full organization uploads and freshness
 
 Save Organization Mapping and publish a full administrator CSV before enabling automated intake.
-Atlas assigns UTC receipt time after the body arrives. New uploads use that instant for ordering
+Forge assigns UTC receipt time after the body arrives. New uploads use that instant for ordering
 and the applied feed’s **Organization data as of** display. An exact retry retains its original time.
 The status is **Current** through 48 hours, **Overdue** afterward and **No organization data**
 before first publication. The neutral **Upload CSV** action accepts a full snapshot and resets

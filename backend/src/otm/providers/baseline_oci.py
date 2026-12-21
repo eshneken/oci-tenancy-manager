@@ -7,7 +7,7 @@ from otm.configuration.contracts import BaselineContent, SaveBaselineDraft
 
 
 # Check OCI tag-key syntax and permit only Oracle's three documented defined-tag variables.
-# Atlas never evaluates expressions; OCI retains the template in a default until resource creation.
+# Forge never evaluates expressions; OCI retains the template in a default until resource creation.
 def qualify_oci_tag_keys(content):
     if any(
         not 1 <= len(tag.key) <= 100

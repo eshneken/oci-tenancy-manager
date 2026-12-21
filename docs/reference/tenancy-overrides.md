@@ -445,7 +445,7 @@ The native worker and restricted API/worker roles are tested with synthetic prov
 A live OCI mutation for policy, quota, and budget is a separate qualification case.
 
 A definitive HTTP 400 from the conditional update is recorded as a rejection. When the rejected
-write was the sole dispatch and the prior assignment was current, Atlas restores the prior
+write was the sole dispatch and the prior assignment was current, Forge restores the prior
 desired pointer, preserves its verification fields, and releases the tenancy for a corrected
 submission. The rejected revision remains in immutable history. If an earlier category was
 verified in the same operation, the reservation stays held for review of the partial result.

@@ -116,8 +116,8 @@ it("starts a shared import only after connection and reuses the request on retry
   inspect.mockRestore();
 });
 
-// Atlas sends once and refreshes with read-only intent until OCI exposes the recipient OCID.
-it("sends from Atlas and refreshes the same parent invitation", async () => {
+// Forge sends once and refreshes with read-only intent until OCI exposes the recipient OCID.
+it("sends from Forge and refreshes the same parent invitation", async () => {
   const user = userEvent.setup();
   const invitationId = "ocid1.organizationsrecipientinvitation.oc1..synthetic";
   let finishInitialCheck!: (value: { state: "pending" }) => void;

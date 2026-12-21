@@ -1,6 +1,6 @@
 # Manual check: baseline updates
 
-Use the local Atlas app. OCI execution is simulated: these steps change local baseline assignments
+Use the local Forge app. OCI execution is simulated: these steps change local baseline assignments
 and simulated observations, not cloud resources. Keep the current organization; no workspace reset
 is needed. For repeatable experiments use the separate runbook instance at
 [https://127.0.0.1:8444](https://127.0.0.1:8444). The main instance remains

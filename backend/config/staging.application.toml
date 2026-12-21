@@ -4,6 +4,14 @@ environment = "staging"
 # Supported settings schema version; exactly 1.
 schema_version = 1
 
+[branding]
+# Public name shown on the sign-in screen, sidebar and browser tab.
+display_name = "Alchemy Forge"
+# Packaged Forge mark selects the compact lockup and desktop sidebar artwork.
+logo_url = "/branding-assets/forge-hammer.png"
+# Packaged same-origin browser tab icon.
+icon_url = "/branding-assets/forge-hammer.png"
+
 [sessions]
 # Idle session lifetime in seconds.
 idle_timeout_seconds = 1800

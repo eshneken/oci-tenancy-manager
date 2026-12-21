@@ -6,7 +6,7 @@ import { App } from '../src/App';
 import { api, ApiError } from '../src/api';
 import type { BrandingView } from '../src/contracts';
 
-const atlas: BrandingView = { environment: 'staging', display_name: 'Atlas', logo_url: '/branding-assets/atlas-wordmark.png', icon_url: '/branding-assets/atlas-icon.png' };
+const customBranding: BrandingView = { environment: 'staging', display_name: 'Example Control Plane', logo_url: '/branding-assets/example-wordmark.png', icon_url: '/branding-assets/example-icon.png' };
 
 // Keep the public branding request and its cache independent from every authentication scenario.
 function mount(element: React.ReactNode) {
@@ -24,12 +24,12 @@ describe('Instance branding', () => {
   // Configured branding is used before authentication, and mounted document assets are cleaned up.
   it('uses a runtime name, logo and browser icon without hardcoding the installation', async () => {
     document.title = 'Original title';
-    vi.spyOn(api, 'branding').mockResolvedValue(atlas);
+    vi.spyOn(api, 'branding').mockResolvedValue(customBranding);
     const view = mount(<BrandedView />);
-    const image = await screen.findByRole('img', { name: 'Atlas' });
-    expect(image).toHaveAttribute('src', atlas.logo_url);
-    expect(document.title).toBe('Atlas');
-    expect(document.head.querySelector('link[data-application-branding]')).toHaveAttribute('href', atlas.icon_url);
+    const image = await screen.findByRole('img', { name: 'Example Control Plane' });
+    expect(image).toHaveAttribute('src', customBranding.logo_url);
+    expect(document.title).toBe('Example Control Plane');
+    expect(document.head.querySelector('link[data-application-branding]')).toHaveAttribute('href', customBranding.icon_url);
     view.unmount();
     expect(document.title).toBe('Original title');
     expect(document.head.querySelector('link[data-application-branding]')).toBeNull();
@@ -50,14 +50,14 @@ describe('Instance branding', () => {
 
   // Broken or absent brand assets leave a readable accessible configured application name.
   it('falls back to the display name for a failed logo and permits a later different logo', () => {
-    const view = render(<Brand branding={atlas} />);
-    fireEvent.error(screen.getByRole('img', { name: 'Atlas' }));
-    expect(screen.getByText('Atlas')).toBeInTheDocument();
+    const view = render(<Brand branding={customBranding} />);
+    fireEvent.error(screen.getByRole('img', { name: 'Example Control Plane' }));
+    expect(screen.getByText('Example Control Plane')).toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
-    view.rerender(<Brand branding={{ ...atlas, logo_url: '/branding-assets/replacement.webp' }} />);
-    expect(screen.getByRole('img', { name: 'Atlas' })).toHaveAttribute('src', '/branding-assets/replacement.webp');
-    view.rerender(<Brand branding={{ ...atlas, logo_url: null }} />);
-    expect(screen.getByText('Atlas')).toBeInTheDocument();
+    view.rerender(<Brand branding={{ ...customBranding, logo_url: '/branding-assets/replacement.webp' }} />);
+    expect(screen.getByRole('img', { name: 'Example Control Plane' })).toHaveAttribute('src', '/branding-assets/replacement.webp');
+    view.rerender(<Brand branding={{ ...customBranding, logo_url: null }} />);
+    expect(screen.getByText('Example Control Plane')).toBeInTheDocument();
   });
 
   // Untrusted strings are text, and neither external images nor executable URLs enter the document.
@@ -73,17 +73,17 @@ describe('Instance branding', () => {
 
   // Sign-in uses exactly the same runtime brand as the authenticated navigation shell.
   it('shows instance branding on the unauthenticated sign-in screen', async () => {
-    vi.spyOn(api, 'branding').mockResolvedValue(atlas);
+    vi.spyOn(api, 'branding').mockResolvedValue(customBranding);
     vi.spyOn(api, 'session').mockResolvedValue(null);
     mount(<App />);
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Atlas' })).toContainElement(screen.getByRole('img', { name: 'Atlas' }));
+    expect(screen.getByRole('link', { name: 'Example Control Plane' })).toContainElement(screen.getByRole('img', { name: 'Example Control Plane' }));
   });
 
   // Hosted and unavailable identities never suggest running a local bootstrap.
   it.each(["staging", "production", null] as const)("gates setup for %s", async environment => {
     const branding = vi.spyOn(api, "branding");
-    if (environment) branding.mockResolvedValue({...atlas, environment});
+    if (environment) branding.mockResolvedValue({...customBranding, environment});
     else branding.mockRejectedValue(new Error("unavailable"));
     vi.spyOn(api, "session").mockResolvedValue(null);
     vi.spyOn(api, "corporateSignInStatus").mockResolvedValue({enabled:false});
@@ -95,13 +95,31 @@ describe('Instance branding', () => {
 
   // Runtime public configuration can change without a rebuilt bundle or an authentication transition.
   it('replaces the title and favicon on refetch without accumulating old icons', async () => {
-    vi.spyOn(api, 'branding').mockResolvedValue(atlas);
+    vi.spyOn(api, 'branding').mockResolvedValue(customBranding);
     const view = mount(<BrandedView />);
-    await screen.findByRole('img', { name: 'Atlas' });
+    await screen.findByRole('img', { name: 'Example Control Plane' });
     await act(async () => { view.client.setQueryData(['branding'], { display_name: 'Another team', logo_url: null, icon_url: null }); });
     expect(await screen.findByText('Another team')).toBeInTheDocument();
     expect(document.title).toBe('Another team');
     expect(document.head.querySelector('link[data-application-branding]')).toBeNull();
     await waitFor(() => expect(view.client.getQueryData(['branding'])).toMatchObject({ display_name: 'Another team' }));
   });
+});
+
+// The Forge lockup keeps readable text when its decorative mark cannot load.
+it('renders the compact Forge wordmark and retains it if the mark fails', () => {
+  const forge: BrandingView = {
+    environment: 'local',
+    display_name: 'Alchemy Forge',
+    logo_url: '/branding-assets/forge-hammer.png',
+    icon_url: '/branding-assets/forge-hammer.png',
+  };
+  const { container } = render(<Brand branding={forge} />);
+  expect(screen.getByText('Forge').tagName).toBe('STRONG');
+  const mark = container.querySelector('img');
+  expect(mark).toHaveAttribute('src', forge.logo_url);
+  expect(mark).toHaveAttribute('alt', '');
+  fireEvent.error(mark!);
+  expect(container.querySelector('img')).toBeNull();
+  expect(screen.getByText('Forge')).toBeVisible();
 });

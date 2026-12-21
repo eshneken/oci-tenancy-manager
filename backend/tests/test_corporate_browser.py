@@ -124,7 +124,7 @@ def test_callback_is_browser_bound_and_replay_safe(pilot):
         sign_in.issuer.issue.assert_called_once_with(sign_in.exchange.exchange.return_value)
 
 
-# A late issuance or exchange failure produces no Atlas session cookie.
+# A late issuance or exchange failure produces no Forge session cookie.
 @pytest.mark.parametrize("failure", ["exchange", "issue"])
 def test_callback_failure_clears_attempt_and_never_issues_cookie(pilot, failure, caplog):
     service, browser, sign_in = pilot

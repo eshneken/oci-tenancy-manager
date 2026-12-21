@@ -22,7 +22,7 @@ for (const width of [390, 1280, 1920]) {
       if (["/api/session", "/api/session/activity"].includes(path)) {
         json = {display_name: "Synthetic admin", workspace_id: "fixture", expires_at: "2099-01-01T00:00:00Z"};
       } else if (path === "/api/branding") {
-        json = {display_name: "Synthetic Atlas", logo_url: null, icon_url: null};
+        json = {display_name: "Synthetic Forge", logo_url: null, icon_url: null};
       } else if (path === child) {
         json = {tenancy: {id: tenancyId, name: "Synthetic child", provider_mode: "oci", origin: "create",
           tenancy_ocid: "ocid1.tenancy.oc1..syntheticchild", status: "active", home_region: "us-ashburn-1",

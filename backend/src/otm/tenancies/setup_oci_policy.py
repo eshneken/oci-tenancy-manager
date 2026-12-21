@@ -92,7 +92,7 @@ def approved_context(connection, workspace, row, intent):
 
 
 # Oracle requires an external account contact; preserve intended owner identity and use only the
-# frozen activation policy for Oracle notices. Atlas invitation routing remains separate.
+# frozen activation policy for Oracle notices. Forge invitation routing remains separate.
 def identity_contact(contacts):
     activation, owner = contacts.activation, contacts.owner
     return EmailRoute(

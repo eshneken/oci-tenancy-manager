@@ -34,6 +34,8 @@ def hosted(tmp_path):
     )
     frontend = tmp_path / "public"
     (frontend / "assets").mkdir(parents=True)
+    (frontend / "branding-assets").mkdir()
+    (frontend / "branding-assets" / "forge-hammer.png").write_bytes(b"synthetic raster fixture")
     (frontend / "index.html").write_text("<html>synthetic hosted shell</html>")
     engine = MagicMock()
     engine.get_execution_options.return_value = {"otm_hosted_role": "api"}
@@ -240,6 +242,14 @@ def test_hosted_api_health_proxy_and_shutdown(hosted):
         ) as client:
             identity = client.get("/api/branding", headers={"x-forwarded-proto": "https"})
             assert identity.json()["environment"] == "staging"
+            assert identity.json()["display_name"] == "Alchemy Forge"
+            assert identity.json()["logo_url"] == "/branding-assets/forge-hammer.png"
+            assert (
+                client.get(
+                    "/branding-assets/forge-hammer.png", headers={"x-forwarded-proto": "https"}
+                ).content
+                == b"synthetic raster fixture"
+            )
             assert client.get("/", headers={"x-forwarded-proto": "https"}).status_code == 200
             assert (
                 client.get("/api/session", headers={"x-forwarded-proto": "https"}).status_code
@@ -259,6 +269,52 @@ def test_hosted_api_health_proxy_and_shutdown(hosted):
             other, base_url="http://otm.example.test", client=("198.51.100.9", 40000)
         ) as client:
             assert client.get("/", headers={"x-forwarded-proto": "https"}).status_code == 400
+
+
+# Both hosted environments pick up Forge with an older settings file and a Forge release.
+@pytest.mark.parametrize("environment", ["staging", "production"])
+@pytest.mark.parametrize("case", ["bundled", "custom", "text_only", "missing_asset"])
+def test_hosted_branding_for_existing_and_explicit_settings(hosted, environment, case):
+    config = (CONFIG / f"{environment}.application.toml").read_text()
+    before, remainder = config.split("[branding]", maxsplit=1)
+    after = remainder[remainder.index("\n[") :]
+    replacement = {
+        "custom": '[branding]\ndisplay_name = "Example Control Plane"\n',
+        "text_only": "[branding]\n",
+    }.get(case, "")
+    hosted.path.write_text(
+        before + replacement + after + '\n[recovery_console]\nallowed_cidrs=["198.51.100.0/24"]\n'
+    )
+    settings = load_settings(hosted.path).model_copy(
+        update={"local_auth": hosted.settings.local_auth}
+    )
+    if case == "missing_asset":
+        (hosted.frontend / "branding-assets" / "forge-hammer.png").unlink()
+
+    with patch.object(runtime, "database_ready", return_value=True):
+        app = runtime.create_hosted_application(
+            settings, environment, hosted.engine, Mock(), frontend=hosted.frontend
+        )
+        with TestClient(
+            app, base_url="http://otm.example.test", client=("192.0.2.10", 40000)
+        ) as client:
+            headers = {"x-forwarded-proto": "https"}
+            branding = client.get("/api/branding", headers=headers)
+            assert branding.status_code == 200
+            asset = "/branding-assets/forge-hammer.png" if case == "bundled" else None
+            assert branding.json() == {
+                "environment": environment,
+                "display_name": {
+                    "bundled": "Alchemy Forge",
+                    "custom": "Example Control Plane",
+                    "text_only": "OCI Tenancy Manager",
+                    "missing_asset": "OCI Tenancy Manager",
+                }[case],
+                "logo_url": asset,
+                "icon_url": asset,
+            }
+            if asset:
+                assert client.get(asset, headers=headers).status_code == 200
 
 
 # No missing identity, unverified database or local secret fallback can produce a hosted API.

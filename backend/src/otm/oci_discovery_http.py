@@ -9,7 +9,7 @@ from otm.providers.discovery_oci import DiscoverySnapshot
 from otm.storage.tables import tenancy
 
 
-# Compare immutable IDs only; all recorded states remain Atlas-owned, including pending/terminated.
+# Compare immutable IDs only; all recorded states remain Forge-owned, including pending/terminated.
 # A short database read follows OCI acquisition, so no transaction spans a network request.
 def registered_children(engine, workspace, parent):
     with engine.connect() as connection:

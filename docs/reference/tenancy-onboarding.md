@@ -113,7 +113,7 @@ during adoption; permanent automation/recovery setup remains independent.
 Adopted accounts subsequently follow the same transfer, removal and offboarding/user-deletion rules
 as created accounts. There is no permanent preserve-imported-account exemption. Root, shared
 compartments, groups and resources are not personal cleanup targets. Unselected accounts stay
-unmanaged, and adoption never changes an Atlas member's existing OCI privileges merely to match
+unmanaged, and adoption never changes an Forge member's existing OCI privileges merely to match
 its accountability label. All accepted scopes are retained even where compatibility fields show one.
 
 See [the source contract and field authority](../engineering-design/24-imported-membership-adoption.md).
@@ -338,7 +338,7 @@ current authority and context.
 Local, signup and OCI-confirmed duplicates stay on the creation form. The laptop signup lookup
 sends only the candidate name to a fixed endpoint before new admission, outside the transaction.
 A duplicate or unavailable response blocks admission. If the signup lookup reports availability,
-Atlas rechecks current authority and context before committing the operation. The standard
+Forge rechecks current authority and context before committing the operation. The standard
 **Operation accepted** receipt immediately links to the queued operation for an admission with a
 successful signup check. The browser continues tracking the OCI create result. Historical receipts
 without the signup hint wait for OCI acceptance to display that result. Child verification and
@@ -350,7 +350,7 @@ link to the original operation. A late refresh cannot clear that result after th
 waiting. Timeouts, generic conflicts, lost responses and contradictory acceptance evidence require
 reconciliation. Ambiguous or historical attempts retain their custody for review.
 
-The existing operation page offers **Change tenancy name** only for a confirmed duplicate. Atlas
+The existing operation page offers **Change tenancy name** only for a confirmed duplicate. Forge
 authenticates the current attempt's immutable evidence, checks that it binds the original inputs
 and phase, and requires that no child is linked and the person has no pending operation. The same
 creation form opens with the original name, home region and tenancy type. The rejected name stays
@@ -739,7 +739,7 @@ Baseline application creates one policy containing the authored statements, one 
 budget, and the OTM tag namespace/keys/defaults. Each logical object needs its own durable step and
 actual provider identity. Currency must be independently qualified; a budget echo does not establish
 billing currency. OCI tag-key syntax and the three approved tag variables are checked before
-publication and dispatch. Atlas preserves the authored string for OCI to evaluate when applying
+publication and dispatch. Forge preserves the authored string for OCI to evaluate when applying
 the tag to a resource. [OCI tag-default authoring](baseline-authoring.md#approved-oci-tag-variables)
 Exact-resource GETs
 verify child scope, ownership, hierarchy, active/non-retired state and desired content. This is a
@@ -912,8 +912,8 @@ confirmation neither selects a budget amount nor qualifies another subscription'
 
 OCI also rejected a synthetic `.test` user contact during the isolated qualification. The operator approved the existing activation mailbox as the Oracle contact for all three pilot
 account purposes. The frozen activation policy determines that Oracle contact, while the intended
-owner identity and captured Atlas invitation route remain unchanged. Welcome notifications remain
-suppressed and ordinary Atlas email remains disabled. It must never silently substitute another
+owner identity and captured Forge invitation route remain unchanged. Welcome notifications remain
+suppressed and ordinary Forge email remains disabled. It must never silently substitute another
 address. Production retains the exact intended owner contact under its no-override policy. The qualification canary used a reserved
 example-domain contact with notifications suppressed and was deleted.
 
@@ -958,8 +958,8 @@ Vault `CURRENT` reference and pinned installation digest, the active bound recov
 window. This proves installation readback. The interactive sign-in result comes from the operator.
 The original automated failures stay in audit history. A receipt-free `OCI_SETUP_NOT_REQUIRED`
 disposition is limited to the obsolete `oci:verify_recovery` step and bars later receipt or
-verification publication for that attempt. The operator directed Atlas to preserve the installed
-password and omit a supplemental Atlas audit event for the manual test. The 8445 update installed
+verification publication for that attempt. The operator directed Forge to preserve the installed
+password and omit a supplemental Forge audit event for the manual test. The 8445 update installed
 on 1 December 2026 recorded the retired requirement as **Not required**. That earlier composition
 returned only the permanent signer for downstream child effects; the current setup retains bootstrap.
 Receipt reconciliation can restore a previously authenticated permanent client without resetting an
@@ -1064,7 +1064,7 @@ creation remains pending. [Observed preflight evidence](../how-to/real-oci-test-
 ### First-child recovery and password replacement
 
 The integrated first-child pilot remains unmounted. For the current child, the operator explicitly
-approved the manual credential exposure, reported the interactive checks and directed Atlas to
+approved the manual credential exposure, reported the interactive checks and directed Forge to
 preserve the installed password without a supplemental manual-test audit event. In the earlier
 integrated-pilot design, while a child is held at
 `oci_pilot`, the operator reads the initial recovery password (V1) from the exact
@@ -1074,19 +1074,19 @@ checks establish interactive behavior for that child. The password is replaced b
 the final recovery credential. [Operator procedure](../how-to/laptop-oci-development.md#first-child-operator-recovery-procedure)
 
 For future rotation the operator accepted successful installation and exact readback as the
-verification requirement. Atlas stages an undisclosed Vault candidate, pins its version and digest
+verification requirement. Forge stages an undisclosed Vault candidate, pins its version and digest
 to the exact recovery subject and worker operation, and requires a successful password PUT and
 matching user/password-state readback. The readback binds the installation to the observed password
 timestamp and exact user revision before conditional promotion to Vault `CURRENT` against the
 expected prior version. This evidence does not establish a machine login. A different OCI
 administrator's reset in the same indistinguishable write window can still defeat attribution of
-the observed password state to Atlas's PUT. The operator accepted that concurrency limit. An
+the observed password state to Forge's PUT. The operator accepted that concurrency limit. An
 uncertain write holds the original attempt, blocks disclosure and promotion, and cannot resend the
 PUT. The current child's existing password stays unchanged.
 
 Fresh reads of the Console policy graph, applied baseline and permanent signer must qualify
-retirement. Only after the checks pass may Atlas retire the exact bootstrap API key, bootstrap
-account, activation account and bootstrap Vault secret. Normal Atlas password disclosure remains
+retirement. Only after the checks pass may Forge retire the exact bootstrap API key, bootstrap
+account, activation account and bootstrap Vault secret. Normal Forge password disclosure remains
 disabled until four-hour rotation is qualified for the real child.
 
 The [OCI recovery-password adapter](../../backend/src/otm/providers/recovery_password_oci.py)
@@ -1193,7 +1193,7 @@ of the force-delete option or establish exhaustive discovery of every server-sid
 
 New OCI creation intents freeze the `email-1` owner profile at admission. The owner username is
 its original organization email, independent of delivery redirection. All eight user capabilities
-are enabled for that owner; Atlas does not create API keys or other credentials merely by enabling
+are enabled for that owner; Forge does not create API keys or other credentials merely by enabling
 their capabilities. Automation remains API-key-only and recovery remains Console-only. The owner
 create request permits Oracle's welcome notification; the operational accounts suppress it.
 
@@ -1214,13 +1214,13 @@ separately approved, account-bound procedure.
 
 Fresh temporary-user reference checks are point-in-time checks. Because `forceDelete` is not an
 atomic conditional graph operation, a concurrent OCI administrator could attach a new reference
-between inspection and deletion of the same approved temporary user. Atlas never broadens the
+between inspection and deletion of the same approved temporary user. Forge never broadens the
 target to another user or deletes a group. Unknown outcomes remain held without automatic resend.
 
 
 ### Asynchronous creation polling
 
-An accepted child creation can take many minutes. Atlas polls the exact retained work request every
+An accepted child creation can take many minutes. Forge polls the exact retained work request every
 30 seconds for up to 60 observations (about 30 minutes of nominal polling, plus request and queue
 latency). While it is ACCEPTED, IN_PROGRESS or CANCELING, the worker verifies the work ID, expected
 parent compartment and CREATE_CHILD_TENANCY operation without fetching the full parent inventory.

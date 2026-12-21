@@ -3,7 +3,7 @@
 **Implemented source; live qualification Pending.** The platform roots now compose network and
 Enhanced OKE and [managed PostgreSQL](managed-postgresql.md) resources. No OCI cluster, VM,
 database or application was created during these source slices. Database provisioning needs approved
-private Vault references and explicit UTC windows. [Scoped workload IAM/token projection](oke-workload-identity.md) and optional [held managed gateway source](managed-ingress.md) are implemented. Full service launch, activation, deployment/promotion workflows and live qualification remain separate work. Keep the running local Atlas instance unchanged.
+private Vault references and explicit UTC windows. [Scoped workload IAM/token projection](oke-workload-identity.md) and optional [held managed gateway source](managed-ingress.md) are implemented. Full service launch, activation, deployment/promotion workflows and live qualification remain separate work. Keep the running local Forge instance unchanged.
 
 For version variables, automatic image resolution and exact staging selection, use the
 [platform version guide](platform-versions.md).
@@ -154,11 +154,11 @@ Lint, inline-purpose, publication, credential and Bandit checks pass. Independen
 approved only the two exact B404/B603 exceptions for the fixed nonexecuting Bash parser; no global
 scanner rule was disabled. Documentation and independent design reviews retain the live gaps above.
 Complete required PostgreSQL/browser/frontend and other milestone gates still precede the combined
-milestone PR. No saved Atlas snapshot, real script, OCI resource or hosted deployment was changed.
+milestone PR. No saved Forge snapshot, real script, OCI resource or hosted deployment was changed.
 
 After approved staging provisioning and OCI/Kubernetes grants, Lens and kubectl can reach the public
 API directly from an approved source. Generate an environment-specific kubeconfig using OCI's
-supported CLI flow; retain certificate verification and short-lived authentication. The local Atlas
+supported CLI flow; retain certificate verification and short-lived authentication. The local Forge
 recovery administrator is not an OCI/Kubernetes administrator. The PostgreSQL Bastion is separate
 from Kubernetes access. No private runner
 is required for the approved public endpoint design. Application builds remain standard hosted CI;

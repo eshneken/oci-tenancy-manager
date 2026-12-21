@@ -1,4 +1,4 @@
-"""Allow a closed audit event for a committed Atlas corporate session."""
+"""Allow a closed audit event for a committed Forge corporate session."""
 
 import hashlib
 from pathlib import Path

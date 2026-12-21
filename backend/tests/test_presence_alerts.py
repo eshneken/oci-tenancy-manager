@@ -326,7 +326,7 @@ def notice_case():
         policy=policy,
         enqueuer=Mock(),
         profile_hash="a" * 64,
-        application_origin="https://atlas.example.test",
+        application_origin="https://forge.example.test",
     )
     c.notice = RequiredUserMissingNotice(
         operation_id=c.row["id"],

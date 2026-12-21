@@ -436,6 +436,8 @@ def test_hosted_authenticated_api_and_health(migrated, tmp_path, factors, enviro
     clock.return_value = now + timedelta(seconds=30 * (step - int(now.timestamp()) // 30 + 1))
     frontend = tmp_path / "public"
     (frontend / "assets").mkdir(parents=True)
+    (frontend / "branding-assets").mkdir()
+    (frontend / "branding-assets" / "forge-hammer.png").write_bytes(b"synthetic raster fixture")
     (frontend / "index.html").write_text("<html>synthetic hosted shell</html>")
     app = runtime.create_hosted_application(
         settings, environment, pool(c, "api"), custody, frontend=frontend, clock=clock
@@ -852,6 +854,8 @@ def check_release_sign_in(owner, api, factors, tmp_path):
     clock.return_value = now + timedelta(seconds=30 * (step - int(now.timestamp()) // 30 + 1))
     frontend = tmp_path / "public"
     (frontend / "assets").mkdir(parents=True)
+    (frontend / "branding-assets").mkdir()
+    (frontend / "branding-assets" / "forge-hammer.png").write_bytes(b"synthetic raster fixture")
     (frontend / "index.html").write_text("<html>synthetic hosted shell</html>")
     app = runtime.create_hosted_application(
         settings, environment, api, custody, frontend=frontend, clock=clock

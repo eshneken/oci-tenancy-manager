@@ -37,7 +37,7 @@ cloud deployment; this metadata-only action needs no additional live OCI call qu
 
 ## Try it
 
-Reload main Atlas, open Organization drift and review a current new employee with no association
+Reload the main preview, open Organization drift and review a current new employee with no association
 or pending operation. Choose **Keep in organization without a tenancy**, then **Keep in organization**.
 The receipt is **Decision saved**, the setup review closes and the employee stays in Organization.
 A later ordinary upload does not reopen that review. Open the employee record to provision later.

@@ -44,7 +44,7 @@ Use lowercase, hyphenated `otm` names. Spell environments `development`, `stagin
 - In managed child tenancies, use username `otm-automation` with given name `OTM Application`
   and family name `Automation`, and username `otm-recovery` with given name `OTM Recovery`
   and family name `Administrator`. Use the joined given and family names for the display names.
-  Preserve the human owner's display name from Atlas. These labels apply to operational child
+  Preserve the human owner's display name from Forge. These labels apply to operational child
   users only. Corporate administrator profiles retain their own names.
 - New OCI bootstrap secrets use `otm-bootstrap-key-<tenancy-label>-<suffix>`, such as
   `otm-bootstrap-key-exampletenancy-123456789abc`. Derive the stable 12-character lowercase hex
@@ -136,7 +136,7 @@ controls and workflow presentation. Reviewer recommendations do not authorize UI
 Keep pilot qualification procedures, manual test attestations and development-only instructions in
 operator/testing documentation; do not inject them into the product UI. Preserve approved wording
 and workflows unless the user explicitly approves a change.
-Keep Atlas-only background procedures and implementation explanations in documentation.
+Keep Forge-only background procedures and implementation explanations in documentation.
 Product UI should present actions the user can take, essential confirmation consequences,
 user-visible status, and recovery guidance. The main agent and UI/UX reviewer must actively
 look for background procedures presented as interface guidance during UI reviews, including
@@ -191,9 +191,9 @@ retrieval and manual paused database restore; the withdrawn C6-A control/journal
 Tenancy workflows require an administrator-authored, published configuration baseline before
 new create/import or other tenancy commands may be admitted. An editable draft is insufficient.
 Enforce the prerequisite server-side, including independent maintenance/configuration command
-paths; read-only parent information remains available. Atlas owns its registry: discovery never
+paths; read-only parent information remains available. Forge owns its registry: discovery never
 creates a registration or owner association. Parent drift compares exact OCI child OCIDs with
-that workspace's Atlas records, rather than treating OCI organization inventory as the registry.
+that workspace's Forge records, rather than treating OCI organization inventory as the registry.
 
 ## Repository layout and design finalization
 

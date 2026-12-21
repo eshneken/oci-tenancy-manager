@@ -1,9 +1,9 @@
 # Organization Mapping — manual test runbook
 
-Use an authorized disposable Atlas installation with the simulated OCI provider.
+Use an authorized disposable Forge installation with the simulated OCI provider.
 Keep the saved review installation on 8443 separate. The [parallel instance](parallel-local-instance.md)
 is retired. All supplied people are fictional `example.test` identities. Allow 45–60 minutes.
-Stop after any unexpected result and record the file, Atlas receipt time, employee, action and result.
+Stop after any unexpected result and record the file, Forge receipt time, employee, action and result.
 Do not put real CSV files, credentials or screenshots containing employee data in GitHub.
 
 ## Prepare a clean test run
@@ -42,7 +42,7 @@ earlier files; do not upload them over a real organization or a test run you wan
    calculated. Back to editing retains your entries. Preview again and Apply. Reload to verify saved values.
 
 **Upload timing** — Upload each full file in sequence. Wait for publication and check the
-UTC receipt before proceeding. Atlas assigns the time. An exact retry in the same open dialog
+UTC receipt before proceeding. Forge assigns the time. An exact retry in the same open dialog
 retains its delivery identity and original stored timestamp. For absence scenarios the saved
 synthetic source must be authoritative with `census_contract_confirmed` and
 `manual_receipt_census` enabled. Check the directory response’s `absence_eligible` and
@@ -206,7 +206,7 @@ Use a second browser tab, not a different account if only one is enrolled.
 ## Record your results
 
 For each section mark Pass / Fail / Not run. For a failure include the section number, file name,
-Atlas receipt time, identity/action and expected versus actual result. Include the Operations
+Forge receipt time, identity/action and expected versus actual result. Include the Operations
 identifier for unsettled workflows. Screenshots should omit passwords, MFA codes and real HR data.
 
 | Checkpoint | Result / notes |

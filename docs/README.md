@@ -6,6 +6,7 @@
 
 [Hosted lifecycle permissions and child deletion safeguards](how-to/oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](how-to/hosted-startup.md#worker-activation)
 
+- [Hosted Forge branding](how-to/hosted-startup.md#update-hosted-instance-branding) — release defaults, settings overrides and rollout checks.
 - [One-time database bootstrap](how-to/database-bootstrap.md) — staging procedure and production prerequisites.
 - [Staging application rollout plan](how-to/staging-rollout.md) — [environment audit](how-to/staging-rollout.md#environment-audit-and-remaining-checks), Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks, [organization connector](how-to/staging-rollout.md#5-integrate-the-organization-connector), [private feed release](how-to/kubernetes-workloads.md#release-the-organization-connector) and recurring jobs.
 
@@ -62,7 +63,7 @@ Earlier dated preservation receipts remain historical evidence.
 | OCI deployment context and logical software architecture | [Architecture overview](architecture/README.md) — current vs planned boundaries |
 | Technology catalog and how each tool is used | [Grouped project technology catalog](../README.md#technology-catalog) |
 | Product scope and acceptance criteria | [Product specification](product/oci-tenancy-manager-spec.md) |
-| Present Atlas to stakeholders | [30-minute demo script, 12-minute route and synthetic CSV sequence](how-to/stakeholder-demo.md) |
+| Present Alchemy Forge to stakeholders | [30-minute demo script, 12-minute route and synthetic CSV sequence](how-to/stakeholder-demo.md) |
 | Current architecture and approved future design | [Engineering design](engineering-design/README.md) |
 | Organization feed connectors | [OTM receiver, centralized deployment, manual Secrets, seeding and guardrails](engineering-design/27-organization-feed-connectors.md) and [V1 submission contract](contracts/organization-feed-v1.md) |
 | Adopt existing shared-tenancy users | [Shared-import adoption and local publication receipt](engineering-design/24-imported-membership-adoption.md) — 477-test suite and saved8443 migration0029 publication PASS under explicit local risk acceptance; hosted checks remain required with the [exact owner-approved advisory exception](reference/frontend-security-exception.md), live OCI Pending |
@@ -73,13 +74,13 @@ Earlier dated preservation receipts remain historical evidence.
 | Recovery-window wait before key replacement | [Targeted correction qualified; saved republication PASS](reference/signing-key-rotation.md#recovery-window-waiting) |
 | Signer setup authority and rotation regression scope | [Current authority checks](reference/signing-key-rotation.md#setup-authority-and-ship-regression-checks--10-november-2026) |
 | Worker deployment sizing | [Staging/production targets and qualification](engineering-design/06-platform-and-delivery.md#accepted-initial-worker-sizing--10-november-2026) |
-| Development Terraform ownership and SSO rollout | [Local bootstrap and GitHub Actions](how-to/laptop-oci-development.md#development-infrastructure-through-github-actions), [browser-client activation](how-to/laptop-oci-development.md#development-atlas-browser-client-activation) |
+| Development Terraform ownership and SSO rollout | [Local bootstrap and GitHub Actions](how-to/laptop-oci-development.md#development-infrastructure-through-github-actions), [browser-client activation](how-to/laptop-oci-development.md#development-forge-browser-client-activation) |
 | Paid OCI platform and candidate capacity | [Enhanced OKE, E5 nodes and managed PostgreSQL](engineering-design/06-platform-and-delivery.md#paid-tenancy-platform-direction-and-candidate-sizing--13-november-2026) |
 | Ashburn backups and restore qualification | [V1 backup policy, sizing and regional boundary](engineering-design/06-platform-and-delivery.md#ashburn-v1-backup-policy-proposal--13-november-2026) |
 | Staging, production and release promotion | [Common Terraform layout](engineering-design/24-environments-and-promotion.md#terraform-layout-for-each-environment), [isolated environments and build-once delivery](engineering-design/24-environments-and-promotion.md) |
 | Operate staging infrastructure and manage tenancies | [Operator runbook](how-to/operator-runbook.md) |
 | Hosted administrator updates, backup and restore | [Human-readable operating runbooks](how-to/hosted-administration.md) — design-stage procedures, pending staging qualification |
-| Atlas corporate sign-in and onboarding | [8445 pilot](reference/corporate-sso.md), [local milestone and hosted handoff](engineering-design/26-administrator-sso.md#local-milestone-and-hosted-handoff), [manual acceptance](how-to/real-oci-test-manifest.md#atlas-administrator-sso-and-onboarding) |
+| Forge corporate sign-in and onboarding | [8445 pilot](reference/corporate-sso.md), [local milestone and hosted handoff](engineering-design/26-administrator-sso.md#local-milestone-and-hosted-handoff), [manual acceptance](how-to/real-oci-test-manifest.md#forge-administrator-sso-and-onboarding) |
 | Terraform state foundation | [Implemented layout and mock-only tests](../infra/README.md), [operator bootstrap procedure](how-to/terraform-state-bootstrap.md), [named development workflow subject](how-to/terraform-state-bootstrap.md#named-development-workflow-subject) — live qualification pending |
 | Network foundation | [Subnets, private OKE load balancer default, routing, protected source allowlist and private-input renderer](how-to/network-foundation.md) — OKE and managed PostgreSQL source attached; optional [held managed ingress](how-to/managed-ingress.md) and live qualification documented separately |
 | Enhanced OKE, worker initialization and sensor | [Cluster/pool fields and private cloud-init procedure](how-to/oke-foundation.md), [NSG traffic matrix](how-to/oke-network-traffic.md) — live AMD64 sensor, deployment and connectivity qualification pending |

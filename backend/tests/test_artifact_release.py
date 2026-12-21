@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from otm.artifact_release import ReleaseCandidate, match_staging_acceptance, validate_checkpoint
 
-REPOSITORY = "example/atlas"
+REPOSITORY = "example/forge"
 SHA = "a" * 40
 
 
@@ -113,7 +113,7 @@ def test_changed_candidate_cannot_reuse_staging_acceptance(field):
         )
     with pytest.raises(ValueError, match="STAGING_CANDIDATE_MISMATCH"):
         match_staging_acceptance(
-            original, trusted_repository="another/atlas", accepted_fingerprint=original.fingerprint
+            original, trusted_repository="another/forge", accepted_fingerprint=original.fingerprint
         )
 
 
@@ -124,7 +124,7 @@ def test_changed_candidate_cannot_reuse_staging_acceptance(field):
 def test_candidate_contract_rejections(fault):
     raw = candidate().model_dump()
     if fault == "repository":
-        raw["repository"] = "other/atlas"
+        raw["repository"] = "other/forge"
     elif fault == "platform":
         raw["platform"] = "linux/386"
     elif fault == "tag":
@@ -163,8 +163,8 @@ def test_historical_checkpoint_layout():
 @pytest.mark.parametrize(
     "field,value",
     [
-        ("repository", {"full_name": "fork/atlas"}),
-        ("head_repository", {"full_name": "fork/atlas"}),
+        ("repository", {"full_name": "fork/forge"}),
+        ("head_repository", {"full_name": "fork/forge"}),
         ("head_sha", "b" * 40),
         ("head_branch", "feature"),
         ("event", "pull_request"),
