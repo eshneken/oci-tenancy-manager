@@ -166,7 +166,7 @@ class ChildConsoleWriter:
         desired,
         *,
         administrator_targets=None,
-        environment="development",
+        environment,
         ownerless=None,
         temporary_owner=None,
         read_guard=None,

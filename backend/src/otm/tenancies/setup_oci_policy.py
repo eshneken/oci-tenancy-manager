@@ -234,6 +234,8 @@ def require_fixed_plan(
             SimpleNamespace(scope=plan.scope, client=None),
             recovery,
             console_desired,
+            # Rebuild the exact names used by the approved setup before comparing payloads.
+            environment=intent.oci_resource_environment,
             ownerless=inputs.ownerless,
             temporary_owner=handoff.bootstrap_scim_id,
         )

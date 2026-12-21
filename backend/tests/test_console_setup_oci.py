@@ -28,7 +28,9 @@ def console_setup_case(monkeypatch):
 def test_console_recipe_persists_all_receipts_and_reuses_original_snapshot(monkeypatch):
     c = console_setup_case(monkeypatch)
     p = c.provider
-    result = apply_child_console(c.kernel, c.identifier, p.writer, p.binding, p.console.desired)
+    result = apply_child_console(
+        c.kernel, c.identifier, p.writer, p.binding, p.console.desired, environment="development"
+    )
     assert result.revision == "version-2"
     assert set(c.steps) == {"oci:console:" + key for key in (*KEYS, "policy")}
     assert all(
@@ -41,7 +43,14 @@ def test_console_recipe_persists_all_receipts_and_reuses_original_snapshot(monke
     before = sum(method in {"POST", "PATCH"} for _, method, _ in p.calls)
     assert before == 9
     assert (
-        apply_child_console(c.kernel, c.identifier, p.writer, p.binding, p.console.desired)
+        apply_child_console(
+            c.kernel,
+            c.identifier,
+            p.writer,
+            p.binding,
+            p.console.desired,
+            environment="development",
+        )
         == result
     )
     assert sum(method in {"POST", "PATCH"} for _, method, _ in p.calls) == before
@@ -53,14 +62,24 @@ def test_console_recipe_reconciles_accepted_object_before_advancing(monkeypatch)
     p, original = c.provider, c.provider.console.inspect
     p.console.inspect = Mock(side_effect=TimeoutError())
     assert (
-        apply_child_console(c.kernel, c.identifier, p.writer, p.binding, p.console.desired) is None
+        apply_child_console(
+            c.kernel,
+            c.identifier,
+            p.writer,
+            p.binding,
+            p.console.desired,
+            environment="development",
+        )
+        is None
     )
     assert len(c.steps) == 1
     step = c.steps["oci:console:group"]
     proof = ChildSetupEvidence.model_validate_json(json.dumps(step["last_outcome"]))
     assert proof.safe_code == "OCI_SETUP_RECEIPTED" and proof.receipt is not None
     p.console.inspect = original
-    result = apply_child_console(c.kernel, c.identifier, p.writer, p.binding, p.console.desired)
+    result = apply_child_console(
+        c.kernel, c.identifier, p.writer, p.binding, p.console.desired, environment="development"
+    )
     assert result.revision == "version-2"
     assert sum(method == "POST" for _, method, _ in p.calls) == 8
 
@@ -71,10 +90,26 @@ def test_console_recipe_holds_unknown_object_without_name_adoption(monkeypatch):
     p = c.provider
     p.console.create = Mock(side_effect=TimeoutError())
     assert (
-        apply_child_console(c.kernel, c.identifier, p.writer, p.binding, p.console.desired) is None
+        apply_child_console(
+            c.kernel,
+            c.identifier,
+            p.writer,
+            p.binding,
+            p.console.desired,
+            environment="development",
+        )
+        is None
     )
     assert (
-        apply_child_console(c.kernel, c.identifier, p.writer, p.binding, p.console.desired) is None
+        apply_child_console(
+            c.kernel,
+            c.identifier,
+            p.writer,
+            p.binding,
+            p.console.desired,
+            environment="development",
+        )
+        is None
     )
     p.console.create.assert_called_once()
     assert len(c.steps) == 1
@@ -85,7 +120,9 @@ def test_console_recipe_holds_unknown_object_without_name_adoption(monkeypatch):
 def test_console_recipe_evidence_rejects_wrong_applied_graph(monkeypatch):
     c = console_setup_case(monkeypatch)
     p = c.provider
-    apply_child_console(c.kernel, c.identifier, p.writer, p.binding, p.console.desired)
+    apply_child_console(
+        c.kernel, c.identifier, p.writer, p.binding, p.console.desired, environment="development"
+    )
     step = c.steps["oci:console:policy"]
     evidence = step["last_outcome"]
     for change in (
@@ -118,6 +155,7 @@ def test_new_console_recipe_journals_owner_clear_before_network(monkeypatch):
         provider.writer,
         provider.binding,
         provider.console.desired,
+        environment="development",
         temporary_owner="a" * 32,
     )
     ownership = c.steps["oci:console:group_ownership"]
@@ -134,6 +172,7 @@ def test_new_console_recipe_journals_owner_clear_before_network(monkeypatch):
         provider.writer,
         provider.binding,
         provider.console.desired,
+        environment="development",
         temporary_owner="a" * 32,
     )
     assert len([1 for _, method, _ in provider.calls if method in {"POST", "PATCH"}]) == sent

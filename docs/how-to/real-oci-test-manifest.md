@@ -910,6 +910,9 @@ was approved and qualified for development as recorded below; additional live ch
 - Apply the published baseline and independently read policy statements, quotas, billing currency,
   monthly budget and non-retired tag definitions/defaults from the child. Prove unrelated resources
   remain unchanged. A partial apply must remain incomplete and retain exact resource bindings.
+- Check that setup and resume use the approved environment for the recovery group and
+  perimeter names. A different environment must fail before a write. On resume, confirm
+  verified accounts and the installed password retain their original receipts.
 - Verify effective recovery-console source restrictions and MFA behavior independently of the
   permanent automation signer. Retire only exact temporary bootstrap access after fresh automation,
   recovery and baseline proofs and persisted operator consent. Keep independent recovery available.
