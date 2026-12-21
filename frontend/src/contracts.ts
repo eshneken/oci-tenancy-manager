@@ -1154,6 +1154,7 @@ export type RevisionId = string | null;
 export type SnapshotId = string;
 export type State22 =
   "received" | "staged" | "published" | "rejected" | "superseded" | "duplicate";
+export type LatestReceivedAt = string | null;
 export type Page9 = number;
 export type PageSize8 = number;
 export type Pages5 = number;
@@ -2643,6 +2644,7 @@ export interface OrganizationDirectory {
   history_count?: HistoryCount1;
   items: Items5;
   latest: OrganizationOutcome | null;
+  latest_received_at?: LatestReceivedAt;
   page: Page9;
   page_size: PageSize8;
   pages: Pages5;

@@ -1201,6 +1201,9 @@ dialog p {
   margin-top: 0;
 }
 .feed-freshness {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1223,6 +1226,39 @@ dialog p {
 .feed-current {
   color: #116043;
   background: #e2f5eb;
+}
+.import-warning button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: help;
+}
+.import-warning button span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: #ffedcd;
+  color: #874007;
+  border-radius: 3px;
+  font-size: 18px;
+}
+.import-warning [role="tooltip"] {
+  position: absolute;
+  z-index: 20;
+  right: 0;
+  top: 100%;
+  width: min(21rem, 100%);
+  padding: 10px 12px;
+  border-radius: 3px;
+  color: white;
+  background: #132035;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .feed-overdue {
   color: #874007;

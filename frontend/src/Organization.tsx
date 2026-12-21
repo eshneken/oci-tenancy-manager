@@ -3,7 +3,7 @@ import { Select } from "./Select";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, CsvUploadError } from "./api";
-import type { OrganizationQuery } from "./contracts";
+import type { OrganizationDirectory, OrganizationQuery } from "./contracts";
 import { OrganizationReviews } from "./OrganizationReviews";
 import { PersonActions, refreshOrganization } from "./PersonActions";
 import { followLink } from "./navigation";
@@ -37,8 +37,35 @@ const labels: Record<string, string> = {
   METADATA_UPDATED: "Metadata updated",
 };
 
+// Keep the failed receipt distinct from the timestamp of the directory still in use.
+function ImportWarning({ failure }: { failure: OrganizationDirectory }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const latest = failure.latest!;
+  const error = latest.diagnostics?.find(item => item.fatal) ?? latest.diagnostics?.[0];
+  const reason = error?.code.replaceAll("_", " ") ?? latest.state.toUpperCase();
+  return (
+    <span className="import-warning" onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => { if (document.activeElement !== trigger.current) setOpen(false); }}>
+      <button type="button" ref={trigger} aria-label="Latest organization import failed"
+        aria-describedby={open ? "import-warning-detail" : undefined}
+        onClick={() => { trigger.current?.focus(); setOpen(true); }}
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+        onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}>
+        <span aria-hidden="true">⚠</span>
+      </button>
+      {open && (
+        <span id="import-warning-detail" role="tooltip">
+          Import failed{failure.latest_received_at && " · " + new Date(failure.latest_received_at).toLocaleString("en-US", { timeZone: "UTC", timeZoneName: "short" })}
+          <br />{reason}<br />Previous data remains in use.
+        </span>
+      )}
+    </span>
+  );
+}
+
 // Advance the server-derived age between reads even when the browser clock is skewed.
-function FeedFreshness({ received, serverTime }: { received: string; serverTime: string }) {
+function FeedFreshness({ received, serverTime, failure }: { received: string; serverTime: string; failure?: OrganizationDirectory }) {
   const remaining = freshnessWindow - (Date.parse(serverTime) - Date.parse(received));
   const [expiredAt, setExpiredAt] = useState("");
   useEffect(() => {
@@ -62,6 +89,7 @@ function FeedFreshness({ received, serverTime }: { received: string; serverTime:
           })}
         </time>
       </span>
+      {failure && <ImportWarning key={failure.latest!.snapshot_id} failure={failure} />}
     </div>
   );
 }
@@ -101,6 +129,8 @@ export function Organization({
     refetchOnWindowFocus: "always",
   });
   const data = read.data;
+  const failedImport = data?.source_as_of && data.applied_at &&
+    (data.latest?.state === "rejected" || data.latest?.state === "superseded") ? data : undefined;
   // Retire transient upload feedback when the directory refreshes or the receipt ages out.
   useEffect(() => {
     if (!notice || notice.id !== data?.latest?.snapshot_id) return;
@@ -223,7 +253,7 @@ export function Organization({
           </p>
           {data && !read.isError && (
             data.source_as_of && data.applied_at ? (
-              <FeedFreshness received={data.source_as_of} serverTime={data.server_time} />
+              <FeedFreshness received={data.source_as_of} serverTime={data.server_time} failure={failedImport} />
             ) : (
               <p className="muted">No organization data</p>
             )
@@ -268,7 +298,7 @@ export function Organization({
           </div>
         ))}
       </div>
-      {notice && !read.isError && notice.id === data?.latest?.snapshot_id && (
+      {notice && !failedImport && !read.isError && notice.id === data?.latest?.snapshot_id && (
         <p className="notice" role="status">
           {notice.published
             ? "Organization feed processed. Valid metadata is up to date."
@@ -303,7 +333,7 @@ export function Organization({
                 </a>
               </p>
             )}
-            {data.latest && (data.latest.diagnostics?.length ?? 0) > 0 && (
+            {!failedImport && data.latest && (data.latest.diagnostics?.length ?? 0) > 0 && (
               <details
                 className="panel intake-diagnostics"
                 open={
