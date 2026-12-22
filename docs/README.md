@@ -127,7 +127,7 @@ Recovery predicate grammar, permanent-signer audit gate and held worker/transpor
 - [Repaired child finalization](how-to/real-oci-test-manifest.md#repaired-child-finalization-and-matched-8445-installation) — verified cleanup, atomic activation and the matched local installation after recovery.
 - [Clean laptop creation qualification](how-to/real-oci-test-manifest.md#clean-laptop-creation-qualification--2-december-2026-et) — user-initiated creation in Phoenix reached Active with 43 verified steps and no holds or repairs.
 - [Development IAM and disposable Vault qualification](how-to/laptop-oci-development.md#development-iam-and-vault-qualification--30-november-2026) — policy-only apply, zero-change plan, scheduled test-secret deletion and remaining creation gates.
-- [Deleting the last tenancy preserves employee status without reopening setup](reference/tenancy-deletion.md)
+- [Tenancy deletion](reference/tenancy-deletion.md), [member removal and ownership transfer](reference/organization-workflows.md) preserve employee status without reopening setup.
 - [Parent Vault cleanup after OCI termination](reference/tenancy-deletion.md#parent-vault-cleanup) — verified user removal, delayed whole-secret schedules and live qualification.
 - [Active import lifecycle parity](reference/tenancy-deletion.md#active-import-lifecycle-parity)
 - [Post-merge Vault policy qualification](how-to/laptop-oci-development.md#post-merge-vault-cleanup-policy-qualification) — verify the existing development grant in the protected Terraform plan.

@@ -73,11 +73,11 @@ settlement. Return does not settle leader/designee/mapping defects merely by res
 visibility; those conditions retain their independent actual-repair rules.
 
 Only explicit Offboard employee may offboard a person, and current actual employee-row presence
-makes that action unavailable/refused. Root offboarding remains forbidden. Standalone tenancy
-termination, Remove shared member and Transfer owner preserve every affected person's managed
-status and independent absence reviews even when no associations remain and even when the person is absent. This includes the underlying absence flags/working-reclassification decisions, not only keeping a review row open.
-Deleting a tenancy never starts a new setup episode for its owner or members. Removing a
-member or transferring ownership can still trigger setup when the last association ends.
+makes that action unavailable/refused. Root offboarding remains forbidden. Deleting a tenancy, removing a shared member or
+transferring ownership preserves each employee's directory status and independent absence
+reviews, including underlying absence flags and reclassification decisions. Losing the last
+association never starts a new setup episode. Employees remain eligible for manual provisioning
+under the usual directory rules.
 
 The actionable inbox holds setup, absence, LOB mapping/leader, designee and override reviews.
 The adjacent Informational & history tab defaults to change records and still-open source warnings
