@@ -102,10 +102,16 @@ def test_descendants_only_baseline():
     rows = full[1:]
     graph = prepare(rows, envelope("connector:" + str(uuid4())), config, None, NOW)
     assert not graph.absence_eligible
+    assert not any(d.code == "MANAGER_PROFILE_MISSING" for d in graph.diagnostics)
+    assert ("MANAGER_PROFILE_MISSING", config.policy.root_email) not in graph.issues
     assert guard_failure(rows, rows, config, graph) is None
     assert guard_failure(full, rows, config, graph)["code"] == "REPORTING_PATH_INVALID"
     broken = rows[:-1] + (rows[-1].model_copy(update={"manager_email": "lost@example.test"}),)
-    graph = prepare(broken, envelope(), config, None, NOW)
+    graph = prepare(broken, envelope("connector:" + str(uuid4())), config, None, NOW)
+    assert [d.affected_email for d in graph.diagnostics if d.code == "MANAGER_PROFILE_MISSING"] == [
+        "lost@example.test"
+    ]
+    assert ("MANAGER_PROFILE_MISSING", "lost@example.test") in graph.issues
     assert guard_failure(rows, broken, config, graph)["code"] == "REPORTING_PATH_INVALID"
 
 

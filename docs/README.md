@@ -8,7 +8,7 @@
 
 - [Hosted Forge branding](how-to/hosted-startup.md#update-hosted-instance-branding) — release defaults, settings overrides and rollout checks.
 - [One-time database bootstrap](how-to/database-bootstrap.md) — staging procedure and production prerequisites.
-- [Staging application rollout plan](how-to/staging-rollout.md) — [environment audit](how-to/staging-rollout.md#environment-audit-and-remaining-checks), Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks, [organization connector](how-to/staging-rollout.md#5-integrate-the-organization-connector), [private feed deployment and receiver diagnostics](how-to/kubernetes-workloads.md#release-the-organization-connector) and recurring jobs.
+- [Staging application rollout plan](how-to/staging-rollout.md) — [environment audit](how-to/staging-rollout.md#environment-audit-and-remaining-checks), Actions deployment, operator parity, [mailbox qualification](how-to/lifecycle-email-runbook.md#staging-mailbox-qualification), recovery checks, [organization connector](how-to/staging-rollout.md#5-integrate-the-organization-connector), [daily connector schedule](how-to/kubernetes-workloads.md#daily-connector-schedule), [private feed deployment and receiver diagnostics](how-to/kubernetes-workloads.md#release-the-organization-connector) and recurring jobs.
 
 - [OCI employee offboarding](how-to/real-oci-test-manifest.md#employee-offboarding-with-oci-associations) — existing OCI tenancy actions and partial-failure operator qualification.
 
@@ -128,6 +128,7 @@ Recovery predicate grammar, permanent-signer audit gate and held worker/transpor
 - [Repaired child finalization](how-to/real-oci-test-manifest.md#repaired-child-finalization-and-matched-8445-installation) — verified cleanup, atomic activation and the matched local installation after recovery.
 - [Clean laptop creation qualification](how-to/real-oci-test-manifest.md#clean-laptop-creation-qualification--2-december-2026-et) — user-initiated creation in Phoenix reached Active with 43 verified steps and no holds or repairs.
 - [Development IAM and disposable Vault qualification](how-to/laptop-oci-development.md#development-iam-and-vault-qualification--30-november-2026) — policy-only apply, zero-change plan, scheduled test-secret deletion and remaining creation gates.
+- [Tenancy deletion](reference/tenancy-deletion.md), [member removal and ownership transfer](reference/organization-workflows.md) preserve employee status without reopening setup.
 - [Parent Vault cleanup after OCI termination](reference/tenancy-deletion.md#parent-vault-cleanup) — verified user removal, delayed whole-secret schedules and live qualification.
 - [Active import lifecycle parity](reference/tenancy-deletion.md#active-import-lifecycle-parity)
 - [Post-merge Vault policy qualification](how-to/laptop-oci-development.md#post-merge-vault-cleanup-policy-qualification) — verify the existing development grant in the protected Terraform plan.

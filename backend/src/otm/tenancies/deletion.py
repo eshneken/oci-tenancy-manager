@@ -1,10 +1,10 @@
 """Whole-child termination reuses admission and preserves every affected person's obligations."""
 
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import Field
-from sqlalchemy import select, update
+from sqlalchemy import update
 
 from otm.contracts import Contract
 from otm.organization.reviews import add_change
@@ -189,20 +189,8 @@ def publish_deletion(
     )
     for person_id in {a.person_id for a in intent.associations}:
         person = state.people[person_id]
-        remaining = connection.execute(
-            select(tenancy_membership.c.id).where(
-                tenancy_membership.c.workspace_id == state.workspace,
-                tenancy_membership.c.person_id == person_id,
-                tenancy_membership.c.status.in_(("active", "pending", "removing")),
-            )
-        ).first()
-        # A termination never offboards the employee or releases a parent-owned person lock.
-        control = state.controls[person_id]
-        needs_setup = (
-            remaining is None
-            and control["directory_status"] == "included"
-            and person.email in state.supplied
-        )
+        # Losing the last tenancy is not a directory arrival. Preserve any existing setup
+        # episode and leave a parent offboarding operation in control of its own lock.
         connection.execute(
             update(org_person)
             .where(
@@ -212,14 +200,7 @@ def publish_deletion(
                 == (getattr(intent, "oci_offboarding_parent", None) or identifier),
             )
             .values(
-                directory_status=control["directory_status"],
                 pending_operation_id=getattr(intent, "oci_offboarding_parent", None),
-                removed_capture_at=control["removed_capture_at"],
-                **(
-                    {"setup_required": True, "setup_episode_id": uuid4()}
-                    if needs_setup and not control["setup_required"]
-                    else {}
-                ),
             )
         )
         add_change(

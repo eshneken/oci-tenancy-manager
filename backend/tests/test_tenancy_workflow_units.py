@@ -624,7 +624,6 @@ def test_worker_binding_publication_and_verified_deletion(registry):
     with pytest.raises(LifecycleBlocked):
         worker._publish(connection, s, frozen, LifecycleCompletion(), op, NOW)
     connection.execute.assert_not_called()
-    connection.execute.return_value.first.return_value = (uuid4(),)
     worker._publish(connection, s, frozen, app.facade.apply(frozen), op, NOW)
     updates = [
         call.args[0].compile().params
@@ -636,7 +635,6 @@ def test_worker_binding_publication_and_verified_deletion(registry):
     row, link = attach(s, p)
     plan = app._plan(s, command(s, p, "delete_tenancy", tenancy_id=row["id"]), p)
     deleting = intent(s, app, p, action="delete_tenancy", associations=plan)
-    connection.execute.return_value.first.return_value = None
     with patch("otm.storage.managed_bindings.retire_bindings") as retired:
         worker._publish(connection, s, deleting, LifecycleCompletion(), op, NOW)
         retired.assert_called_once_with(connection, s.workspace, row["id"], op, NOW)
@@ -646,7 +644,13 @@ def test_worker_binding_publication_and_verified_deletion(registry):
         if getattr(call.args[0], "is_update", False)
     ]
     assert any(
-        values.get("directory_status") == "included" and values.get("setup_required")
+        "pending_operation_id" in values and values["pending_operation_id"] is None
+        for values in updates
+    )
+    assert all(
+        {"directory_status", "removed_capture_at", "setup_required", "setup_episode_id"}.isdisjoint(
+            values
+        )
         for values in updates
     )
     assert any(values.get("status") == "terminated" for values in updates)

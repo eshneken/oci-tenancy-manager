@@ -671,12 +671,76 @@ def test_feed_deployment(monkeypatch, environment):
         objects[0]["spec"]["type"] = "LoadBalancer" if index == 0 else "ClusterIP"
         if index == 1:
             objects[1]["metadata"]["labels"] = {}
-        objects[3]["spec"]["suspend"] = False
+        objects[3]["status"] = {"active": [{"name": "in-progress"}]}
         calls = Mock(side_effect=objects)
         monkeypatch.setattr(probe, "kube", calls)
         with pytest.raises(probe.ScopeError, match=code):
             probe.deploy_feed(*args)
         assert all(len(c.args) == 3 for c in calls.call_args_list)
+
+    # Toggling the installed release never creates a Job or patches the receiver.
+    objects = json.loads(json.dumps(applied))
+    for obj in objects:
+        obj["metadata"].update(resourceVersion="17", generation=2, uid="receiver")
+    objects[1]["status"] = dict(
+        observedGeneration=2, updatedReplicas=1, availableReplicas=1, replicas=1
+    )
+    clock = SimpleNamespace(tm_hour=1, tm_min=30)
+    monkeypatch.setattr(probe.time, "gmtime", lambda: clock)
+    for mode, suspended in (("enable", False), ("pause", True)):
+        calls = Mock(side_effect=[*objects, {"spec": {"suspend": suspended}}])
+        monkeypatch.setattr(probe, "kube", calls)
+        probe.deploy_feed(*args, schedule=mode)
+        assert calls.call_count == 5
+        assert calls.call_args.args[2].endswith("/cronjobs/test-org-connector")
+        assert calls.call_args.args[3:] == (
+            "PATCH",
+            [
+                dict(op="test", path="/metadata/resourceVersion", value="17"),
+                dict(op="replace", path="/spec/suspend", value=suspended),
+            ],
+        )
+        objects[3]["spec"]["suspend"] = suspended
+
+    # API defaults may be present, but executable drift must prevent every patch.
+    template = objects[3]["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    template["dnsPolicy"] = "ClusterFirst"
+    assert probe.feed_matches(cron, objects[3])
+    for fault, code in (
+        ("missing", "feed_not_installed"),
+        ("changed", "feed_changed"),
+        ("init", "feed_changed"),
+        ("command", "feed_changed"),
+        ("unready", "feed_unavailable"),
+        ("late", "feed_catchup"),
+    ):
+        live = json.loads(json.dumps(objects))
+        if fault == "missing":
+            live[3] = None
+        elif fault == "changed":
+            live[3]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"].append({})
+        elif fault == "init":
+            live[3]["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"] = [
+                {"name": "unexpected"}
+            ]
+        elif fault == "command":
+            pod = live[3]["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+            pod["containers"][0]["command"] = ["unexpected"]
+        elif fault == "unready":
+            live[1]["status"]["availableReplicas"] = 0
+        else:
+            clock.tm_hour, clock.tm_min = 3, 10
+        calls = Mock(side_effect=live)
+        monkeypatch.setattr(probe, "kube", calls)
+        with pytest.raises(probe.ScopeError, match=code):
+            probe.deploy_feed(*args, schedule="enable")
+        assert all(len(call.args) == 3 for call in calls.call_args_list)
+
+    objects[3]["spec"]["suspend"] = False
+    calls = Mock(side_effect=[*objects, objects[0], objects[1], objects[1], objects[2], objects[3]])
+    monkeypatch.setattr(probe, "kube", calls)
+    probe.deploy_feed(*args)
+    assert calls.call_args.args[4]["spec"]["suspend"] is False
 
 
 # Feed rollout must use the verified release, skip migrations and close runner admission.
@@ -724,6 +788,7 @@ def test_feed_dispatch_only(monkeypatch, tmp_path):
     report["source_sha"] = values["GITHUB_SHA"]
     probe.run(values)
     probe.deploy_feed.assert_called_once()
+    assert probe.deploy_feed.call_args.kwargs == {"schedule": "preserve"}
     assert probe.deploy_feed.call_args.args[2:] == (
         "ghcr.io/" + probe.REPOSITORY + "@" + report["image_digest"],
         CONFIG,

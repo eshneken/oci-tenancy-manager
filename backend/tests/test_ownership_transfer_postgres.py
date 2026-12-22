@@ -13,7 +13,7 @@ from otm.storage.admission import RequestConflict
 from otm.storage.organization import OrganizationConflict
 from otm.storage.tables import managed_object_binding, operation, operation_step, tenancy_membership
 from otm.tenancies.contracts import AssociationChoice
-from otm.tenancies.views import TenancyQuery
+from otm.tenancies.views import ReviewQuery, TenancyQuery
 
 pytestmark = pytest.mark.postgres
 __all__ = ["factors", "login_case", "organization_case", "workflow_case"]
@@ -36,6 +36,40 @@ def shared_pair(c):
     )
     c.worker.run(joined.operation_id)
     return old, new, child
+
+
+# Losing the final association leaves an existing employee eligible without replaying onboarding.
+@pytest.mark.parametrize("operation_name", ["remove_member", "transfer_owner"])
+def test_last_association_loss_does_not_restart_setup(workflow_case, operation_name):
+    c = workflow_case
+    owner, member, child = shared_pair(c)
+    transfer = operation_name == "transfer_owner"
+    departing = owner if transfer else member
+    options = (
+        {"recipient_person_id": member, "former_owner_disposition": "remove"} if transfer else {}
+    )
+    _, receipt = action(
+        c,
+        departing,
+        operation_name,
+        tenancy_id=child.id,
+        confirm_shared=True,
+        **options,
+    )
+    c.worker.run(receipt.operation_id)
+    detail = c.workflow.tenancy_detail(c.principal, child.id)
+    assert detail.tenancy.owner_person_id == (member if transfer else owner)
+    assert detail.tenancy.member_count == 1
+    for _ in range(2):
+        assert feed(c, example_records()).state == "published"
+        preview = c.workflow.preview(c.principal, departing)
+        assert preview.directory_status == "included" and preview.associations == ()
+        assert not any(
+            r.person_id == departing and r.kind == "TENANCY_SETUP_REVIEW"
+            for r in c.workflow.reviews(c.principal, ReviewQuery()).items
+        )
+    _, replacement = action(c, departing, "create_tenancy")
+    assert replacement.state == "queued"
 
 
 # Keep preserves both users' OCI IDs and former association; remove verifies exact retirement steps.

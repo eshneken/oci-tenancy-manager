@@ -232,9 +232,16 @@ def reconcile_reviews(
                 and has_valid_accountability(people_by_id.get(row["person_id"]), config)
             )
         ):
-            # Missing-manager warnings need a genuinely supplied profile before clearing.
+            # Retire a legacy boundary warning on publication only. Other managers
+            # still need a supplied row, even if nobody currently reports to them.
             if row["kind"] == "MANAGER_PROFILE_MISSING" and row["target"] not in supplied:
-                continue
+                if (
+                    configuration_only
+                    or row["target"] != config.policy.root_email
+                    or people[row["target"]].profile != "configured"
+                    or (row["kind"], row["target"]) in candidate.issues
+                ):
+                    continue
             connection.execute(
                 update(org_recommendation)
                 .where(

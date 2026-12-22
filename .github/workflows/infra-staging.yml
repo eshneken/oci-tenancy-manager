@@ -9,6 +9,11 @@ on:
         type: choice
         default: plan
         options: [plan, verify-exchange, verify-catalog, apply, deploy-probe, upgrade-probe, remove-probe, close-admission, bootstrap-database, deploy-application, deploy-feed]
+      feed_schedule:
+        description: For deploy-feed only. Preserve deploys the release. Enable or pause changes only the installed daily schedule.
+        type: choice
+        options: [preserve, enable, pause]
+        default: preserve
       database_build:
         description: Signed master release run for bootstrap or application deployment
         type: string
@@ -49,6 +54,7 @@ jobs:
     secrets: inherit
     with:
       operation: ${{ inputs.operation }}
+      feed_schedule: ${{ inputs.feed_schedule }}
       database_build: ${{ inputs.database_build }}
       database_fingerprint: ${{ inputs.database_fingerprint }}
       receipt: ${{ inputs.admission_receipt }}

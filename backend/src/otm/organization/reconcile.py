@@ -299,7 +299,16 @@ def prepare(
         # Some exports intentionally enumerate only the root's descendants. Exempt the
         # configured boundary alone; every other referenced manager still needs a row.
         missing_managers.discard(policy.root_email)
-    for address in sorted(missing_managers):
+    # Descendants-only exports use the configured root as a boundary. Do not flag
+    # that placeholder as a missing employee or count it as evidence for a census.
+    reportable_missing = missing_managers.copy()
+    if (
+        envelope.declared_completeness == Completeness.COMPLETE
+        and envelope.external_snapshot_id.startswith(("manual-v1:", "connector:"))
+        and people[policy.root_email].profile == "configured"
+    ):
+        reportable_missing.discard(policy.root_email)
+    for address in sorted(reportable_missing):
         diagnose("MANAGER_PROFILE_MISSING", address)
 
     paths: dict[str, tuple[str, ...]] = {policy.root_email: ()}
@@ -401,7 +410,7 @@ def prepare(
         people[address] = person.model_copy(update=updates)
 
     issues: set[tuple[str, str]] = override_issues | {
-        ("MANAGER_PROFILE_MISSING", a) for a in missing_managers
+        ("MANAGER_PROFILE_MISSING", a) for a in reportable_missing
     }
     # Validate every nomination independently of employee assignments and review suppression.
     from otm.organization.role_health import role_health

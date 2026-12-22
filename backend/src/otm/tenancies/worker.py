@@ -853,39 +853,29 @@ class OrganizationLifecycleWorker:
                     )
                     .values(pending_operation_id=None)
                 )
-        remaining = connection.execute(
-            select(tenancy_membership.c.id).where(
-                tenancy_membership.c.workspace_id == self.workspace,
-                tenancy_membership.c.person_id == intent.target.person_id,
-                tenancy_membership.c.status.in_(("active", "pending", "removing")),
-            )
-        ).first()
         person = state.people[intent.target.person_id]
-        control = state.controls[person.id]
-        status = control["directory_status"]
-        # Only explicit offboarding changes directory presence; association work never does.
+        # Association changes never signal an employee arrival. Only explicit offboarding
+        # needs to distinguish a retained association from a complete departure.
+        directory_changes = {}
         if intent.action == "offboard_person":
-            status = "offboarded" if remaining is None else "outside"
-        needs_setup = (
-            remaining is None
-            and status == "included"
-            and person.email in state.supplied
-            and not control["setup_required"]
-        )
+            remaining = connection.execute(
+                select(tenancy_membership.c.id).where(
+                    tenancy_membership.c.workspace_id == self.workspace,
+                    tenancy_membership.c.person_id == person.id,
+                    tenancy_membership.c.status.in_(("active", "pending", "removing")),
+                )
+            ).first()
+            directory_changes = {
+                "directory_status": "offboarded" if remaining is None else "outside",
+                "removed_capture_at": state.head.source_captured_at,
+            }
         connection.execute(
             update(org_person)
             .where(
                 org_person.c.workspace_id == self.workspace,
-                org_person.c.id == intent.target.person_id,
+                org_person.c.id == person.id,
             )
-            .values(
-                directory_status=status,
-                pending_operation_id=None,
-                removed_capture_at=state.head.source_captured_at
-                if intent.action == "offboard_person"
-                else control["removed_capture_at"],
-                **({"setup_required": True, "setup_episode_id": uuid4()} if needs_setup else {}),
-            )
+            .values(pending_operation_id=None, **directory_changes)
         )
         for recipient_id in {
             item.recipient_person_id for item in intent.associations if item.action == "transfer"
