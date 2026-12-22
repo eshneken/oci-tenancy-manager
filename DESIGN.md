@@ -292,20 +292,19 @@ mapping follows the authoritative implementation contracts. Static Audit History
 labels remain inert where no static destination exists; do not fabricate an audit page link.
 
 
-## Instance branding — Atlas, 30 October 2026
+## Instance branding
 
 OCI Tenancy Manager remains the internal product name; Python packages, database tables, API/header
 names and technical documentation retain OTM identifiers. Deployments may choose their public
 identity using `application.toml` `[branding]`: `display_name`, `logo_url`, and `icon_url`. This
-installation uses **Atlas**. The original Field Console layout and semantic colors are unchanged.
+installation uses **Forge**. The original Field Console layout and semantic colors are unchanged.
 
-Use the transparent horizontal wordmark on navy surfaces in sign-in and navigation. The compact
-cloud mark is the browser icon. Preserve natural aspect ratio; do not stretch/crop the artwork to
-fill a box. Display-name text is the accessible identity and the fallback if an image is missing;
-never rely on the raster wordmark alone. Browser titles use the configured name. Custom names
-remain text, never markup. Branding is deployment configuration, not an administrator/profile edit.
-The retired prototype’s historical walkthrough captures are reference artifacts,
-not another runtime instance requiring renaming.
+Forge uses the transparent hammer and live wordmark on sign-in and navigation. The hammer also
+serves as the browser icon. On desktop, the navy sidebar places navigation and the environment label
+above the decorative artwork. At narrow widths the existing navigation layout keeps actions
+reachable. Preserve the logo’s natural aspect ratio. The display name provides the accessible
+identity and text fallback. Browser titles use the configured name. Custom names render as plain
+text. Operators configure branding through application settings.
 
 [Branding configuration and asset guidance](docs/reference/application-settings.md#instance-branding)
 records validation, deployment and local update steps.

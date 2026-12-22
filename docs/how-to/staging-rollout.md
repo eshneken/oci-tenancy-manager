@@ -179,6 +179,8 @@ does not upload a local TOML or copy secrets from the operator's machine.
 - Keep review rendering held by default. Add an explicit protected activation path for the
   approved roles. Verify three API replicas on distinct workers and availability domains. Serve the packaged UI and
   trusted origin. Test readiness, drain, static assets, session persistence and replica loss.
+  [Verify Forge branding](hosted-startup.md#update-hosted-instance-branding) on the sign-in screen
+  and in the authenticated sidebar before accepting the Staging release.
 - Bootstrap the independent recovery administrator, pinned Vault MFA seed and audited access
   through a restricted procedure. Configure the separate staging SSO client, assignment group,
   callback, issuer, subject binding and session handling via the [SSO design](../engineering-design/26-administrator-sso.md).

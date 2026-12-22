@@ -544,17 +544,17 @@ def test_worker_lock_scope(notice):
 # A frozen HTTPS origin yields a usable operation link and blocks delivery after origin changes.
 def test_trusted_operation_link_and_origin_fence(notice):
     c = notice
-    intent = c.intent.model_copy(update={"application_origin": "https://atlas.example.test"})
+    intent = c.intent.model_copy(update={"application_origin": "https://forge.example.test"})
     data = intent.model_dump(mode="json")
     row = {**c.row, "intent": data, "intent_hash": canonical_hash(data)}
-    c.worker.application_origin = "https://atlas.example.test"
+    c.worker.application_origin = "https://forge.example.test"
     with (
         patch.object(c.worker, "_locked", return_value=(row, c.operation)),
         patch.object(c.worker, "_context_issue", return_value=None),
         patch("otm.notifications.worker.record_evidence"),
     ):
         envelope, _ = c.worker._prepare(row["id"])
-        assert f"https://atlas.example.test/operations/{c.operation['id']}" in envelope.body
+        assert f"https://forge.example.test/operations/{c.operation['id']}" in envelope.body
     p = context_patches(c)
     with p[0], p[1]:
         c.worker.application_origin = "https://other.example.test"
@@ -564,8 +564,8 @@ def test_trusted_operation_link_and_origin_fence(notice):
         )
     for origin in (
         "http://plain.example.test",
-        "https://atlas.example.test/redirect",
-        "https://user@atlas.example.test",
+        "https://forge.example.test/redirect",
+        "https://user@forge.example.test",
     ):
         with pytest.raises(ValidationError):
             NotificationIntent.model_validate_json(

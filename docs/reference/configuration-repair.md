@@ -101,10 +101,10 @@ missing tag definitions those defaults depend on. **Check now** captures fresh e
 child's home region. A provider 404 alone does not establish absence. An authorized inventory
 must cover the original slot and exclude both the old ID and a competing object. Denied,
 truncated or conflicting reads cannot authorize recreation. A same-name replacement remains
-outside Atlas ownership.
+outside Forge ownership.
 
 When a complete child inventory proves the managed namespace was deleted, OCI's cascade also
-establishes absence of its managed definitions. Atlas reads the compartment's tag-default
+establishes absence of its managed definitions. Forge reads the compartment's tag-default
 inventory once per check, identifies any surviving defaults by their original IDs and parents,
 and previews the full assigned tag configuration. Repair creates and verifies a replacement
 namespace first, then each assigned definition and its default. The worker activates the new
@@ -118,10 +118,10 @@ later delivery reconciles any acknowledged replacement ID and reuses verified bi
 resending creates. Unacknowledged default creates remain held for review.
 
 OCI can retain a default after its tag definition is deleted, including defaults that appear as
-Failed in the console and return 404 on direct lookup. Once Atlas confirms the definition is
+Failed in the console and return 404 on direct lookup. Once Forge confirms the definition is
 gone, the child inventory can identify the retained default by its original ID and parent.
 Repair verifies the new definition and checks the destination slot before creating a default
-with the assigned value. Atlas records the new bindings after readback. The old default stays
+with the assigned value. Forge records the new bindings after readback. The old default stays
 in OCI and continues to count toward the compartment limit until removed separately.
 
 A retired, owned tag definition with matching configuration is confirmed drift. Repair reactivates
@@ -130,9 +130,9 @@ recreating missing dependent defaults. The tag definition retains its OCI ID. Re
 one preflight GET, at most one update and one readback on the normal path. The verified readback
 also covers the parent for default creation and the final tag observation in the same delivery.
 
-An owned retired namespace is also repairable. Atlas reactivates the namespace and verifies it
+An owned retired namespace is also repairable. Forge reactivates the namespace and verifies it
 is active before individually reactivating the reviewed retired definitions. Existing matching
-defaults keep their bindings. OCI's namespace update has no If-Match option. Atlas compares
+defaults keep their bindings. OCI's namespace update has no If-Match option. Forge compares
 the reviewed ETag during the final preflight, changes only the retirement flag on the exact
 namespace ID, and independently verifies the result before proceeding. OCI can accept a concurrent
 change after the namespace preflight.

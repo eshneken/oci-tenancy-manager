@@ -79,7 +79,7 @@ def test_local_factory_lifespan(tmp_path, monkeypatch):
     public.mkdir()
     (public / "assets").mkdir()
     (public / "branding-assets").mkdir()
-    for name in ("atlas-wordmark.png", "atlas-icon.png"):
+    for name in ("forge-hammer.png", "forge-sidebar.png"):
         (public / "branding-assets" / name).write_bytes(b"synthetic raster fixture")
     (public / "index.html").write_text("<main>OTM</main>")
     custody.mkdir(mode=0o700)
@@ -94,7 +94,7 @@ def test_local_factory_lifespan(tmp_path, monkeypatch):
         app = local_server.create_local_application()
         with TestClient(app, base_url="https://localhost:8443") as client:
             assert client.get("/login").status_code == 200
-            assert client.get("/api/branding").json()["display_name"] == "Atlas"
+            assert client.get("/api/branding").json()["display_name"] == "Alchemy Forge"
             assert client.get("/api/administrators").status_code == 401
         assert engine.dispose.call_count == 1
 
@@ -173,7 +173,7 @@ def test_isolated_oci_factory(tmp_path, monkeypatch, laptop_oidc_binding, corpor
     public.mkdir()
     (public / "assets").mkdir()
     (public / "branding-assets").mkdir()
-    for name in ("atlas-wordmark.png", "atlas-icon.png"):
+    for name in ("forge-hammer.png", "forge-sidebar.png"):
         (public / "branding-assets" / name).write_bytes(b"synthetic raster fixture")
     (public / "index.html").write_text("<main>OTM</main>")
     for key, value in {

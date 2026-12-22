@@ -15,7 +15,7 @@ network renderer has 100% line/branch coverage. Documentation links, publication
 inline-purpose checks, formatting and lint pass. Independent security and documentation reviews
 report no material findings. These are source/offline results, not hosted or live-OCI evidence.
 No UI/DB workflow changed; complete PostgreSQL/browser and other required milestone gates must
-still pass before opening the combined milestone PR. No saved Atlas snapshot was republished.
+still pass before opening the combined milestone PR. No saved Forge snapshot was republished.
 
 ## Layout and boundaries
 

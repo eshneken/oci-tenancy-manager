@@ -1,4 +1,4 @@
-# How to demonstrate Atlas to stakeholders
+# How to demonstrate Forge to stakeholders
 
 10 November 2026 · Presenter script · About 30 minutes, with a 12-minute route below
 
@@ -43,7 +43,7 @@ In **Application Settings → Organization Mapping**, configure this synthetic o
 
 Preview and apply the mapping, then upload [01-baseline](stakeholder-demo-01-baseline.csv).
 The three supplied CSVs were authored as synthetic examples, not derived from a private HR export.
-The baseline contains nine employee rows. Atlas assigns receipt time. For this exercise,
+The baseline contains nine employee rows. Forge assigns receipt time. For this exercise,
 use a synthetic authoritative source with `census_contract_confirmed` and `manual_receipt_census`
 enabled. The first census establishes a baseline and creates no new-hire reviews.
 
@@ -85,7 +85,7 @@ actions. After an uncertain response, inspect the recorded operation before star
 **Do:** Open Organization. Search Casey, then clear the filter. Point out direct manager, accountable
 leader, industry segment and tenancy association. Briefly open Organization Mapping read-only.
 
-**Say:** “The directory tells us who is here and who is accountable for them. Atlas keeps that separate
+**Say:** “The directory tells us who is here and who is accountable for them. Forge keeps that separate
 from which tenancies exist. Mappings are configurable as the organization changes.”
 
 **Show:** Casey is in Engineering and still owns `democasey`. Do not spend time on every column or setting.
@@ -124,7 +124,7 @@ activation/bootstrap is an administrator handoff. For this local demo use **Use 
 then **Verify handoff**. Review discovered target/access and exact temporary-account cleanup, check
 the required acknowledgments and choose **Start setup**. Follow progress until verified completion.
 
-**Say:** “Acceptance records durable work; it does not pretend setup is finished. Atlas verifies
+**Say:** “Acceptance records durable work; it does not pretend setup is finished. Forge verifies
 replacement access and the assigned configuration before retiring the exact temporary access.”
 
 **Show:** Sam's tenancy detail, owner, selected/verified baseline and permanent automation/recovery users.

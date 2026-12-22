@@ -16,7 +16,7 @@ class ImportInvitation(Contract):
     recipient_invitation_id: Text | None = None
 
 
-# A denied inventory on the configured parent scope means Atlas cannot check invitations.
+# A denied inventory on the configured parent scope means Forge cannot check invitations.
 class ImportInvitationAccessRequired(ValueError):
     pass
 

@@ -46,7 +46,7 @@ also removes its anonymous volumes. Reports and logs stay in the local artifact 
 
 Shared, digest-pinned upstream images remain available for subsequent runs. A Docker daemon
 outage or a forced process kill can prevent cleanup. Inspect any leftovers on the Docker context
-that ran the test and confirm their ownership before removing them. Atlas uses a separate
+that ran the test and confirm their ownership before removing them. Forge uses a separate
 container and persistent database volume.
 
 Security qualification also requires locked dependency audits, image checks and independent

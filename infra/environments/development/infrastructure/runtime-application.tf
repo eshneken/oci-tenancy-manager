@@ -52,7 +52,7 @@ resource "oci_identity_policy" "runtime_application" {
     "${local.local_application_subject} to use groups in tenancy",
     "${local.local_application_subject} to use users in tenancy",
     ], var.application_create_federated_users ? [
-    # IAM restricts the domain and operation. Atlas enforces federation and suppresses notifications.
+    # IAM restricts the domain and operation. Forge enforces federation and suppresses notifications.
     "${local.local_application_subject} to manage users in tenancy where all {target.resource.domain.name = 'Default', request.operation = 'CreateUser'}",
     ] : [], [
     "${local.local_application_subject} to inspect organizations-entity in tenancy",

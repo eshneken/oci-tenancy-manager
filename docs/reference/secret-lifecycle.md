@@ -172,7 +172,7 @@ SQL current-reference or retirement-proof projection is retained for this policy
 
 All live-only cases remain Pending in the
 [manual test manifest](../how-to/real-oci-test-manifest.md#secret-version-retention-and-cleanup).
-No running Atlas, saved credentials, database schema or live OCI resource changes are part of this
+No running Forge, saved credentials, database schema or live OCI resource changes are part of this
 source simplification. Complete milestone validation remains required before a PR.
 
 

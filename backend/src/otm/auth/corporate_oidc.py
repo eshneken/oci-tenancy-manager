@@ -1,4 +1,4 @@
-"""Server-side proof primitives for the Atlas Oracle OIDC pilot."""
+"""Server-side proof primitives for the Forge Oracle OIDC pilot."""
 
 import base64
 import hashlib
@@ -16,11 +16,11 @@ CALLBACK_PATH = "/api/auth/sso/callback"
 PKCE_S256 = "S256"
 
 
-# Pin HTTPS provider origin, wire issuer and app identity independently of the Atlas namespace.
+# Pin HTTPS provider origin, wire issuer and app identity independently of the Forge namespace.
 class OracleOidcBinding(Contract):
     # Canonical HTTPS origin of the provider endpoints, up to 256 characters.
     provider_origin: HttpsOrigin
-    # Canonical HTTPS origin of Atlas, up to 256 characters, used to derive the exact callback.
+    # Canonical HTTPS origin of Forge, up to 256 characters, used to derive the exact callback.
     installation_origin: HttpsOrigin
     # Exact qualified HTTPS issuer, 1–256 characters, preserving the provider's trailing slash.
     wire_issuer: Text

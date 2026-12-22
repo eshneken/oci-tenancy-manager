@@ -21,12 +21,12 @@ MAX_BUNDLE = 64 * 1024 * 1024
 MAX_LOG = 16 * 1024 * 1024
 HASH = re.compile(r"[0-9a-f]{64}")
 NUMBER = re.compile(r"[1-9][0-9]{0,19}")
-ATLAS_APP_ADDRESS = "module.atlas_sso.oci_identity_domains_app.atlas_sso"
-ATLAS_GRANT_ADDRESS = "module.atlas_sso.oci_identity_domains_grant.atlas_assignment"
-ATLAS_GROUP_ADDRESS = "module.atlas_sso.oci_identity_group.users"
-ATLAS_GROUP_READ = "module.atlas_sso.data.oci_identity_domains_groups.atlas_users"
+SSO_APP_ADDRESS = "module.atlas_sso.oci_identity_domains_app.atlas_sso"
+SSO_GRANT_ADDRESS = "module.atlas_sso.oci_identity_domains_grant.atlas_assignment"
+SSO_GROUP_ADDRESS = "module.atlas_sso.oci_identity_group.users"
+SSO_GROUP_READ = "module.atlas_sso.data.oci_identity_domains_groups.atlas_users"
 SCIM_GUID = re.compile(r"[0-9a-f]{32}")
-ATLAS_APP_ATTRIBUTES = (
+SSO_APP_ATTRIBUTES = (
     "id,ocid,name,displayName,description,schemas,basedOnTemplate,active,allowAccessControl,"
     "isLoginTarget,loginMechanism,isOAuthClient,isOAuthResource,allowedGrants,clientType,"
     "redirectUris,trustScope,signonPolicy,idpPolicy"
@@ -431,7 +431,7 @@ def _all_known(mask):
 def _reviewed_activation_grant(plan, grant, app, configuration):
     change = grant["change"]
     if (
-        grant.get("address") != ATLAS_GRANT_ADDRESS
+        grant.get("address") != SSO_GRANT_ADDRESS
         or grant.get("type") != "oci_identity_domains_grant"
         or grant.get("provider_name") != "registry.terraform.io/oracle/oci"
         or change["actions"] != ["create"]
@@ -444,20 +444,20 @@ def _reviewed_activation_grant(plan, grant, app, configuration):
             for item in configuration
             if item["address"] == "oci_identity_domains_grant.atlas_assignment"
         ]
-        (atlas_state,) = [
+        (sso_state,) = [
             item
             for item in plan["prior_state"]["values"]["root_module"]["child_modules"]
             if item["address"] == "module.atlas_sso"
         ]
         (lookup,) = [
             item["values"]
-            for item in atlas_state["resources"]
-            if item["address"] == ATLAS_GROUP_READ and item["mode"] == "data"
+            for item in sso_state["resources"]
+            if item["address"] == SSO_GROUP_READ and item["mode"] == "data"
         ]
         (native_group,) = [
             item["change"]["after"]
             for item in plan["resource_changes"]
-            if item.get("address") == ATLAS_GROUP_ADDRESS and item["mode"] == "managed"
+            if item.get("address") == SSO_GROUP_ADDRESS and item["mode"] == "managed"
         ]
         (group,) = lookup["groups"]
         group_ocid = native_group["id"]
@@ -559,7 +559,7 @@ def _reviewed_development_app(plan, app, identity_domain_url):
     actions = change["actions"]
     activation = actions == ["update"]
     if (
-        app.get("address") != ATLAS_APP_ADDRESS
+        app.get("address") != SSO_APP_ADDRESS
         or app.get("mode") != "managed"
         or app.get("provider_name") != "registry.terraform.io/oracle/oci"
         or actions not in (["create"], ["update"])
@@ -572,7 +572,7 @@ def _reviewed_development_app(plan, app, identity_domain_url):
         "active": activation,
         "allow_access_control": True,
         "allowed_grants": ["authorization_code"],
-        "attributes": ATLAS_APP_ATTRIBUTES,
+        "attributes": SSO_APP_ATTRIBUTES,
         "client_type": "confidential",
         "description": "Corporate single sign-on for OCI Tenancy Manager.",
         "display_name": "otm-sso-development",

@@ -50,6 +50,6 @@
 - This is a local checkpoint; no GitHub push or hosted CI result is claimed. Actual OCI readback,
   identity/access changes and provider calculation delays remain separate live qualification.
 
-Reload main Atlas, refresh costs/users once if no compatible observation exists, then navigate
+Reload the main preview, refresh costs/users once if no compatible observation exists, then navigate
 away/back or add a disposable shared member. Saved results retain their original dates until a
 new explicit refresh replaces them or their actual source changes. Normal age rules still apply.

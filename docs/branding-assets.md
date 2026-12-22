@@ -1,24 +1,20 @@
-# Atlas branding assets
+# Alchemy Forge branding assets
 
-30 October 2026. [Instance branding settings](reference/application-settings.md#instance-branding)
-keep this deployment's public identity separate from internal OTM identifiers.
+[Instance branding settings](reference/application-settings.md#instance-branding) keep the Forge
+instance identity separate from OTM package names, tables, CLI commands and OCI resource identifiers.
+Existing Terraform addresses, protected deployment inputs and local API profile names are
+retained for compatibility.
 
-| App asset | Source and preparation |
+| App asset | Source and purpose |
 | --- | --- |
-| [Horizontal wordmark](../frontend/public/branding-assets/atlas-wordmark.png) | User-provided `atlas.png`; transparent crop and resize to640×175PNG; navy sign-in/sidebar. |
-| [Compact browser icon](../frontend/public/branding-assets/atlas-icon.png) | User-provided `atlas extended.png`; transparent crop and resize to256×137PNG; browser icon. |
+| [Forge hammer](../frontend/public/branding-assets/forge-hammer.png) | User-supplied 256 × 256 PNG; configured as both `logo_url` and `icon_url`. Public logo/favicon artwork. |
+| [Forge sidebar artwork](../frontend/public/branding-assets/forge-sidebar.png) | Packaged artwork used only within the Forge sidebar lockup. It is separate from the generic instance-branding settings. |
 
-The supplied colors, lettering and texture are retained. Alpha transparency is preserved; the
-background shown behind the mark is the app's navy surface. No recoloring or new logo concept
-was needed. Original files remain privately preserved in `reference/branding/atlas-originals/`.
-The asset directory is public and contains only reviewed raster artwork, not documentation or
-private source files. PNG filenames are stable; deployment configuration chooses the assets.
+The sidebar artwork is scoped to the Forge lockup; it must not change other instances' presentation.
+The configured display name supplies accessible identity and text fallback. Public image settings
+continue to accept reviewed same-origin raster paths only. No private org data, contacts, credentials
+or original private capture files belong in the asset directory.
 
-The image-generation skill was used in built-in edit/generate mode to explore smoother alternatives.
-The prompt asked to preserve the cloud/circuit/red-oval identity and exact Atlas white wordmark,
-remove speckling and use a transparent background. Those candidates did not materially improve
-the supplied artwork and were not selected; the final assets are resized supplied originals.
-Mechanical crop/downscale used macOS image tools. No Python image editing was used.
-
-Validated responsive captures at1280,390and320pixels cover sign-in and authenticated navigation.
-The configured display name supplies accessible image text and plain-text fallback.
+The [application screenshots](screenshots/README.md) show the Forge branding in the simulator
+using a disposable database and synthetic data. Deployments configured with the earlier logo and
+favicon can still load those assets at their original paths.

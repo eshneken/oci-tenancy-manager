@@ -146,8 +146,8 @@ def test_verified_release_is_integrity_only(tmp_path, monkeypatch):
         ("id", True),
         ("run_attempt", 2),
         ("run_attempt", True),
-        ("repository", {"full_name": "fork/atlas"}),
-        ("head_repository", {"full_name": "fork/atlas"}),
+        ("repository", {"full_name": "fork/forge"}),
+        ("head_repository", {"full_name": "fork/forge"}),
         ("head_sha", "f" * 40),
         ("head_branch", "feature"),
         ("event", "push"),
@@ -277,9 +277,9 @@ def test_archive_scope_and_schema(tmp_path, fault):
     [
         ("--evil", 2),
         ("example/..", 2),
-        ("example/atlas", 0),
-        ("example/atlas", True),
-        ("example/atlas", "2"),
+        ("example/forge", 0),
+        ("example/forge", True),
+        ("example/forge", "2"),
     ],
 )
 def test_invalid_selectors(tmp_path, repository, run_id):
@@ -292,7 +292,7 @@ def test_invalid_selectors(tmp_path, repository, run_id):
 def test_cli_version_gate(tmp_path, monkeypatch, version):
     monkeypatch.setattr(verify, "gh", lambda _: version)
     with pytest.raises(ValueError, match="CLI_UPGRADE_REQUIRED"):
-        verify.verify_release(tmp_path, repository="example/atlas", run_id=2)
+        verify.verify_release(tmp_path, repository="example/forge", run_id=2)
 
 
 # Ambiguous keys and oversized/nonregular public files cannot enter metadata processing.
@@ -436,8 +436,8 @@ def test_native_download_and_verify(tmp_path, monkeypatch, capsys):
         ("event", "pull_request"),
         ("path", ".github/workflows/untrusted.yml"),
         ("head_branch", "feature"),
-        ("repository", {"full_name": "fork/atlas"}),
-        ("head_repository", {"full_name": "fork/atlas"}),
+        ("repository", {"full_name": "fork/forge"}),
+        ("head_repository", {"full_name": "fork/forge"}),
         ("head_sha", "../bad"),
         ("head_sha", None),
         ("run_attempt", 0),
@@ -458,7 +458,7 @@ def test_download_refuses_untrusted_run(tmp_path, monkeypatch, field, value):
 
     monkeypatch.setattr(verify, "gh", metadata)
     with pytest.raises(ValueError, match="RELEASE_BUILD_UNTRUSTED"):
-        verify.verify_run(repository="example/atlas", run_id=2)
+        verify.verify_run(repository="example/forge", run_id=2)
     assert not any(call[:2] == ["run", "download"] for call in calls)
 
 

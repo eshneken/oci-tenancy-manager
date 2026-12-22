@@ -1204,7 +1204,7 @@ a second history store.
 `branding.display_name`, `branding.logo_url` and `branding.icon_url` are nonsecret process-loaded
 application TOML settings, not organization or tenancy-baseline fields. A closed public projection
 serves them for sign-in/navigation/browser identity. They add no table, column or migration; all
-`otm_` identifiers remain unchanged when a deployment displays **Atlas**.
+`otm_` identifiers remain unchanged when a deployment displays **Forge**.
 
 
 ## Audit export and date-filter implementation

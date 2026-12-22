@@ -114,7 +114,7 @@ class SqlAdministratorStore:
         except Exception:
             raise AdministratorFailure(503, "ADMINISTRATOR_SERVICE_UNAVAILABLE") from None
 
-    # Serialize membership writes and local grant transitions in the same Atlas workspace.
+    # Serialize membership writes and local grant transitions in the same Forge workspace.
     def lock_administration(self, connection: Connection, workspace: str):
         require_transaction(connection)
         anchor = connection.execute(

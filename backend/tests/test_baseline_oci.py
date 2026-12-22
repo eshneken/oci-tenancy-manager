@@ -128,7 +128,7 @@ def test_oci_publication_rejects_dynamic_tag_values(value):
     )
 
 
-# Only documented Oracle templates pass unchanged; Atlas neither expands nor samples principals.
+# Only documented Oracle templates pass unchanged; Forge neither expands nor samples principals.
 @pytest.mark.parametrize(
     "value",
     [

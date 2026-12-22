@@ -8,7 +8,7 @@
 ## Choose the installation deliberately
 
 Use a dedicated synthetic test installation for workflow review. The saved main instance is usually
-on 8443 and Atlas Test on 8444, but a port is not proof that its data is disposable. Confirm the
+on 8443 and Forge Test on 8444, but a port is not proof that its data is disposable. Confirm the
 installation/workspace before submitting anything. Preserve all existing data, baselines, accepted
 pins, credentials and history. This runbook authorizes no reset, direct SQL edits, OCI action,
 credential extraction or publication. Sign in privately with an existing enrolled administrator.
@@ -186,11 +186,11 @@ contacts, screenshots and raw cloud responses in approved private evidence stora
 | Source changes after preview or while queued | Changed assignment, scope or retained binding blocks stale authorization; refresh/review is required. No cross-tenancy write or name-based adoption. | Pending |
 | Delete the managed policy, quota, or budget | Run Check now. Select the Missing category and repair it. Confirm the new OCID, effective assigned values, and a matching check against the new binding. Repeat with accepted overrides. | Pending |
 | Delete a tag default and its parent tag definition | Keep the managed namespace. Run Check now and repair Tag defaults. Verify the definition is created first and the default references its new OCID. Check again and confirm the new bindings and configured default value. | Pending |
-| Delete a managed tag definition and leave its default | Wait for deletion to finish. Run Check now and preview Tag defaults. Check that Atlas identifies the old reference, then creates a new definition and default without changing the old default. Verify the active bindings and rerun Check now. | Pending |
+| Delete a managed tag definition and leave its default | Wait for deletion to finish. Run Check now and preview Tag defaults. Check that Forge identifies the old reference, then creates a new definition and default without changing the old default. Verify the active bindings and rerun Check now. | Pending |
 | Remove a managed tag default and retire its definition | Run Check now and repair Tag defaults. Verify the definition is reactivated at its original OCID before the missing default is recreated. | Pending |
 | Retire the managed namespace | Run Check now and repair Tag defaults. Verify the namespace is reactivated first, then each retired managed definition. Confirm the existing namespace, definition and default IDs are retained and a new check reports Matching. | Pending |
 | Delete the managed namespace and leave its defaults | Wait for deletion to finish. Verify Check now previews the missing namespace, definitions and retained defaults. Repair and verify the new namespace, its definitions and defaults by exact IDs. Rerun Check now and verify Matching. | Pending |
-| Same-name substitute after deletion | The check cannot authorize a repair for the competing object. If the conflict appears after preview, dispatch rechecks the slot and leaves the substitute outside Atlas ownership. | Pending |
+| Same-name substitute after deletion | The check cannot authorize a repair for the competing object. If the conflict appears after preview, dispatch rechecks the slot and leaves the substitute outside Forge ownership. | Pending |
 | Partial write or readback/permission failure | Findings stay open until qualified verification; known effects and unknown outcomes are distinguished. Retry/reconciliation must not blindly repeat ambiguous OCI writes. | Pending |
 | Duplicate request/delivery and overlapping old check | No duplicate logical repair; stale checks cannot overwrite current verification. Qualify real network timing and eventual consistency rather than assuming local transaction behavior. | Pending |
 | Owner-created objects and unrelated resources | They remain unchanged. Check any protected automation policies/access separately after configuration repair. | Pending |

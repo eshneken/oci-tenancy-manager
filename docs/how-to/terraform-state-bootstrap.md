@@ -122,12 +122,12 @@ uses its own root policy. Production controls its own opt-in independently.
 
 Oracle documents application management for members of a group granted `manage domains`.
 That documentation does not establish equivalent authorization for an exchanged Resource Principal
-Session Token. The candidate permission is domain-wide and can affect applications beyond Atlas.
+Session Token. The candidate permission is domain-wide and can affect applications beyond Forge.
 Oracle also lists native domain lifecycle privileges under `manage domains`. Review the exact
 effective scope, including domain lifecycle operations, unrelated apps, the GitHub exchange client,
 and upstream federation, before any live opt-in. Verify the required SCIM reads and operations with
 the actual workflow principal. The saved-plan consumer independently gates the
-[bounded development App activation](laptop-oci-development.md#development-atlas-browser-client-activation).
+[bounded development App activation](laptop-oci-development.md#development-forge-browser-client-activation).
 [Oracle application management](https://docs.oracle.com/en-us/iaas/Content/Identity/applications/overview.htm) ·
 [OCI IAM policy variables and permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/iampolicyreference.htm) ·
 [Identity Domains AppRole permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/api-getstarted/RequiredRolePerEndpointExt.htm)
@@ -152,7 +152,7 @@ When OCI tenancy onboarding is enabled, development preserves its existing
 `manage secret-family` grant in the exact application Vault. Hosted policies grant their
 worker identity `SECRET_DELETE` for `ScheduleSecretDeletion`, and `SECRET_UPDATE` plus
 `SECRET_VERSION_DELETE` for `ScheduleSecretVersionDeletion`. The grants target the
-automation and recovery names in that environment's application Vault. Atlas independently
+automation and recovery names in that environment's application Vault. Forge independently
 checks the exact child and secret bindings. [Parent Vault cleanup](../reference/tenancy-deletion.md#parent-vault-cleanup)
 
 #### Development runtime policy migration
@@ -160,7 +160,7 @@ checks the exact child and secret bindings. [Parent Vault cleanup](../reference/
 Use an approved operator plan for the state handoff. Record the immutable OCI policy OCID, exact
 name, root compartment and existing statements. Set `application_create_federated_users` in the
 private infrastructure inputs to preserve the existing authorization. It defaults to false.
-The optional statement restricts `CreateUser` to Default. Atlas separately enforces federated
+The optional statement restricts `CreateUser` to Default. Forge separately enforces federated
 accounts, notification suppression and its private `create_users` switch.
 
 1. Release the old bootstrap address `oci_identity_policy.local_app[0]` through its state-only
@@ -222,7 +222,7 @@ Obtain approval before applying later policy or ownership changes.
 
 The activation and follow-up used an **Application Administrator** domain role assigned to
 the dynamic group that matched the exact development GitHub exchange principal. This domain
-role can manage apps beyond Atlas. The development group and role remain in place for
+role can manage apps beyond Forge. The development group and role remain in place for
 operational plans after restoring the role re-established `GetCondition` access. Manage
 the binding through the [operator bootstrap adoption](#named-development-workflow-subject).
 Once adopted, retire a role or group only through

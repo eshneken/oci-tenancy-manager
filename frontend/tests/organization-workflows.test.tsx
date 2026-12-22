@@ -1654,7 +1654,7 @@ it("identifies an OCI registry before its first child", async()=>{
   expect(screen.queryByText(/OCI lifecycle execution is simulated locally/)).toBeNull();
   expect(screen.queryByRole("button",{name:"Refresh all data"})).toBeNull();
   await screen.findByText(/No tenancies/);
-  expect(screen.queryByText(/This registry contains tenancies added through Atlas/)).toBeNull();
+  expect(screen.queryByText(/This registry contains tenancies added through Forge/)).toBeNull();
   expect(screen.queryByText(/OCI lifecycle execution is simulated locally/)).toBeNull();
   expect(screen.queryByRole("button",{name:"Refresh all data"})).toBeNull();
 });

@@ -7,7 +7,7 @@ The Milestone 3 staging release runs the migration Job and three API replicas. T
 Compare the [staging template](../../backend/config/staging.application.toml) or
 [production template](../../backend/config/production.application.toml) with the private
 render for that environment. Only the templates belong in Git. The application image
-ships with generic defaults. The deployment explicitly selects the mounted file.
+packages its public branding assets. The deployment explicitly selects the mounted settings file.
 
 1. Check the OCI tenancy, region, OKE workload identity, local recovery workspace and
    issuer. Match the public HTTPS origin to the gateway and the sign-in callback.
@@ -23,6 +23,23 @@ ships with generic defaults. The deployment explicitly selects the mounted file.
    leaves the binding unchanged. For a settings change, drain the API first, retain
    the prior binding privately for rollback, replace the exact environment's binding,
    and restart all replicas. Verify readiness and sign-in before reopening traffic.
+
+### Update hosted instance branding
+
+The Staging and Production templates configure Alchemy Forge. If a previously reviewed settings
+file omits `[branding]`, the hosted API uses Forge when the release includes the Forge hammer asset.
+An explicit `[branding]` block takes precedence, including a text-only configuration. The release
+image packages the hammer for the sign-in logo and browser icon, along with the sidebar artwork.
+
+After the merge produces a signed application release, use the protected Staging
+`deploy-application` workflow with that release. The existing settings file can be reused if it
+omits `[branding]`. For a site-specific override, provision a fresh immutable settings revision.
+Follow the [Staging rollout runbook](staging-rollout.md).
+
+After rollout, check the public `/api/branding` response for the environment and display name.
+Open the sign-in screen to check the lockup and browser icon. After signing in, check the
+sidebar artwork and the environment label. Qualify Staging before promoting the same image
+digest to Production with its own reviewed binding and release approval.
 
 ## Explicit settings and dependencies
 
@@ -260,7 +277,7 @@ resources plus its invalid-field negative control. Ruff, inline-purpose, Bandit,
 publication and credential checks passed. Independent documentation/security reviews completed;
 stale implementation-status wording and the CLI example were corrected. No UI was changed, so
 no UI review was required. The full integration/Playwright suite remains a milestone/PR gate, not
-a result claimed by this source checkpoint. Saved Atlas 8443 was not updated.
+a result claimed by this source checkpoint. Saved Forge 8443 was not updated.
 
 ## OCI client startup
 

@@ -35,7 +35,7 @@ variable "corporate_idp_id" {
 
 # Development and staging share a domain, so each environment has distinct policy names.
 variable "environment" {
-  description = "Atlas environment whose client will bind these policies."
+  description = "Forge environment whose client will bind these policies."
   type        = string
   nullable    = false
 
@@ -125,7 +125,7 @@ resource "oci_identity_domains_rule" "atlas" {
   }
 }
 
-# The caller attaches this policy only to its own Atlas App.
+# The caller attaches this policy only to its own Forge App.
 resource "oci_identity_domains_policy" "idp" {
   idcs_endpoint = var.identity_domain_url
   schemas       = ["urn:ietf:params:scim:schemas:oracle:idcs:Policy"]
@@ -167,11 +167,11 @@ resource "oci_identity_domains_policy" "signon" {
 }
 
 output "idp_policy_id" {
-  description = "SCIM identifier for the Atlas client identity-provider policy binding."
+  description = "SCIM identifier for the Forge client identity-provider policy binding."
   value       = oci_identity_domains_policy.idp.id
 }
 
 output "signon_policy_id" {
-  description = "SCIM identifier for the Atlas client sign-on policy binding."
+  description = "SCIM identifier for the Forge client sign-on policy binding."
   value       = oci_identity_domains_policy.signon.id
 }

@@ -21,7 +21,7 @@ the earlier477-test result does not qualify this later work. A later fresh integ
 
 Importing a shared child must bind its existing owner and selected members without creating
 replacement human accounts, changing their credentials or reassigning resource compartments.
-An Atlas owner/member role describes accountability, independently of existing OCI privileges.
+An Forge owner/member role describes accountability, independently of existing OCI privileges.
 
 ## Bounded implementation
 
@@ -36,7 +36,7 @@ New shared imports opt into this contract at admission. After bootstrap inspecti
 provider inventory supplies identities and existing scopes. The administrator maps selected accounts
 to current eligible organization people, including exactly the chosen owner, reviews broad/root
 privileges, and explicitly approves adopting those grants for lifecycle management. Unselected
-accounts remain preserved and outside Atlas management. No name/email match alone grants adoption.
+accounts remain preserved and outside Forge management. No name/email match alone grants adoption.
 Multiple members can share root or the same existing compartment; multiple scopes are supported.
 
 Acceptance rechecks current authority, exact operation revision, inventory fingerprint, domain/child,
@@ -91,8 +91,8 @@ introduced by this slice.
 
 ## Removal and drift
 
-Explicit adoption transfers full identity-lifecycle management to Atlas. Adopted identities follow
-the SAME checks, transfer and offboarding/user-deletion rules as Atlas-created identities. There is
+Explicit adoption transfers full identity-lifecycle management to Forge. Adopted identities follow
+the SAME checks, transfer and offboarding/user-deletion rules as Forge-created identities. There is
 no preserve-imported-account operating mode. Import approval must explain that later explicit
 removal can remove the user and their memberships; adoption itself never resets credentials or
 changes existing permissions. Preserve provenance for audit, not as a weaker lifecycle authority.
@@ -106,7 +106,7 @@ perform reads outside database locks and recheck context before publication. Mis
 groups/roles/scope/policy fingerprints and newly discovered unmanaged identities are distinct findings.
 Denied/incomplete reads are Unable to verify, never Missing/Matching; read-only checks do not repair.
 Record initial unselected users as explicitly unmanaged rather than reporting their mere preservation
-as a newly introduced user. New normal Atlas members remain distinguishable from unmanaged additions.
+as a newly introduced user. New normal Forge members remain distinguishable from unmanaged additions.
 
 The **Current members** table is the operator's entry point for managing adopted accounts.
 The separate **Adopted member access** panel was removed from the current UI source.

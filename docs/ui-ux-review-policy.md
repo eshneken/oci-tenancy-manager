@@ -19,7 +19,7 @@ interaction patterns change. Keep production findings and verification evidence 
   Console/network/MFA test attestations, laptop-specific behavior and engineering qualification
   instructions. Alert the main agent immediately when any appears or recurs. Keep qualification
   procedures in operator/testing documentation and preserve approved production labels.
-- Actively look for Atlas-only implementation procedures and background step lists throughout the
+- Actively look for Forge-only implementation procedures and background step lists throughout the
   affected flow, including existing copy and collapsed help panels. Keep these explanations in
   documentation. Preserve actions the user can take, essential consequences they must understand,
   meaningful status and available recovery actions. Alert the main agent as soon as any such copy

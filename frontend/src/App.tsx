@@ -2,7 +2,7 @@ import { ConfigurationDrift } from "./ConfigurationDrift";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
-import { Brand, EnvironmentLabel, useBranding } from "./Branding";
+import { Brand, EnvironmentLabel, isForgeBranding, useBranding } from "./Branding";
 import { SignIn } from "./SignIn";
 import { Administrators } from "./Administrators";
 import { AuditHistory } from "./AuditHistory";
@@ -176,7 +176,7 @@ export function App() {
     return <main className="session-status" role="status">Opening tenancies…</main>;
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <aside className={isForgeBranding(branding) ? "sidebar sidebar-forge" : "sidebar"}>
         <a
           href="/tenancies"
           className="brand"

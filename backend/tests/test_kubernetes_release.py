@@ -3,6 +3,7 @@
 import hashlib
 import json
 import stat
+import tomllib
 from copy import deepcopy
 from pathlib import Path
 
@@ -11,7 +12,7 @@ import pytest
 from otm.kubernetes_release import HELD_COMMAND, hosted_bundle, main, write_bundle
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
-IMAGE = "ghcr.io/example/atlas@sha256:" + "a" * 64
+IMAGE = "ghcr.io/example/forge@sha256:" + "a" * 64
 NETWORK = '\n[recovery_console]\nallowed_cidrs = ["198.51.100.0/24"]\n'
 
 
@@ -47,6 +48,12 @@ def test_bundle_is_disabled_and_isolated(environment):
     bundle = hosted_bundle(raw, IMAGE, environment)
     assert bundle["apiVersion"] == "v1" and bundle["kind"] == "List"
     assert len(bundle["items"]) == 8
+    (config,) = [item for item in bundle["items"] if item["kind"] == "ConfigMap"]
+    assert tomllib.loads(config["data"]["application.toml"])["branding"] == {
+        "display_name": "Alchemy Forge",
+        "logo_url": "/branding-assets/forge-hammer.png",
+        "icon_url": "/branding-assets/forge-hammer.png",
+    }
     assert all(item["metadata"]["namespace"] == "otm-" + environment for item in bundle["items"])
     assert not any(
         item["kind"] in {"Secret", "Ingress", "RoleBinding", "ClusterRoleBinding"}
@@ -152,10 +159,10 @@ def test_image_changes_release_identity():
     [
         None,
         "latest",
-        "atlas:1",
+        "forge:1",
         IMAGE + "\n",
         IMAGE.upper(),
-        "../atlas@sha256:" + "a" * 64,
+        "../forge@sha256:" + "a" * 64,
         "x" * 256,
     ],
 )

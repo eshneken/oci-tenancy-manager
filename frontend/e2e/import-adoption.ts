@@ -53,7 +53,7 @@ export async function existingUserAdoption(page:Page,memberName="New Employee"){
   return (await response.json()).import_access?.state;
  }, {timeout:20000}).toBe("matching");
  // Exercise root membership and owner promotion through the same restricted API/native worker.
- await expect(page.getByText(/Normal Atlas lifecycle|Existing scoped permissions/)).toHaveCount(0);
+ await expect(page.getByText(/Normal Forge lifecycle|Existing scoped permissions/)).toHaveCount(0);
  const childPath=new URL(page.url()).pathname;
  const before=await(await page.request.get("/api"+childPath)).json();
  await page.getByRole("link",{name:"Organization",exact:true}).click();

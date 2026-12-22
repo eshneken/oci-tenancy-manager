@@ -21,7 +21,7 @@ for (const origin of ["create", "import"] as const) {
       if (["/api/session", "/api/session/activity"].includes(path)) {
         json = { display_name: "Synthetic admin", workspace_id: "fixture", expires_at: "2099-01-01T00:00:00Z" };
       } else if (path === "/api/branding") {
-        json = { display_name: "Synthetic Atlas", logo_url: null, icon_url: null };
+        json = { display_name: "Synthetic Forge", logo_url: null, icon_url: null };
       } else if (path === `/api/tenancies/${id}`) {
         json = { tenancy, memberships: [], people: [], compartment_parents: [] };
       } else if (path === `/api/tenancies/${id}/required-users`) {

@@ -168,7 +168,7 @@ describe('Administrators', () => {
     expect(await screen.findByText('OCI group cleanup complete.')).toBeVisible();
   });
 
-  // A retry reports progress and failure at the affected row while Atlas access stays revoked.
+  // A retry reports progress and failure at the affected row while Forge access stays revoked.
   it.each([503, 409])('shows progress and an accurate error when cleanup returns %s', async (status) => {
     vi.spyOn(api, 'directory').mockResolvedValue(directory);
     vi.spyOn(api, 'administratorOnboarding').mockResolvedValue({ enabled: true });

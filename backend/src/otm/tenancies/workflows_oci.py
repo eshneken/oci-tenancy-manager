@@ -316,7 +316,7 @@ class OciOrganizationWorkflows(OrganizationWorkflows):
         except ValueError:
             raise OrganizationConflict("OCI_IMPORT_ATTACHMENT_UNVERIFIED") from None
 
-    # Separate the approved Oracle activation/account-contact exception from ordinary Atlas mail.
+    # Separate the approved Oracle activation/account-contact exception from ordinary Forge mail.
     def _email_contacts(self, connection, principal, owner_email, people=None):
         contacts = super()._email_contacts(connection, principal, owner_email, people)
         settings, _ = self.profile()

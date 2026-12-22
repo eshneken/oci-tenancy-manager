@@ -527,7 +527,7 @@ Migration 0034 adds the provenance constraint without rewriting prior publicatio
 The user superseded the earlier static-only OCI default rule. An OCI tag-default value can contain
 literal text and the exact, case-sensitive tokens `${iam.principal.name}`, `${iam.principal.type}`
 and `${oci.datetime}`, alone or combined. OCI resolves the stored template when it applies the
-defined tag to a resource. Atlas validates and retains the original string and never evaluates the
+defined tag to a resource. Forge validates and retains the original string and never evaluates the
 tokens. Other `${...}` forms and malformed variable openers are rejected during OCI publication
 and create admission. Admission checks the exact published recipe before queueing, including
 historical versions, and leaves the immutable publication intact. [Oracle tag variable reference](https://docs.oracle.com/en-us/iaas/Content/Tagging/Tasks/usingtagvariables.htm)

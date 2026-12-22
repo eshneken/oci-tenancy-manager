@@ -1,4 +1,4 @@
-# Hosted Atlas administration
+# Hosted Forge administration
 
 Staging qualification in progress · Production procedures pending qualification
 

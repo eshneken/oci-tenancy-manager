@@ -40,7 +40,7 @@ def validator_image(path):
 # Only repository synthetic templates enter the validator; operator settings never become CI logs.
 def candidates(directory):
     paths = []
-    image = "ghcr.io/example/atlas@sha256:" + "a" * 64
+    image = "ghcr.io/example/forge@sha256:" + "a" * 64
     for environment in ("staging", "production"):
         raw = (
             ROOT / "backend/config" / (environment + ".application.toml")

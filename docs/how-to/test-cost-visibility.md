@@ -1,6 +1,6 @@
 # Test current-month cost visibility locally
 
-Use the main Atlas instance after the coordinated milestone upgrade. Preserve its organization.
+Use the main Forge instance after the coordinated milestone upgrade. Preserve its organization.
 These checks read synthetic provider facts and do not create OCI resources or send employee mail.
 Use an existing active test child with a baseline, or finish a create/import test flow first.
 

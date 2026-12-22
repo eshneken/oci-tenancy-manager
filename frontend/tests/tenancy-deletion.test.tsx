@@ -254,7 +254,7 @@ it("closes deletion on inventory navigation and does not open it for the next te
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-// OCI deletion is available for idle, Atlas-created tenancies and still requires explicit consent.
+// OCI deletion is available for idle, Forge-created tenancies and still requires explicit consent.
 it.each([
   { origin: "create", pending: false, available: true },
   { origin: "import", pending: false, available: true },

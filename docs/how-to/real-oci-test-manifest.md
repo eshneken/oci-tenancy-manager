@@ -20,7 +20,7 @@ independent recovery access. This manifest does not itself authorize live resour
 | Area | Procedure / expected qualification | Status |
 | --- | --- | --- |
 | Terraform state bootstrap | [Private bucket, target identity, local-state custody and future backend qualification](#terraform-state-bootstrap); mock plans are not live authorization or recovery evidence. | Pending |
-| Atlas administrator SSO and onboarding | [8445 smoke test and staged qualification](#atlas-administrator-sso-and-onboarding). | Pending hosted qualification |
+| Forge administrator SSO and onboarding | [8445 smoke test and staged qualification](#forge-administrator-sso-and-onboarding). | Pending hosted qualification |
 | App source allowlist | [Shared ingress contract](../engineering-design/06-platform-and-delivery.md#shared-inbound-source-allowlist--13-november-2026): permit HTTPS from each approved range/host and deny unapproved sources for UI and API. Inspect all NSG/security-list/controller rules for broad unions; reject missing/invalid input and ensure no alternate endpoint, NodePort, IPv6 or forwarded-header bypass. Qualify shared recovery-console propagation and lockout-safe updates independently. Network/allowlist and optional managed ingress source are implemented; full deployment/activation and effective live enforcement remain Pending. | Pending |
 | Network foundation | [Source and operator procedure](#network-foundation): actual private subnet flags, closed default/attached lists, routing/service prefix, deployment runner reachability, pod-to-database NSG identity and state separation. | Pending |
 | Enhanced OKE and private worker bootstrap | [Cluster, launch metadata, sensor and public-API qualification](#enhanced-oke-and-worker-bootstrap). AMD64 sensor compatibility is unknown and must be established before application deployment. | Pending |
@@ -118,7 +118,7 @@ isolated from live testing.
 | Administrator access / Request password | Qualified disclosure and original-deadline scheduling on 8445, 7 December 2026. An earlier interrupted operation recovered to CURRENT 2 after fixing preflight retry and a 136 ms acknowledgment-clock difference. A fresh request then started automatically one second after its four-hour deadline. The worker completed without intervention 24 minutes and 38 seconds after the deadline, verified one accepted child password write, promoted Vault CURRENT from 2 to 3 and closed the disclosure window. Independent OCI metadata confirmed version 2 remained PREVIOUS and version 1 was DEPRECATED with deletion scheduled for 6 January 2027. | Verify physical removal of version 1 after OCI's retention period. |
 | Add member | Passed on 8445, 4 December 2026 | Operator completed the slice. One new-compartment and one existing-compartment operation both succeeded under the consolidated profile. Worker readback verified one shared root policy with one `manage all-resources` statement per member. |
 | Remove member | Standalone OCI removals completed on 8445, including 7 December 2026. | The worker verified the exact removal. For a dedicated last-member qualification, check the expired statement and add a member to verify that the same policy is reused. A disposable development policy confirmed OCI rejects an empty update and was deleted after the check. |
-| Transfer owner | Both dispositions completed on 8445, 7 December 2026. | The fresh Remove from tenancy run completed on its first attempt. Independent OCI readback confirmed the replacement's Administrators group and Default domain admin role and the absence of the former owner's administrator assignments and account. The Keep as a member operation completed with the former owner retained in Atlas. |
+| Transfer owner | Both dispositions completed on 8445, 7 December 2026. | The fresh Remove from tenancy run completed on its first attempt. Independent OCI readback confirmed the replacement's Administrators group and Default domain admin role and the absence of the former owner's administrator assignments and account. The Keep as a member operation completed with the former owner retained in Forge. |
 | Delete tenancy | Qualified on 8445, 7 December 2026. After an audited HTTP 400 cascade rejection on the first live purge, the same operation recovered with a fresh exact user revision check, three other users verified absent and both managed users retained. A fresh live child completed automatically in 11 seconds, with four users verified absent, both managed users retained and one cleanup job due 6 January 2027. A separate synthetic test used the deployed whole-secret scheduling code with the existing development signer and verified `PENDING_DELETION` with the scheduled time after one HTTP 200. | Qualify both [actual tenancy-secret schedules and final removal](../reference/tenancy-deletion.md#parent-vault-cleanup) after the suspension window. [Verify preservation of the existing live grant in the post-merge plan](laptop-oci-development.md#post-merge-vault-cleanup-policy-qualification). |
 | Repair approved networks | OCI workflow pending | Detect approved-network drift independently, then verify the exact recovery Console network repair and preserved recovery access. |
 | Employee-name action entry | Existing OCI actions are wired from the name shortcut. | Qualify the shortcut itself on a live row for both transfer and remove, including the inactive state. |
@@ -446,7 +446,7 @@ each newly connected workflow remains Pending.
 Use the designated development child and keep an independently verified owner session available.
 For each break, run **Refresh user data**, review **Repair recovery access**, and verify the original
 operation. Check the new account ID, both administrator grants, Console sign-in behavior, Vault
-CURRENT, and the subsequent Atlas user checks. The saved 8443 simulator is outside this test.
+CURRENT, and the subsequent Forge user checks. The saved 8443 simulator is outside this test.
 
 | Live case | Required evidence | Status |
 | --- | --- | --- |
@@ -458,7 +458,7 @@ CURRENT, and the subsequent Atlas user checks. The saved 8443 simulator is outsi
 | Direct recovery write throttling | Observe a direct 429 during user creation, Console creation, conditional update, and retirement. Verify the same operation resumes with the unchanged request, accepted steps are retained, and Vault CURRENT stays unchanged. | Verified on 8445 for two conditional PATCHes in one repair. OCI throttled a detached condition-group update and the canonical deny-rule rename. Each step retried once, and the operation completed in about 59 seconds without intervention. Direct 429s on new creates and DELETEs remain Pending. |
 | Interrupted cutover | Confirm each accepted provider mutation is reconciled using the same attempt. Compare before/after Vault versions and operation steps. | Pending |
 | Stable recovery perimeter and detached predecessors | Verify the environment-standard name and exact ID are retained through repeated repairs. On a legacy suffixed binding, verify the canonical perimeter is reassigned and the detached predecessor is removed only after Console readback. Record mutation, inventory, and propagation counts. | Pending |
-| Old selector group and Console rules | After two successful repairs, confirm that each preceding selector group, both rules, both condition groups, and both conditions are absent. Verify the active group and Oracle MFA rules remain assigned. Confirm added members in the exact old Atlas group are cleared while their accounts and unrelated group memberships are preserved. | Pending |
+| Old selector group and Console rules | After two successful repairs, confirm that each preceding selector group, both rules, both condition groups, and both conditions are absent. Verify the active group and Oracle MFA rules remain assigned. Confirm added members in the exact old Forge group are cleared while their accounts and unrelated group memberships are preserved. | Pending |
 | OCI cascade leaves dangling condition references | Verify one temporary condition per affected detached group, a conditional link replacement, and exact absence of both after cleanup. Confirm no active rule ever refers to a temporary condition. | Pending |
 | Canonical Console resource names | Verify the active selector group, both rules, both condition groups, and both conditions have their standard environment-scoped names after repair. Verify the renamed resources retain the replacement graph IDs and that occupied names block a conflicting rename. | Pending |
 
@@ -467,7 +467,7 @@ CURRENT, and the subsequent Atlas user checks. The saved 8443 simulator is outsi
 End-to-end operator cases remain **Pending**. The 8445 request uses isolated loopback mail capture
 and the existing development override. Verify delivery in the capture inbox. Use the designated
 development child and keep 8443 isolated. The disposable provider canary does not establish
-Atlas disclosure or Console sign-in.
+Forge disclosure or Console sign-in.
 
 | Live case | Required evidence | Status |
 | --- | --- | --- |
@@ -747,25 +747,27 @@ which grants the shared OCI principal initial Vault/key creation. Verify the fir
 Vault/key effects. Verify that GitHub approval, separate apply enablement and exact-plan review
 are enforced. Keep all live qualification cases Pending until evidenced.
 
-## Atlas administrator SSO and onboarding
+<a id="atlas-administrator-sso-and-onboarding"></a>
+
+## Forge administrator SSO and onboarding
 
 **Development SSO closed on 27 November 2026.** The 8445 laptop pilot and the full
 development bootstrap are qualified for the existing environment. New federated administrator
 and hosted SSO and enrollment qualification remain pending in staging.
 
 On 25 November 2026, the operator completed the 8445 smoke test using an existing OCI identity.
-Corporate SSO and independent recovery sign-in worked. The operator exercised Atlas revoke and
+Corporate SSO and independent recovery sign-in worked. The operator exercised Forge revoke and
 regrant, and verified that removing the OCI app-group membership directly blocked a subsequent
-sign-in. Removing and re-adding the Atlas grant restored the expected access. This is operator
+sign-in. Removing and re-adding the Forge grant restored the expected access. This is operator
 smoke evidence for the development laptop. Identity details remain private.
 
 | Case | Expected evidence | Status |
 | --- | --- | --- |
-| New federated administrator | With an approved test identity absent from the domain, confirm the exact work login and both profile names, verify notification suppression, sign in through corporate federation, and verify no OCI resource permissions through the app group or automatic domain memberships. Remove and regrant the Atlas assignment while preserving the OCI account. | Pending in staging |
-| Hosted SSO and enrollment | Verify independent dev/staging clients, groups, redirects and Atlas grants, native-session denial, cross-replica callbacks, Vault credential rotation, independent recovery after restart, and exact membership changes with the OKE workload identity. Verify denial of unrelated writes and validate operation admission after revocation. | Pending in staging |
-| Parent Tenancy Info screen | Open Application settings on the development laptop, compare the configured parent, organization and subscribed regions with OCI, and verify explicit refresh. Compare unregistered-child drift with OCI and the Atlas registry; verify registered IDs are absent and a positive count appears in navigation. Automated fixtures cover both paginated panels, failed registry reads, responsive layouts and revoked sessions. Active-child compartment reads remain a separate provider qualification. | Pending operator screen acceptance and active-child read qualification |
+| New federated administrator | With an approved test identity absent from the domain, confirm the exact work login and both profile names, verify notification suppression, sign in through corporate federation, and verify no OCI resource permissions through the app group or automatic domain memberships. Remove and regrant the Forge assignment while preserving the OCI account. | Pending in staging |
+| Hosted SSO and enrollment | Verify independent dev/staging clients, groups, redirects and Forge grants, native-session denial, cross-replica callbacks, Vault credential rotation, independent recovery after restart, and exact membership changes with the OKE workload identity. Verify denial of unrelated writes and validate operation admission after revocation. | Pending in staging |
+| Parent Tenancy Info screen | Open Application settings on the development laptop, compare the configured parent, organization and subscribed regions with OCI, and verify explicit refresh. Compare unregistered-child drift with OCI and the Forge registry; verify registered IDs are absent and a positive count appears in navigation. Automated fixtures cover both paginated panels, failed registry reads, responsive layouts and revoked sessions. Active-child compartment reads remain a separate provider qualification. | Pending operator screen acceptance and active-child read qualification |
 | Development Terraform bootstrap | Adopted 14 existing OCI and GitHub resources, including the local-app service account, group, membership and public API key, the issuer trust and shared domain setting, and existing GitHub environment resources. Terraform refreshed five sealed GitHub environment secrets and set workflow apply to false. The untargeted bootstrap plan from `master` returned exit code 0 across all 23 managed resources, with zero planned changes, zero pending imports and zero drift. The existing exchange client is verified by metadata and referenced by bootstrap. | Pass for the full existing development bootstrap |
-| Development Atlas browser client under local operator | Locked OCI provider 9.13.0 created an inactive, unassigned client, updated its description and produced a no-change refresh plan. Projected responses and inspected state/plans excluded credential fields with values. Cleanup verified. | Pass for local operator |
+| Development Forge browser client under local operator | Locked OCI provider 9.13.0 created an inactive, unassigned client, updated its description and produced a no-change refresh plan. Projected responses and inspected state/plans excluded credential fields with values. Cleanup verified. | Pass for local operator |
 | Development existing native group point read | Protected workflow plan used the exact group name and operator-verified native OCID in `inspect groups`. Ten creates and one no-op import were proposed, with no updates, deletes or Vault/key changes. Fresh-group read without the pin and SCIM writes remain pending. | Pass for existing group read and plan |
 | Development inactive browser-client workflow create | On 27 November the protected apply created nine resources, including the replacement client. OCI rejected the grant to the inactive target. The temporary dynamic group and Application Administrator assignment were removed. | Partial apply, grant blocked |
 | Development browser-client activation and assignment | Applied the reviewed in-place activation and exact group-to-app grant. Verified active state, the existing development group binding and credential exclusion. | Pass |
@@ -786,7 +788,7 @@ Pending Enhanced OKE access: confirm both role service accounts can exchange pro
 
 ## NSG-only V1 network boundary
 
-Pending staging: verify effective union of attached NSGs/security lists/routes; inbound allowlists; private PostgreSQL TCP5432; OKE/CNI/proxymux and regional/public HTTPS paths; the implemented optional [managed gateway load-balancer backend/health paths](managed-ingress.md), after approved staging activation. Confirm no Atlas NetworkPolicy or policy-engine installation is expected; do not claim role/namespace network isolation. Audit actual metadata reachability, IMDSv1 disabled and node IAM lacking unintended Vault/parent privileges; NSGs do not filter link-local traffic. For SMTP, qualify approved relay IPs/port, matching app settings, verified TLS, routing and blocked unapproved destinations outside any other allowed rule. Removing an explicit relay rule must not be misreported as denying a broader overlapping OSN/CNI rule. See [approved source contract](nsg-only-networking.md).
+Pending staging: verify effective union of attached NSGs/security lists/routes; inbound allowlists; private PostgreSQL TCP5432; OKE/CNI/proxymux and regional/public HTTPS paths; the implemented optional [managed gateway load-balancer backend/health paths](managed-ingress.md), after approved staging activation. Confirm no Forge NetworkPolicy or policy-engine installation is expected; do not claim role/namespace network isolation. Audit actual metadata reachability, IMDSv1 disabled and node IAM lacking unintended Vault/parent privileges; NSGs do not filter link-local traffic. For SMTP, qualify approved relay IPs/port, matching app settings, verified TLS, routing and blocked unapproved destinations outside any other allowed rule. Removing an explicit relay rule must not be misreported as denying a broader overlapping OSN/CNI rule. See [approved source contract](nsg-only-networking.md).
 
 
 ## Managed ingress
@@ -1039,7 +1041,7 @@ place. Retirement, credential genesis and Active publication remain outside the 
 
 The first live **Start setup** attempt reached automation user creation. OCI audit recorded one
 HTTP 400 for the missing structured SCIM `name`. Exact username and ownership-marker searches
-returned no users. Atlas recorded that attempt as uncertain and held it with no runnable setup
+returned no users. Forge recorded that attempt as uncertain and held it with no runnable setup
 work. No users or permanent Vault credentials were created and no baseline writes ran in that
 attempt. The corrected three-module API and worker update was installed on 8445 on 1 December
 2026 at 12:17 p.m. EST. It supplies the required name fields, bounds each given and family name
@@ -1052,7 +1054,7 @@ automation user. Readback verified its native group membership and effective dom
 original audit records retained their hashes.
 
 OCI Vault accepted the automation secret create asynchronously. Exact cryptographic readback later
-verified the existing secret. No second secret create ran. Atlas initially held the operation at
+verified the existing secret. No second secret create ran. Forge initially held the operation at
 **Prepare OCI permanent credential** because it could not advance the operation after the read.
 The update installed on 8445 at 12:40 p.m. EST on 1 December 2026 used a fresh operation revision to
 resume by reading the existing credential. The operation detail request had also returned HTTP 500
@@ -1068,18 +1070,18 @@ documented group member metadata and the static membership extension that Oracle
 The narrow adapter update installed on 8445 at 12:55:59 p.m. EST on 1 December requires the exact
 static extension with no rule, checks the singleton user's SCIM value and type, and binds a returned
 member OCID to that recovery user. It accepts `dateAdded`, `membershipOcid` and `name` only within
-member records. Atlas verified the original group by read at 12:56:09 p.m. EST, issued no duplicate group
+member records. Forge verified the original group by read at 12:56:09 p.m. EST, issued no duplicate group
 create and queued the native worker to continue. Installation preserved the business rows,
 configuration and published baseline. The 8443 listener was unchanged.
 
-Atlas verified all eight Console objects and the conditionally updated sign-on policy. The rule
+Forge verified all eight Console objects and the conditionally updated sign-on policy. The rule
 readback fix limits read-only condition-group name handling to the allow and deny rules and keeps
 the exact reference ID and type checks. The policy fix keeps consent and justification in the
 frozen PATCH. Oracle treats both as write-only, so readback verifies the full rule graph, the
-preserved stock MFA rule configuration and the changed policy version. Atlas verified the original
+preserved stock MFA rule configuration and the changed policy version. Forge verified the original
 policy update by GET without a repeat PATCH.
 
-The original exact recovery `PasswordAuthenticator` request returned HTTP 401. Atlas retained
+The original exact recovery `PasswordAuthenticator` request returned HTTP 401. Forge retained
 `oci:verify_recovery` as unknown without a receipt. Oracle Domain Audit matched the exact
 automation actor, recovery account in `adminValuesAdded`, and dispatch-to-failure interval. The
 `admin.user.authentication.failure` event reported `error.common.signonPolicyAccessDeny` from
@@ -1091,7 +1093,7 @@ positive recovery sign-in from an approved source, denial outside approved sourc
 MFA for another administrator.
 
 The operator approved fixed setup based on the accepted scoped password installation and fresh
-readback, with the installed password unchanged and no supplemental Atlas manual-test audit event.
+readback, with the installed password unchanged and no supplemental Forge manual-test audit event.
 The source checks the verified installation receipt, exact Vault `CURRENT` reference and pinned
 digest, exact active recovery user, explicit `mustChange=false` and `expired=false`, and the
 password-set timestamp within the original installation window. It repeats the read before owner
@@ -1118,7 +1120,7 @@ The worker verified all ten baseline objects: one policy with one statement, one
 owner GUID and grants, all ten baseline bindings, their values, ownership markers and scope, and
 the unchanged recovery installation against the exact Vault `CURRENT` reference. The bootstrap
 and activation accounts remained active. The native queue was idle and the child stayed pending
-in the Atlas registry. Retirement and Active publication remain pending.
+in the Forge registry. Retirement and Active publication remain pending.
 
 At 2:31:25 p.m. EST on 1 December 2026, a fresh read-only finalization preflight again
 verified the owner and grants, all ten exact baseline objects and the unchanged recovery
@@ -1127,7 +1129,7 @@ were complete and requested finalization. This is operator qualification, not a 
 machine password-authentication receipt. Both temporary administrators remain present.
 At that checkpoint, independent security review confirmed that retirement dispatch, existing-
 credential registration and atomic Active publication still needed wiring. The preflight made no
-OCI changes. Ordinary Atlas password disclosure and real credential rotation remain unqualified.
+OCI changes. Ordinary Forge password disclosure and real credential rotation remain unqualified.
 
 The operator approved an isolated future-rotation qualification using one temporary child user
 without group assignments or resource grants. Both password PUTs succeeded with usable user-state
@@ -1137,7 +1139,7 @@ through native IAM and SCIM. The current child's recovery password, temporary ad
 pending registry remained unchanged.
 
 The operator explicitly approved the manual credential exposure for the current child's Console
-checks and directed Atlas to preserve its existing password. The operator accepted successful
+checks and directed Forge to preserve its existing password. The operator accepted successful
 password PUT and exact subject, Vault candidate and password-state readback for future rotation
 after the machine login API remained blocked. The observed user
 revision and password timestamp bind the accepted installation evidence before conditional
@@ -1242,7 +1244,7 @@ The inactive policy and credential-disabled user canaries were deleted after con
 qualification. This does not mark the child creation, active recovery access, first-child cleanup or
 hosted tests complete. USD was operator-confirmed for this parent only; actual budget amount remains
 an administrator-authored baseline setting. The existing activation mailbox was explicitly approved for pilot Oracle account contacts.
-Keep the frozen Oracle route separate from captured Atlas mail; OCI does not accept the captured
+Keep the frozen Oracle route separate from captured Forge mail; OCI does not accept the captured
 `.test` address. Verify notification suppression and correct routing in the actual child pilot.
 
 
@@ -1294,12 +1296,12 @@ password, prior audit hashes, future signing obligation and saved review instanc
 
 Actual forced deletion, final activation and a completed live request total remain pending.
 Dropping the compare header has not been authorized or implemented. It must not be treated as an
-automatic fallback for a rejected conditional operation. No ordinary Atlas email was enabled.
+automatic fallback for a rejected conditional operation. No ordinary Forge email was enabled.
 
 
 ### Completed first-child finalization — 1 December 2026
 
-The child-creation operation reached **Succeeded**, with its Atlas registry and owner association both
+The child-creation operation reached **Succeeded**, with its Forge registry and owner association both
 **Active**. All four retirement receipts are verified. Independent reads confirmed both exact
 temporary accounts absent, the original bootstrap secret in `PENDING_DELETION`, permanent signer
 and administrator access intact, the original recovery password still in Vault `CURRENT`, and the
@@ -1387,17 +1389,17 @@ Only after that confirmation, the exact retained SCIM/native identity pair was r
 same child/domain, including current group/grant/key absence and protected permanent accounts.
 One conditional, non-cascading user DELETE returned HTTP 204. Complete singleton inventories by
 both immutable SCIM ID and exact username returned zero results. No existing owner, automation,
-recovery account, password, baseline, deletion schedule or Atlas audit history was changed.
+recovery account, password, baseline, deletion schedule or Forge audit history was changed.
 The saved 8443 instance was untouched. Private qualification receipts remain outside source.
 
 This qualifies receipt at the approved development contact for a distinct synthetic owner login.
 It does not prove the absence of an attempted notification to another address or qualify staging
 with real source identities. Hosted and exclusive-recipient routing evidence remain pending.
-Ordinary Atlas mail stays disabled, and production still rejects recipient overrides.
+Ordinary Forge mail stays disabled, and production still rejects recipient overrides.
 
 For the next operator-driven creation, retain the published OCI baseline and synthetic organization
 owner, and choose the globally unique name explicitly in the existing flow. An internal dash is
-accepted by Atlas validation; actual OCI acceptance remains a manual test. Parent discovery checks
+accepted by Forge validation; actual OCI acceptance remains a manual test. Parent discovery checks
 only the parent's inventory, not global name availability. Do not submit a second request while
 an accepted creation is pending. The development setup qualifier remains pinned to the completed
 first child. Before Start setup on the next child, bind it to that new operation's independently
@@ -1413,7 +1415,7 @@ in the expected parent inventory with its requested dashed name. The operator al
 Oracle activation email. These observations qualify dashed-name acceptance for this live request;
 they do not establish global availability of any other name or completed child setup.
 
-An earlier observation failure had stopped Atlas after two reads, even though OCI was still
+An earlier observation failure had stopped Forge after two reads, even though OCI was still
 creating the child. The verified result was retained, but pending registration did not clear that
 old observation hold. The general fix keeps transient reads in progress within a 60-observation,
 30-second-spaced burst, avoids full parent discovery while the exact work request is pending, and
@@ -1603,7 +1605,7 @@ classification; it does not establish the historical hold's cause.
 The operation succeeded, registry and owner association became active, and all 120 pre-restoration
 audit hashes were preserved. Independent checks authenticated completion, the permanent signer,
 ten baseline resource receipts, original recovery-password version and future signing rotation job.
-The secret is scheduled for deletion 16 December 2026. Ordinary Atlas email stayed disabled; saved
+The secret is scheduled for deletion 16 December 2026. Ordinary Forge email stayed disabled; saved
 8443, recovery password, configuration and unrelated business data were preserved.
 
 Targeted validation passed 188 finalization/retirement unit cases, six disposable PostgreSQL cases,
@@ -1639,7 +1641,7 @@ scheduled obligations. It made no live OCI mutation and enqueued no job; 8443 wa
 This is backend unit and targeted database qualification, not a new full integration milestone.
 
 The operator then approved one disposable secret in the existing development Vault. The installed
-Atlas adapter used the existing scoped application profile, a fresh binding/request token and random
+Forge adapter used the existing scoped application profile, a fresh binding/request token and random
 test data retained only in memory. A private single-send fence allowed one create and one conditional
 deletion-scheduling call for that exact newly verified secret; all other writes were rejected.
 No database or tenancy clients were used.
@@ -1719,7 +1721,7 @@ PostgreSQL cases and nine browser cases passed. Fresh responsive review passed f
 at 1280, 390 and 320 pixels. Frontend build, Ruff, contract validation, documentation, publication
 and credential checks passed.
 
-The user approved the original Atlas **Operation accepted** receipt with the exact operation link
+The user approved the original Forge **Operation accepted** receipt with the exact operation link
 and existing text that tenancy and access changes remain pending worker verification. Its
 server-generated hint controls display. Admission and dispatch still enforce their existing
 authority checks. Browser evidence covers continued fallback tracking after the immediate queued
@@ -1835,8 +1837,8 @@ existing recovery user or policy. Neither local app instance was restarted.
 
 | Capability | Actual OCI evidence | Remaining qualification |
 | --- | --- | --- |
-| Password rotation | There were no direct domain grants or native group memberships on the temporary user. Installed a generated password, staged a different version in the dedicated secret, verified that the original remained `CURRENT`, and conditionally updated the temporary user. Verified the user version and password-state advancement before conditionally promoting the staged version. Independently verified the exact `CURRENT` bytes against the in-memory commitment. Deleted the temporary user and confirmed it was absent. The dedicated secret is pending scheduled deletion. | Atlas disclosure, captured notices, original four-hour deadline and native worker orchestration were outside this canary. The test did not attempt a Console login. |
-| Recovery network repair | On a new unassigned perimeter, the pinned SDK accepted an upper-case SCIM `REPLACE` of `ipAddresses`. Verified exact changed ranges and unchanged description, external ID and tags. Replayed the old ETag with a different requested range and received HTTP 412. Verified the previous successful ranges and current version again, then deleted the perimeter and confirmed it was absent. The successful canary used six GETs plus one create, one accepted PATCH, one rejected PATCH and one delete. The first disposable perimeter was also deleted after the SDK rejected the lower-case enum locally. | Atlas now has a live adapter. An 8445 read-only probe verified the registered child's unchanged graph and compare token. The [operator test with confirmed network drift](../reference/recovery-network-repair.md#live-oci-behavior) and live enforcement after repair remain pending. |
+| Password rotation | There were no direct domain grants or native group memberships on the temporary user. Installed a generated password, staged a different version in the dedicated secret, verified that the original remained `CURRENT`, and conditionally updated the temporary user. Verified the user version and password-state advancement before conditionally promoting the staged version. Independently verified the exact `CURRENT` bytes against the in-memory commitment. Deleted the temporary user and confirmed it was absent. The dedicated secret is pending scheduled deletion. | Forge disclosure, captured notices, original four-hour deadline and native worker orchestration were outside this canary. The test did not attempt a Console login. |
+| Recovery network repair | On a new unassigned perimeter, the pinned SDK accepted an upper-case SCIM `REPLACE` of `ipAddresses`. Verified exact changed ranges and unchanged description, external ID and tags. Replayed the old ETag with a different requested range and received HTTP 412. Verified the previous successful ranges and current version again, then deleted the perimeter and confirmed it was absent. The successful canary used six GETs plus one create, one accepted PATCH, one rejected PATCH and one delete. The first disposable perimeter was also deleted after the SDK rejected the lower-case enum locally. | Forge now has a live adapter. An 8445 read-only probe verified the registered child's unchanged graph and compare token. The [operator test with confirmed network drift](../reference/recovery-network-repair.md#live-oci-behavior) and live enforcement after repair remain pending. |
 | Signing-key rotation | At this historical canary checkpoint, laptop qualification was limited to one configured scheduled operation UUID. Accepted upload, retirement and Vault-staging visibility have bounded read-only settlement on a complete first page. | Authenticated live admission, phase-by-phase call counts and independent post-retirement verification remain pending. |
 
 
@@ -1865,7 +1867,7 @@ Test the propagation and CURRENT fixes together on an
 eligible disposable child through its existing Rotate key action. Follow the
 [ordering and call inventory](../reference/oci-read-retry-audit.md#confirmed-signing-key-current-publication--3-december-2026).
 Verify CURRENT becomes the exact confirmed candidate version, its Console label leaves Pending,
-Atlas's selected version agrees, and the old public key is absent only after pointer confirmation.
+Forge's selected version agrees, and the old public key is absent only after pointer confirmation.
 Retain sanitized source/operation receipts and normal/retry call counts. Expect one stage, upload,
 CURRENT update and retirement. Confirm native replay/restart never resends a pointer update, wrong
 CURRENT bindings hold, and expiry/revocation/TLS failures stop. Existing completed operations must
@@ -1921,7 +1923,7 @@ state, and request evidence contains zero resumes. The original queued operation
 
 Independent GET-only verification confirmed that the original secret has exactly versions 1–4,
 version 4 is the operation-named confirmed candidate with LATEST/CURRENT and no PENDING stage, and
-Atlas selects that same version. The candidate independently authenticated native/domain
+Forge selects that same version. The candidate independently authenticated native/domain
 administrator and root configuration access. Exact public-key inventory contained only its active
 key; the previous key was absent. No diagnostic mutation was sent. The saved 8443 listener retained
 its original PID throughout. No runtime update or manual intervention occurred during the run.
@@ -2152,7 +2154,7 @@ expiry preservation. 8443 remained untouched.
 
 | Case | Expected result | Status |
 | --- | --- | --- |
-| Existing OCI automation user has a missing key or damaged assignments | The replacement dialog guides the operator through recreation of the whole user, both assignments and upload of the existing public key. Atlas verifies the new account, adopts the new identifiers, and queues checks of both users and the child’s assigned configuration. | Pending |
+| Existing OCI automation user has a missing key or damaged assignments | The replacement dialog guides the operator through recreation of the whole user, both assignments and upload of the existing public key. Forge verifies the new account, adopts the new identifiers, and queues checks of both users and the child’s assigned configuration. | Pending |
 | Original OCI automation user already deleted | The same dialog and verification work after the recovery operator creates the new account. OCI signing and the scheduled rotation use the new OCID, with the previous key version and due date preserved. | Pending |
 | Automation account replaced during an open recovery window | The existing password job uses the original deadline and verifies the active automation replacement against its sealed onboarding-linked evidence. The waiting signing-key job proceeds after closure. | Passed for the resumed 8445 case, 9 December 2026. The original password delivery was retried after confirming it had stopped before OCI egress. The recovery window closed, and the original signing-key job then ran automatically. Independent Vault and OCI inventory reads confirmed CURRENT 4, an active generation-4 public key, and absence of generation 3 on the replacement account. |
 | Wrong OCID, missing grant, or uncertain verification | No new binding or schedule is published. Correct the OCI configuration and verify again. | Pending |

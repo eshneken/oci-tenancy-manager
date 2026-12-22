@@ -1,6 +1,6 @@
 # Approve this only after reviewing the full reach of OCI's domain management permission.
 variable "identity_app_management_environments" {
-  description = "Environments whose protected workflows may manage this shared identity domain. Includes access beyond the Atlas application."
+  description = "Environments whose protected workflows may manage this shared identity domain. Includes access beyond the Forge application."
   type        = set(string)
   default     = []
   nullable    = false
@@ -26,7 +26,7 @@ variable "runtime_application_policy_management_environments" {
 
 # Only existing development adoption adds a native group-OCID read.
 variable "development_group_adoption_ocid" {
-  description = "Operator-verified native OCID of the adopted development Atlas group."
+  description = "Operator-verified native OCID of the adopted development Forge group."
   type        = string
   default     = null
 

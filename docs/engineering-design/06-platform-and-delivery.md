@@ -177,7 +177,7 @@ that region; they are not deployed policies, measured storage usage or service g
 | Availability | Existing proposed two-node DB system with regional placement; HA/failover does not replace backup or protect against logical mistakes |
 | Restore exercises | Full isolated restore before go-live, at least quarterly afterward, and after material backup/restore/platform changes; include a recent restore point and an older retained point across the drill program |
 | Recovery objective | Retain D51/D52: at most 15 minutes of committed-data loss and application recovery within four hours, in-region only; measure usable application recovery, not just database creation |
-| Monitoring | Independently monitor backup failure/age, PITR being disabled or inactive, recovery-window freshness approaching/exceeding the RPO, retention-policy drift, storage growth and restore-drill age; alerts must work while Atlas/its DB is down |
+| Monitoring | Independently monitor backup failure/age, PITR being disabled or inactive, recovery-window freshness approaching/exceeding the RPO, retention-policy drift, storage growth and restore-drill age; alerts must work while Forge/its DB is down |
 | Custody | Provider-managed encrypted backups; qualify chosen encryption-key access, backup retention/deletion permissions and restore permissions. API/worker and ordinary application-deployment identities receive no backup-delete authority |
 | Deletion/restore guard | Reviewed destructive Terraform plans and database lifecycle protections; retain backup/key access and capacity for a replacement DB system. A removed Terraform resource definition or privileged operator can bypass a lifecycle guard, so it is not the only control |
 

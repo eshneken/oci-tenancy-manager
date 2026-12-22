@@ -53,13 +53,10 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
   expect(branding.environment).toBe("local");
   await expect(page.getByText("LOCAL ENVIRONMENT", { exact: true })).toBeVisible();
   await expect(page).toHaveTitle(branding.display_name);
-  await expect(page.locator(".brand")).toHaveAccessibleName(
-    branding.display_name,
-  );
-  const logo = page.getByRole("img", {
-    name: branding.display_name,
-    exact: true,
-  });
+  const signInBrand = page.locator(".signin-brand .brand");
+  await expect(signInBrand).toHaveAccessibleName(branding.display_name);
+  // The lockup provides the accessible name. Its decorative mark still must load.
+  const logo = signInBrand.locator("img");
   await expect(logo).toHaveAttribute("src", branding.logo_url);
   await expect
     .poll(() =>
@@ -123,9 +120,10 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
   await expect(
     page.getByText("Protected recovery account", { exact: true }),
   ).toBeVisible();
-  await expect(page.locator(".sidebar .brand")).toHaveAccessibleName(
-    branding.display_name,
-  );
+  const sidebarBrand = page.locator(".sidebar .brand");
+  await expect(sidebarBrand).toHaveAccessibleName(branding.display_name);
+  const sidebarLogo = sidebarBrand.locator("img");
+  await expect(sidebarLogo).toHaveAttribute("src", branding.logo_url);
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
@@ -133,7 +131,7 @@ test("local MFA, directory controls, revocation, responsive layout and logout", 
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await expect(page.locator(".sidebar .brand-logo")).toBeVisible();
+    await expect(sidebarLogo).toBeVisible();
     await captureLocalScreenshot(page, {
       path: resolve(".local-dev/browser", `branding-sidebar-${width}.png`),
       fullPage: true,

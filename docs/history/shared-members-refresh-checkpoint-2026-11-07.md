@@ -44,7 +44,7 @@ refusal pass. Parallel 8444 is healthy with its original asset fingerprint. No l
 GitHub push/merge or cloud deployment is claimed. Existing live OCI membership/presence cases
 remain pending in the manual manifest; these UI entry/label changes add no new provider operation.
 
-Reload main Atlas, open an active shared tenancy and choose Current members → Add member. Search
+Reload the main preview, open an active shared tenancy and choose Current members → Add member. Search
 for an employee, Continue and review the preselected child and compartment before submitting.
 Required users now shows only Refresh user data; selecting it requests fresh simulated presence
 results. Refresh costs remains the analogous budget-data acquisition action.

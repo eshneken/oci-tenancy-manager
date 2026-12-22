@@ -1,6 +1,6 @@
 # Laptop development against non-production OCI
 
-Approved 14 November 2026: continue running Atlas/API/workers and Rancher PostgreSQL on the laptop,
+Approved 14 November 2026: continue running Forge/API/workers and Rancher PostgreSQL on the laptop,
 while real OCI adapters use a dedicated named API-key profile in `~/.oci/config`. Hosted staging and
 production use OKE workload identity. No browser login or session-token flow is required for laptop
 development. These are explicit selections, not fallback authentication methods.
@@ -57,11 +57,11 @@ simulated mode and OCI mode without settings are rejected before constructing cl
 Supply the local application's public signing key to operator bootstrap, which owns its OCI registration. Put a complete `[ATLAS_DEV]` API-key section in the private OCI configuration file.
 The section must explicitly provide `user`, `tenancy`, `fingerprint`, `key_file` and `region`.
 An optional `pass_phrase` supports an encrypted PEM. It must not rely on credentials inherited from
-`[DEFAULT]`. Other profiles may coexist in the same file and are not selected by Atlas.
+`[DEFAULT]`. Other profiles may coexist in the same file and are not selected by Forge.
 
 Use an absolute or `~/` path to the config and private key. Files must be current-user-owned,
 regular, nonempty, no larger than 64 KiB, single-linked, and inaccessible to group/others; use mode
-0600. Symlink leaves, relative paths and `..` traversal are rejected. Atlas never writes or fixes
+0600. Symlink leaves, relative paths and `..` traversal are rejected. Forge never writes or fixes
 permissions on these files. The 14 November source checkpoint used synthetic profiles.
 
 `platform_identity(settings)` validates the complete application profile, selects the exact named
@@ -83,11 +83,11 @@ inputs. The development infrastructure root owns the existing tenancy-root
 `otm-development-localapp` policy. It verifies the exact signer group through a same-tenancy,
 metadata-only SCIM lookup and holds the two approved enrollment and two Organizations inventory
 grants. The signer has `use groups` and `use users` throughout the tenancy, including updates.
-Atlas independently checks the development app group and its exact GUID before changing membership.
+Forge independently checks the development app group and its exact GUID before changing membership.
 
 `application_create_federated_users` is false by default in the infrastructure input.
 The separately approved private development value preserves the existing Default-domain
-`CreateUser` grant. Atlas supplies the federated-only, notification-suppressed request and
+`CreateUser` grant. Forge supplies the federated-only, notification-suppressed request and
 has its own private `create_users` switch. Parent tenancy creation and deletion require
 separate qualification. [Runtime policy ownership](terraform-state-bootstrap.md#runtime-application-policy-delegation)
 
@@ -98,9 +98,9 @@ tenancy. The laptop profile remains private and is used for laptop SDK calls and
 bootstrap. [Development infrastructure](../engineering-design/26-administrator-sso.md#development-terraform-ownership)
 is the single Terraform build after local bootstrap. Terraform owns the OTM-created compartment,
 state bucket, GitHub authentication and trust, scoped IAM, and shared domain setting in the
-local bootstrap, then the Vault, software key, Atlas app, assignment group, group-to-app grants,
+local bootstrap, then the Vault, software key, Forge app, assignment group, group-to-app grants,
 policies and rules in the environment root. The existing upstream corporate identity federation
-is the external configuration. Atlas manages individual membership in its app-only group.
+is the external configuration. Forge manages individual membership in its app-only group.
 
 The Terraform source declares the bootstrap and environment resources. Review exact existing IDs,
 ownership and effective IAM before a live apply. The current 8445 app keeps its existing
@@ -173,7 +173,7 @@ configuration until a separately approved cutover.
    (32 lowercase hexadecimal characters). Provide `adopt_group_ocid` only when reconciling the
    exact existing native OCI group. The group and policy bindings come from Terraform.
    The workflow reuses the token-exchange domain URL and fixes the callback to 8445 in HCL.
-   Atlas runtime credentials belong outside this input. The compartment policy includes initial Vault
+   Forge runtime credentials belong outside this input. The compartment policy includes initial Vault
    and key creation in development. Both dispatches share that OCI authority. The planning command
    does not apply the plan. Private saved-plan review, separate apply enablement and the exact
    plan digest govern apply. Verify the compartment policy's application-Vault and cross-environment
@@ -199,7 +199,9 @@ provider behavior, including whether plans and state exclude client credentials 
 memberships. Qualify the workflow principal's exact Identity Domains permissions separately.
 Require the Vault and software key and all unrelated resources to have no changes.
 
-### Development Atlas browser client activation
+<a id="development-atlas-browser-client-activation"></a>
+
+### Development Forge browser client activation
 
 The 27 November protected development apply created nine resources, including the replacement App.
 OCI rejected its group-to-app grant with HTTP 400 while the target App was inactive. The
@@ -233,9 +235,9 @@ resource actions. Refresh reported only grant metadata changes in `idcs_last_mod
 plans. The subsequent named-policy workflow also confirmed zero resource actions.
 
 During separately approved cutover, deliver the generated secret directly to private runtime
-custody. Update the private Atlas client, app and assignment references together and
+custody. Update the private Forge client, app and assignment references together and
 retain the original configuration for rollback. Test 8445 with a fresh browser and an
-existing native OCI session. Atlas manages membership during normal operation. Retire the
+existing native OCI session. Forge manages membership during normal operation. Retire the
 previous client only after a separate approval. The saved 8443 review instance is independent.
 
 See the [shared plan and apply procedure](infrastructure-plans.md) for saved-plan custody and
@@ -271,7 +273,7 @@ and reviewed plan objects. Development bootstrap owns the development
 `otm-development-github-identity`. Use the same protected `atlas_sso.adopt_group_ocid` for the operator
 metadata check and workflow import. The read qualification left development create and update grants intact. Fresh-group reads before an
 operator can pin the OCID remain unqualified. The
-[bounded client activation](#development-atlas-browser-client-activation) uses a separately
+[bounded client activation](#development-forge-browser-client-activation) uses a separately
 authorized temporary domain role. Broad or durable SCIM write access remains unqualified.
 
 The 26 November independent security and adversarial reviews covered the three environment roots,
@@ -283,7 +285,7 @@ bindings. In a separate live test, the local operator created an inactive, unass
 client with the released OCI provider 9.13.0, updated its description and obtained a no-change
 refresh plan. The projected API responses and inspected saved plans and state contained no
 client secret or secret hash. OCI requires `loginMechanism=OIDC` on update when
-`isLoginTarget=true`; the Atlas module sets and reads both fields. Temporary clients were
+`isLoginTarget=true`; the Forge module sets and reads both fields. Temporary clients were
 deleted by verified GUID. The existing pilot and exchange trust retained their identities and
 active status. The subsequent protected workflow proved resource creation with a temporary
 domain role and stopped at the inactive-target grant. Hosted federation remains open.
@@ -311,11 +313,11 @@ The authenticated navigation acquires one shared observation for the page and it
 Use **Refresh discovery** to acquire a new observation. The page shows parent and organization
 identifiers, observation time and subscribed regions in READY state, ten per page.
 **Unregistered child tenancies** shows only OCI child OCIDs absent from this workspace's
-Atlas registry for the configured parent. Its separate ten-item pagination supports large
+Forge registry for the configured parent. Its separate ten-item pagination supports large
 organizations. A positive count appears beside **Parent Tenancy Info** in navigation; failed
 or pending reads have an unavailable count. Neither discovery nor drift imports records,
 assigns owners, changes organization data or creates/deletes resources.
-Atlas remains the source of truth for its Tenancies list: records enter through reviewed
+Forge remains the source of truth for its Tenancies list: records enter through reviewed
 create or import workflows. Any recorded state, including pending or terminated, suppresses
 that exact OCID from unmanaged drift; names never establish a match. A failed cloud or
 registry read displays an error with retry, while an expired session requires sign-in.
@@ -342,11 +344,11 @@ Global name availability and service-limit admission remain OCI decisions at rea
 a successful read-only preflight cannot reserve a globally unique name or prove write access.
 The source accepts OCI tenancy names of at most 50 characters. Start with a lowercase letter,
 use lowercase letters, digits and internal dashes, and end with a letter or digit. Live OCI creation
-with a dashed name still needs a manual test. Atlas rejects name collisions it already knows about.
+with a dashed name still needs a manual test. Forge rejects name collisions it already knows about.
 OCI determines global availability. If OCI rejects a name or the create result is uncertain, settle
-the original request and its effects before considering another request. Atlas does not rename or
+the original request and its effects before considering another request. Forge does not rename or
 automatically replay the create.
-Ordinary Atlas mail remains disabled for this pilot. The separately approved external mailbox is
+Ordinary Forge mail remains disabled for this pilot. The separately approved external mailbox is
 used for OCI child activation and OCI account contacts only. Live message delivery and notification
 suppression still require qualification during the operator pilot.
 
@@ -396,7 +398,7 @@ child and replacement access before retirement. A pending operation for another 
 authority. The worker and each operation detail use only that operation's exact targets.
 
 For a new setup, recovery-group verification requires the
-recovery user as the sole static member and zero owners. Atlas records a separate, conditional
+recovery user as the sole static member and zero owners. Forge records a separate, conditional
 ownership-clear step before creating the perimeter. The original reference and new readback must
 agree on the exact group and membership. Legacy work retains its frozen recipe. See the
 [ownerless recovery group design](../reference/tenancy-onboarding.md#ownerless-recovery-group) and
@@ -409,10 +411,10 @@ handoff or qualify user provisioning, permanent Vault credential creation or bas
 
 The first live **Start setup** attempt stopped at automation user creation. OCI audit showed one
 HTTP 400 for the missing structured SCIM `name`. Exact username and ownership-marker reads found
-no user. Atlas recorded that attempt as uncertain and held it with no runnable setup work. It
+no user. Forge recorded that attempt as uncertain and held it with no runnable setup work. It
 created no users or permanent Vault credentials and made no baseline writes. Source now supplies
 given and family names for both operational users and derives the owner's structured name from the
-frozen Atlas display name. The corrected API and worker were installed on 8445 on 1 December 2026
+frozen Forge display name. The corrected API and worker were installed on 8445 on 1 December 2026
 at 12:17 p.m. EST. Installation preserved the held attempt, business rows, configuration and baseline.
 It queued no work, made no OCI writes and left 8443 unchanged. After read-only settlement, the
 separately approved successor created the automation user and verified its native group membership
@@ -426,15 +428,15 @@ authenticated the permanent automation key, and verified the recovery user, its 
 its domain role, and its password installation.
 
 The next hold occurred at Console group readback. The 8445 update installed at 12:55:59 p.m. EST
-requires the static membership extension and the exact single recovery user. Atlas verified the
+requires the static membership extension and the exact single recovery user. Forge verified the
 original group by read at 12:56:09 p.m. EST and queued the native worker to continue. No duplicate
-group was created. Atlas then verified all eight Console objects and the conditionally updated
+group was created. Forge then verified all eight Console objects and the conditionally updated
 sign-on policy, including the preserved stock MFA rule configuration. Rule readback tolerates
 Oracle's read-only condition-group name. The PATCH still carries consent and justification, which
 Oracle treats as write-only. Policy reconciliation used reads and sent no repeat PATCH.
 
 Machine authentication returned HTTP 401 with the original ID request, the username request, one
-operator-approved Console-context request, and the alternate HTTP Authenticator endpoint. Atlas
+operator-approved Console-context request, and the alternate HTTP Authenticator endpoint. Forge
 retained the original `oci:verify_recovery` failure without a receipt. Domain Audit identified a
 sign-on policy denial for the original attempt. The operator subsequently reported successful child
 Console recovery from an approved source, denial outside approved sources, and continued MFA for
@@ -444,10 +446,10 @@ The operator approved removing automated login from fixed setup. The new source 
 scoped password installation receipt and checks the exact Vault `CURRENT` reference, frozen
 material digest and exact active recovery account. The readback requires explicit
 `mustChange=false` and `expired=false` and a password-set timestamp within the original
-installation window. Atlas makes these checks before owner provisioning and after baseline
+installation window. Forge makes these checks before owner provisioning and after baseline
 application. The 8445 update installed at 1:35:35 p.m. EST on 1 December kept the original audit
 history and closed the obsolete authentication requirement as **Not required**. The installed
-password stayed unchanged. Atlas created no supplemental manual-test audit event.
+password stayed unchanged. Forge created no supplemental manual-test audit event.
 
 The native worker verified the owner, native **Administrators** membership, effective domain role,
 and all ten baseline objects. The first tag create was accepted, then its readback held on an SDK
@@ -460,7 +462,7 @@ record.
 [Installed qualification and follow-up evidence](real-oci-test-manifest.md#existing-child-setup-qualification)
 
 If the app-provided key is missing or wrong, correct it on the same bootstrap user in the exact
-child domain. Attach the public key already shown by Atlas. For a missing **Administrators**
+child domain. Attach the public key already shown by Forge. For a missing **Administrators**
 membership or effective **Identity Domain Administrator** role, restore the approved assignment to
 that same user in the child domain. Reopen the existing operation and run **Verify handoff** again.
 If either built-in target is absent or the read remains denied, leave the operation held and review
@@ -478,7 +480,7 @@ shows OCI region identifiers without a second display name. It also adds **Retry
 verified preflight hold with no retained step or external effect. This retries the original request
 under current grant and write-policy checks. The existing **Retry current step** action continues to
 reconcile retained evidence. Automatic redelivery does not start a held creation. At that checkpoint
-the original job had failed before any Vault or child request. Atlas put the operation in an audited
+the original job had failed before any Vault or child request. Forge put the operation in an audited
 no-effect hold and offered **Retry creation**, preserving the original name, region and published
 baseline pin.
 [Installed preflight follow-up](real-oci-test-manifest.md#creation-preflight-follow-up)
@@ -492,7 +494,7 @@ was enabled. Installation and enablement made no live OCI mutations. [Checkpoint
 ### First-child operator recovery procedure
 
 The mounted pilot integration remains pending. The operator already reported the interactive
-checks for this child and directed Atlas to keep its installed password unchanged. The procedure
+checks for this child and directed Forge to keep its installed password unchanged. The procedure
 below records the earlier design for an integrated pilot after fixed setup reaches `oci_pilot`.
 Keep all temporary access in place while pilot orchestration and retirement remain pending.
 
@@ -502,16 +504,16 @@ Keep all temporary access in place while pilot orchestration and retirement rema
    still must complete MFA. Close the test session and confirm cleanup. The planned start record
    fixes the original four-hour remediation deadline. A retry or abandoned test cannot extend it.
    Record the outcomes without the password, addresses or account details.
-2. After the checks pass, Atlas must stage an undisclosed replacement, V2, for the same Vault secret
+2. After the checks pass, Forge must stage an undisclosed replacement, V2, for the same Vault secret
    and recovery account. Install and positively authenticate V2. Promote it to Vault `CURRENT` only
    if the expected V1 and exact V2 candidate still match. A failed or uncertain step keeps retirement
    on hold.
 3. Reread the effective Console policy graph, applied baseline and permanent signer after the human
-   wait and password replacement. Only after these checks pass may Atlas retire the exact bootstrap
+   wait and password replacement. Only after these checks pass may Forge retire the exact bootstrap
    API key, bootstrap account, activation account and bootstrap Vault secret. Vault retirement schedules
    delayed deletion and requires exact-state readback.
 
-Normal Atlas recovery-password disclosure remains disabled until the existing four-hour rotation
+Normal Forge recovery-password disclosure remains disabled until the existing four-hour rotation
 workflow is qualified against the real child. [Implementation and qualification boundaries](../reference/tenancy-onboarding.md#first-child-recovery-and-password-replacement)
 
 The OCI provider supplies explicit administrator discovery reads on the laptop:
@@ -519,12 +521,12 @@ The OCI provider supplies explicit administrator discovery reads on the laptop:
 and subscribed ready regions. `GET /api/oci/discovery/{tenancy_ocid}/compartments` first verifies
 fresh active-child membership in that organization, then reads its compartment tree. Open these
 URLs in the authenticated development browser for the initial API checkpoint. Compartment
-reads accept a verified active OCI child regardless of Atlas registration. A failed, denied or incomplete inventory returns
+reads accept a verified active OCI child regardless of Forge registration. A failed, denied or incomplete inventory returns
 `OCI_DISCOVERY_UNAVAILABLE` with HTTP 503. The configured laptop profile needs separately
 qualified read permissions for the organization and child targets.
 
 For manual qualification, compare drift child OCIDs, names and states with OCI after subtracting
-Atlas-registered OCIDs for the same workspace and parent. Compare
+Forge-registered OCIDs for the same workspace and parent. Compare
 subscribed regions and nested compartments, and test a parent OCID and an unrelated tenancy as
 compartment targets. Verify authorization before granting discovery permissions. Keep names and
 inventory private. Reserve tenancy creation, deletion and import confirmation for the operator's
@@ -669,7 +671,7 @@ An approved external OCI activation and account-contact recipient is stored only
 owner-readable local settings.
 The source field `local_server.oci_activation_email_override` accepts a single mailbox of at most
 254 characters only for local OCI mode. Its separate `activation_mail_policy()` supplies the
-optional creation composition's OCI activation and account-contact routes. It does not change Atlas
+optional creation composition's OCI activation and account-contact routes. It does not change Forge
 SMTP or owner invitation routing. Do not place
 actual recipients in source, tests, public documentation or GitHub artifacts. No activation email
 has been sent by this qualification.

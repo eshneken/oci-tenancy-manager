@@ -10,7 +10,7 @@
 Save **Organization Mapping** first. In **Organization**, choose **Upload CSV**, select a
 current full UTF-8 export, then choose **Process feed**. The first successful upload seeds
 automation. A later manual upload resets its comparison baseline. **Organization data as of**
-shows the UTC receipt of the applied feed. Atlas shows **Current** through 48 hours and
+shows the UTC receipt of the applied feed. Forge shows **Current** through 48 hours and
 **Overdue** afterward. The page refreshes on focus and every minute while visible.
 
 The required headings are `EMPLOYEE_FULL_NAME`, `EMAIL`, `MGR`, `TOP_MGR`. Heading case, surrounding
@@ -124,7 +124,7 @@ uv run --project backend otm-local reset-organization --directory "/absolute/pat
 
 Replace the placeholder with the installation you actually intend to reset; never omit the
 explicit directory when running parallel instances. The
-[Atlas Test guide](../how-to/parallel-local-instance.md) gives the exact runbook command.
+[Forge Test guide](../how-to/parallel-local-instance.md) gives the exact runbook command.
 The UI shows a deliberately non-runnable placeholder rather than implicitly selecting the default
 installation. The CLI default itself remains `.local-dev/application`.
 

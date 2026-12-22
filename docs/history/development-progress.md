@@ -775,11 +775,10 @@ errors or skipped tests (`.local-dev/quality/backend-postgres-5hgr08ph/summary.j
 Local app restarted with existing administrator data preserved.
 
 
-## Instance branding — Atlas
+## Configurable instance branding
 
 30 October 2026. Public display identity is now configured by the optional `[branding]` block:
-`display_name`, `logo_url`, `icon_url`. This installation selects **Atlas** while code, commands,
-headers, database identifiers and technical documentation remain OCI Tenancy Manager / OTM.
+`display_name`, `logo_url`, `icon_url`. The saved preview selected a custom name while code, commands, headers and database identifiers retained OTM.
 Sign-in, navigation, document title and favicon use the same runtime identity. Generic text
 branding remains the default, with accessible image names and browser-load fallback.
 
@@ -927,7 +926,7 @@ there is no seeded production organization to demonstrate until intake setup is 
 
 ## Production Organization screens checkpoint — 30 October 2026
 
-**Organization → Organization drift** is now enabled in the actual Atlas application. The
+**Organization → Organization drift** is now enabled in the saved application. The
 [screen/API guide](../reference/organization-screens.md) maps all33 public contract fields,
 input limits, capture-time trust, source-profile setup and current scope. The directory uses live
 production snapshots with sortable columns, literal search, server paging/page numbers and counts.
@@ -963,7 +962,7 @@ introduced. The framework TestClient deprecation warning remains visible.
 Private initial policy/LOB configuration was prepared locally from the previously approved mapping,
 without employee rows or prototype decisions. The restricted runtime grants are installed; all11table
 row/count fingerprints and private settings/state hashes matched before/after. The production
-organization remains empty for the user's first upload. Atlas was restarted at
+organization remains empty for the user's first upload. The main preview was restarted at
 [https://localhost:8443/organization](https://localhost:8443/organization). Tests used synthetic data
 and disposable databases; no human data was ingested by test automation. This does not qualify real
 OCI/SSO/OKE, managed-service backups or hosted CI/protected master, and authorizes no Git publication.
@@ -1161,7 +1160,7 @@ Current contract field maps and design/ER references capture the requested and o
 All952backend/database/real-browser tests and156frontend units pass. Separate797backend units
 achieve96.05% line coverage across70modules; frontend achieves97.21% across19source files.
 Independent security and UI reviews pass; documentation field-map corrections, static checks,
-41schemas and installed-wheel source checks pass. Atlas was restarted after a private backup;
+41schemas and installed-wheel source checks pass. The main preview was restarted after a private backup;
 all14application-table fingerprints and schema0010 were preserved. OCI remains simulated.
 Validation receipt (private historical evidence; not distributed).
 
@@ -1192,7 +1191,7 @@ Regression tests cover active/pending/terminating registry collisions with no wr
 rollback/corrected retry, import tampering followed by successful verification, and browser read-only
 controls. All959backend/database/real-browser tests pass. Separate801backend units achieve96.07%
 line coverage across70modules;159frontend units achieve97.42% across19modules. Security, UI and
-documentation reviews pass. Atlas serves the rebuilt UI without changing human data/schema.
+documentation reviews pass. The main preview serves the rebuilt UI without changing human data/schema.
 
 The simulator still makes no real OCI create call. OCI-wide name rejection and same-operation name
 amendment remain explicitly required future adapter work, with definitive no-effect versus uncertain
@@ -1305,11 +1304,11 @@ full-width behavior remain. Open-menu browser checks cover1280/900/390/320px, op
 viewport fit and Escape focus; no application state, API, schema or dependency change.
 
 
-## Parallel Atlas Test for manual organization testing — 2 November 2026
+## Parallel instance for manual organization testing — 2 November 2026
 
 Prepared a separate laptop installation under `.local-dev/runbook`, workspace runbook-lab, with its
 own owned PostgreSQL container, database credentials, issuer, TLS/MFA custody and simulated worker.
-Atlas Test is served at127.0.0.1:8444; existing Atlas remains localhost:8443. Distinct hostnames isolate
+The test instance was served at 127.0.0.1:8444 and the existing instance at localhost:8443. Distinct hostnames isolate
 host-only login cookies. The synthetic source policy supports the six runbook CSVs but initializes no
 organization/admin. The user must privately enroll a separate recovery administrator and TOTP factor.
 No employee data or credentials were copied; original settings hashes and existing org/admin presence
@@ -1321,7 +1320,7 @@ bootstrap/setup/start/worker/reset. Organization's reset guidance now requires a
 installation-path template; the CLI default is unchanged, and no reset endpoint was added. Initial
 heading focus makes the warning visible on mobile. No reset was performed in either instance.
 The previous private current-instance restart helper was narrowed to its TLS path/recorded worker
-rather than killing all OTM processes. Runtime ownership is recorded separately for Atlas Test.
+rather than killing all OTM processes. Runtime ownership is recorded separately for the test instance.
 
 Validation:18local-launcher units,176frontend units at97.52% line coverage, and real HTTPS/PostgreSQL
 browser flow pass. Both live public login/health/branding endpoints respond; the test worker is
@@ -1335,7 +1334,7 @@ OCI changes. Scoped receipt (private historical evidence; not distributed).
 
 Root cause: review reconciliation intentionally retained actionable lifecycle episodes but accidentally
 retained LOB_MAPPING_REVIEW after the actual mapping condition had been corrected. Read-only inspection
-of Atlas Test confirmed four open rows already had valid current mappings. Two deterministic disposable
+of the test instance confirmed four open rows already had valid current mappings. Two deterministic disposable
 PostgreSQL regressions failed before the fix (stale rows, advertised provisioning) and pass afterward.
 
 A shared pure accountability predicate matches stable person/current root or resolved active segment
@@ -1349,8 +1348,8 @@ All1,041backend/database/native-worker/browser tests and177frontend units pass, 
 coverage96.18%/97.52%. Documentation/security/UI reviews pass. An owned runbook-only operator transaction,
 after backup and review, closed exactly four stale mapping reviews and appended an operator audit event.
 It verified every other application table, every non-target review field and all prior audit events
-unchanged. Atlas Test was restarted; its inbox now has only Acting Alpha's genuine tenancy-setup review.
-Original Atlas remains running; no repair was made to its data. No reset, table, grant or source-clock
+unchanged. The test instance was restarted; its inbox now has only Acting Alpha's genuine tenancy-setup review.
+The main instance remains running; no repair was made to its data. No reset, table, grant or source-clock
 change. gstack was updated under the existing auto-upgrade preference. This investigation spans review
 reconciliation and UI; scope was kept manually to those modules/tests/docs, without a freeze token.
 Validation receipt (private historical evidence; not distributed).
@@ -1367,7 +1366,7 @@ with its button and can wrap responsively. No schema migration or additional dep
 
 Validation: 1,043 backend/database/browser tests; a final focused HTTPS browser run passes 2 tests;
 865 backend units at96.186% and177 frontend units at97.53%. Independent documentation, security and
-UI/UX reviews passed. Original Atlas and Atlas Test restarted with their existing data/configuration;
+UI/UX reviews passed. The main and test instances restarted with their existing data/configuration;
 original-instance restart verified14application tables unchanged and retained its schema revision.
 Real OCI qualification remains outside this local UI/read-model slice. No Git commit/publication.
 
@@ -1460,7 +1459,7 @@ Validation receipt (private historical evidence; not distributed).
 
 ## P3.1 — Baseline draft authoring, 2 November 2026
 
-Complete locally and available in the primary Atlas app at https://localhost:8443/configuration.
+Complete locally and available in the primary local app at https://localhost:8443/configuration.
 Configuration now saves/edits one draft with complete root policy and quota statement entries,
 exact monthly budget/currency and static OTM tag defaults. Line breaks remain part of each statement;
 there is no statement parser or numeric-policy substitution. Changed saves record typed immutable
@@ -1942,7 +1941,7 @@ this slice's earlier source-only pending checkpoints. The complete disposable Po
 suite passed 1,421 tests with no failures/errors/skips. Backend unit-only coverage is 95.8244%;
 frontend 371 tests pass at 97.4592%. Documentation/inline, UI/UX and independent security reviews pass.
 
-Both saved Atlas instances are backed up and upgraded to 0020 with all existing columns/rows from
+Both saved local instances are backed up and upgraded to 0020 with all existing columns/rows from
 19 application tables preserved. The 15-column notification outbox is table 20; no historical work
 is backfilled with email. Main 8443 uses local capture 8025; separate 8444 uses 8026. Both route NEW
 controlled delivery to capture@otm.test without rewriting organization/administrator identities.

@@ -71,7 +71,7 @@ intercepts the HTTP boundary and verifies GET selectors; no OCI calls occur.
 Live Enhanced OKE identity/token refresh, IAM deny cases, Vault metadata/retrieval privileges,
 network timeouts, rotation races and service-role integration remain Pending in the
 [real OCI qualification manifest](../how-to/real-oci-test-manifest.md#vault-retrieval-and-oke-identity).
-No new interactive test is exposed in Atlas by this slice.
+No new interactive test is exposed in Forge by this slice.
 
 Official references: [Python SDK signing](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/signing.html),
 [secret retrieval API](https://docs.oracle.com/en-us/iaas/tools/python/latest/api/secrets/client/oci.secrets.SecretsClient.html)

@@ -31,7 +31,7 @@ run "development" {
 
   assert {
     condition     = oci_identity_domains_policy.idp.name == "otm-development-idp" && oci_identity_domains_policy.signon.name == "otm-development-sign-on"
-    error_message = "Give both Atlas policies unique development names."
+    error_message = "Give both Forge policies unique development names."
   }
 
   assert {

@@ -13,7 +13,7 @@ from otm.providers.inspection_contracts import TenancyOcid
 # Bind reviewed human input to a persisted intent; never generate or reserve a name automatically.
 class ChildCreationRequest(Contract):
     request_key: UUID
-    # Atlas admits lowercase letters, digits and internal dashes, maximum 50 characters.
+    # Forge admits lowercase letters, digits and internal dashes, maximum 50 characters.
     name: Annotated[str, Field(pattern=r"^[a-z](?:[a-z0-9-]{0,48}[a-z0-9])?$")]
     home_region: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{2,63}$")]
     activation: EmailRoute = Field(repr=False)
