@@ -235,6 +235,9 @@ credentials, workspaces, source and population bindings.
    snapshot without changing the directory. Replay the original delivery without advancing
    freshness or duplicating reviews. Prove recovery with a new complete delivery.
 
+5. After replay qualification, [enable the daily connector](kubernetes-workloads.md#daily-connector-schedule)
+   through the protected release workflow. Verify the first scheduled occurrence separately.
+
 **Exit** — The operator confirms the resulting structure and delivery receipts. Manual
 CSV import remains available. Census authority and automated absence review stay disabled
 until separately approved.
@@ -268,7 +271,7 @@ must work as soon as the corresponding feature is enabled. Do not add a second t
 2. Add daily configuration drift admission using the existing read-only checks.
 3. Add the approved recurring inventory, required-user and cost collection schedules. Qualify
    source freshness, unavailable data, overlapping manual refreshes and alert deduplication.
-4. Schedule the qualified connector and any approved absence reviews separately.
+4. Check the daily connector established in Milestone 5. Schedule any approved absence reviews separately.
    Keep ingestion private and census authority off until the feed is accepted. Never automate
    destructive offboarding or drift repair merely because a scheduled check detects a change.
 

@@ -246,8 +246,9 @@ deferred until production release controls are qualified. Never point staging at
    create authorization on the named server-side apply request during first installation.
    Dry-run the apply as the deployment subject before dispatch. Run `deploy-feed`
    through the protected workflow with the verified build and fingerprint and the approved
-   application configuration revision. Remove temporary grants on every exit. The operation
-   never runs a Job, modifies application workloads or enables a schedule.
+   application configuration revision and `feed_schedule=preserve`. Remove temporary grants on
+   every exit. New installations start suspended. Subsequent deployments preserve the live
+   setting. Pause before changing connector credentials, source, trust or image.
 7. Check one available receiver, private ClusterIP and no public route. Verify rejection
    without a client certificate, then check authenticated health from an isolated connector
    pod. Check the exact approved digest and `suspend: true` before a manual run.
@@ -281,6 +282,29 @@ the code and any aggregate counts. Compare the root's direct reports and segment
 leaders to the last published full input before approving a changed structure
 through a manual upload. Direct reports without segments can name themselves or
 the root in `TOP_MGR`. A rejected delivery keeps its original result on replay.
+
+### Daily connector schedule
+
+Use the same procedure independently for staging and production. Qualifying one environment
+does not authorize enabling another. The staging entry point is **Staging infrastructure**
+on protected master. Use `deploy-feed` with the verified build and fingerprint from step 6.
+Grant only the temporary named access described there and revoke it on every exit.
+
+- Keep the schedule suspended until the manual seed and manual run match the approved
+  directory and an exact replay returns the original receipt without advancing freshness or
+  duplicating reviews. Check for active manual Jobs separately. Kubernetes concurrency control
+  covers scheduled Jobs only.
+- Choose `feed_schedule=enable` outside 03:00–03:15 UTC. This checks the installed release
+  and receiver readiness before changing only the existing CronJob suspension flag.
+  Verify `suspend: false`, schedule `0 3 * * *`, time zone `Etc/UTC` and concurrency `Forbid`.
+  There is no forced run. A missed start expires after 900 seconds. Jobs have a 900-second
+  deadline and no automatic retries.
+- After 03:00 UTC, check the last scheduled and successful times, one completed Job, and
+  one matching published receiver receipt. Compare directory totals, reporting paths,
+  segment assignments and open reviews. Investigate any rejection before re-submission.
+  Enabling ingestion grants no census, absence-review or offboarding authority.
+- Choose `feed_schedule=pause` to prevent future occurrences. Verify `suspend: true`.
+  A pause does not terminate a running Job. Let it settle before maintenance or reseeding.
 
 For rollback keep the CronJob suspended, settle outstanding Jobs and scale the receiver to
 zero. Reapply only a known compatible signed release with its matching trust and configuration.

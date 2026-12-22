@@ -6,6 +6,9 @@ on:
       operation:
         required: true
         type: string
+      feed_schedule:
+        type: string
+        default: preserve
       database_build:
         type: string
       database_fingerprint:
@@ -58,6 +61,8 @@ jobs:
           OTM_INFRASTRUCTURE_ENABLED: ${{ vars.OTM_INFRASTRUCTURE_ENABLED || 'false' }}
           # Fresh 12-digit hexadecimal revision for each private application configuration.
           OTM_APPLICATION_BINDING_REVISION: ${{ vars.OTM_APPLICATION_BINDING_REVISION }}
+          # Preserve deploys without changing suspension. Enable and pause toggle only the installed schedule.
+          OTM_FEED_SCHEDULE: ${{ inputs.feed_schedule }}
           # Only reviewed connector coordinates and its public trust anchor. No runtime credentials.
           OTM_FEED_RELEASE: ${{ inputs.operation == 'deploy-feed' && secrets.OTM_FEED_RELEASE || '' }}
           # Start the singleton only after runtime bindings and sender qualification.

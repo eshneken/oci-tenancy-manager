@@ -723,12 +723,70 @@ def feed_resources(image, config_name, release, environment):
     ]
 
 
-# Refuse foreign resources, a running schedule or an externally exposed listener.
+# OKE defaults these fields when persisting workload templates. Only tolerate the exact
+# values at their expected paths. A new server default must be reviewed before activation.
+_FEED_DEFAULTS = {
+    "dnsPolicy": "ClusterFirst",
+    "schedulerName": "default-scheduler",
+    "terminationGracePeriodSeconds": 30,
+    "restartPolicy": "Always",
+    "serviceAccount": "otm-org-feed",
+    "containers/0/terminationMessagePath": "/dev/termination-log",
+    "containers/0/terminationMessagePolicy": "File",
+    "containers/0/imagePullPolicy": "IfNotPresent",
+    "containers/0/env/0/valueFrom/fieldRef/apiVersion": "v1",
+    "containers/0/env/4/valueFrom/fieldRef/apiVersion": "v1",
+    "containers/0/ports/0/protocol": "TCP",
+    "containers/0/readinessProbe/periodSeconds": 10,
+    "containers/0/readinessProbe/timeoutSeconds": 1,
+    "containers/0/readinessProbe/successThreshold": 1,
+    "containers/0/readinessProbe/failureThreshold": 3,
+    "volumes/1/configMap/defaultMode": 0o644,
+}
+
+
+# Require exact executable templates including container commands, identity and secret mounts.
+# Resource metadata, status and allocated Service addresses are owned by Kubernetes.
+def feed_matches(expected, live, path=""):
+    if isinstance(expected, dict):
+        if not isinstance(live, dict):
+            return False
+        if path.startswith("spec/jobTemplate") or path.startswith("spec/template"):
+            for key in live.keys() - expected.keys():
+                location = path + "/" + key
+                if location == "spec/jobTemplate/metadata" and live[key] == {}:
+                    continue
+                prefix = "spec/template/spec/"
+                is_job = location.startswith("spec/jobTemplate/")
+                if is_job:
+                    prefix = "spec/jobTemplate/spec/template/spec/"
+                if not location.startswith(prefix):
+                    return False
+                field = location.removeprefix(prefix)
+                if field == "serviceAccount" and is_job:
+                    return False
+                if field not in _FEED_DEFAULTS or live[key] != _FEED_DEFAULTS[field]:
+                    return False
+        return all(
+            key in live and feed_matches(value, live[key], (path + "/" + key).lstrip("/"))
+            for key, value in expected.items()
+        )
+    if isinstance(expected, list):
+        return isinstance(live, list) and len(expected) == len(live) and all(
+            feed_matches(value, live[index], f"{path}/{index}")
+            for index, value in enumerate(expected)
+        )
+    return expected == live
+
+
 # Never run an import as a side effect of deploying the connector.
-def deploy_feed(binding, ca, image, config_name, release, environment):
+def deploy_feed(binding, ca, image, config_name, release, environment, *, schedule="preserve"):
+    require(schedule in {"preserve", "enable", "pause"}, "feed_schedule")
     resources = feed_resources(image, config_name, release, environment)
     for path, obj in resources:
         old = kube(binding, ca, path)
+        if schedule == "enable" or (schedule == "pause" and obj["kind"] == "CronJob"):
+            require(old is not None, "feed_not_installed")
         if old is not None:
             meta = old["metadata"]
             require(
@@ -737,15 +795,44 @@ def deploy_feed(binding, ca, image, config_name, release, environment):
                 "foreign_feed",
             )
             if obj["kind"] == "CronJob":
-                require(
-                    old["spec"]["suspend"] and not old.get("status", {}).get("active"), "feed_busy"
-                )
+                spec = old["spec"]
+                if schedule != "pause":
+                    require(not old.get("status", {}).get("active"), "feed_busy")
+                if schedule == "preserve":
+                    obj["spec"]["suspend"] = spec["suspend"]
+                if schedule == "enable":
+                    # Resuming during the missed-start window can immediately publish a feed.
+                    now = time.gmtime()
+                    require(now.tm_hour != 3 or now.tm_min > 15, "feed_catchup")
+                    obj["spec"]["suspend"] = spec["suspend"]
+            if schedule == "enable":
+                require(feed_matches(obj, old), "feed_changed")
+                if obj["kind"] == "Deployment":
+                    status = old.get("status", {})
+                    require(
+                        status.get("observedGeneration") == meta["generation"]
+                        and status.get("availableReplicas") == status.get("updatedReplicas")
+                        == status.get("replicas") == 1,
+                        "feed_unavailable",
+                    )
             if obj["kind"] == "Service":
                 require(
                     old["spec"]["type"] == "ClusterIP" and not old["spec"].get("externalIPs"),
                     "feed_exposed",
                 )
             obj["metadata"]["resourceVersion"] = meta["resourceVersion"]
+    if schedule != "preserve":
+        # Fence the only write against concurrent releases and controller status changes.
+        path, cron = resources[-1]
+        suspended = schedule == "pause"
+        version = cron["metadata"]["resourceVersion"]
+        patch = [
+            dict(op="test", path="/metadata/resourceVersion", value=version),
+            dict(op="replace", path="/spec/suspend", value=suspended),
+        ]
+        result = kube(binding, ca, path, "PATCH", patch)
+        require(result["spec"]["suspend"] is suspended, "feed_schedule")
+        return
     for path, obj in resources:
         result = kube(binding, ca, path, "PATCH", obj)
         if obj["kind"] == "Deployment":
@@ -767,7 +854,7 @@ def deploy_feed(binding, ca, image, config_name, release, environment):
 
             observe(lambda path=path: kube(binding, ca, path), ready, "feed_unavailable")
         if obj["kind"] == "CronJob":
-            require(result["spec"]["suspend"] is True, "feed_schedule")
+            require(result["spec"]["suspend"] is obj["spec"]["suspend"], "feed_schedule")
 
 
 # Fail closed on a retained migration, service drift or a different Deployment owner.
@@ -1218,7 +1305,10 @@ def run(values):
             if mode == "bootstrap-database":
                 provision(binding, ca, image)
             elif mode == "deploy-feed":
-                deploy_feed(binding, ca, image, config_name, values["OTM_FEED_RELEASE"], "staging")
+                deploy_feed(
+                    binding, ca, image, config_name, values["OTM_FEED_RELEASE"], "staging",
+                    schedule=values.get("OTM_FEED_SCHEDULE", "preserve"),
+                )
             elif mode == "deploy-application":
                 worker = values.get("OTM_WORKER_ENABLED", "false")
                 require(worker in {"true", "false"}, "worker_setting")
