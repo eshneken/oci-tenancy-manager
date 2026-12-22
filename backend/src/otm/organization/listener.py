@@ -32,7 +32,7 @@ COUNTS = {
 # Use fixed error text even when a parser or database exception includes private inputs.
 def failure(status, code):
     return JSONResponse(
-        {"code": code, "message": "Atlas could not accept the organization feed."},
+        {"code": code, "message": "Forge could not accept the organization feed."},
         status_code=status,
     )
 
@@ -59,10 +59,10 @@ def receipt(feed, duplicate, delivery):
     guard = next((item["guard"] for item in feed["diagnostics"] if "guard" in item), {})
     code = guard.get("code")
     if code in REASONS:
-        body.update(code=code, message="Atlas guardrails rejected the feed. " + REASONS[code])
+        body.update(code=code, message="Forge guardrails rejected the feed. " + REASONS[code])
         body.update({k: v for k, v in guard.items() if k in COUNTS and type(v) is int})
     else:
-        body.update(code="VALIDATION_FAILED", message="Atlas organization validation failed.")
+        body.update(code="VALIDATION_FAILED", message="Forge organization validation failed.")
     return JSONResponse(body, status_code=422)
 
 

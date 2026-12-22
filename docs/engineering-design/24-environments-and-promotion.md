@@ -352,7 +352,7 @@ The exact publishing attempt remains eligible after a later publishing rerun; Ch
 existing conservative latest-success/five-job gate. Missing/failed cryptographic or current CI evidence
 fails closed. Hosted GitHub/GHCR verification still requires genuine-artifact qualification; OCI
 staging deployment, authenticated acceptance, long-term custody and unchanged-byte production
-promotion remain separate implementation/qualification work. Saved Atlas 8443 stays unchanged.
+promotion remain separate implementation/qualification work. Saved Forge 8443 stays unchanged.
 
 ## Repeatable release verification — 16 November 2026
 

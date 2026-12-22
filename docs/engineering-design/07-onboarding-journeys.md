@@ -86,7 +86,7 @@ changed human identity blocks cleanup; neither email matching nor a name is a de
 Store requested and observed names separately. The laptop checks local syntax and registry conflicts,
 then checks the candidate through the Oracle signup preflight. A duplicate from either check keeps
 the form open. An unavailable or unexpected preflight result blocks new admission. When the check
-reports availability and Atlas admits the request, **Operation accepted** links to the new queued
+reports availability and Forge admits the request, **Operation accepted** links to the new queued
 operation immediately. Availability is advisory. The worker still submits and tracks the OCI
 request independently.
 

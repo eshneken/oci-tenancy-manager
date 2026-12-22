@@ -174,7 +174,7 @@ data "oci_identity_group" "group_adoption" {
         self.compartment_id == var.target.tenancy_ocid &&
         self.state == "ACTIVE"
       )
-      error_message = "Expected the active native development Atlas group in the selected tenancy."
+      error_message = "Expected the active native development Forge group in the selected tenancy."
     }
   }
 }

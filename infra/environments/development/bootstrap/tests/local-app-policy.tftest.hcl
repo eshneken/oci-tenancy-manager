@@ -1,4 +1,4 @@
-# Verify that the development signer and policy are independent of Atlas group creation.
+# Verify that the development signer and policy are independent of Forge group creation.
 mock_provider "oci" {
   override_during = plan
 

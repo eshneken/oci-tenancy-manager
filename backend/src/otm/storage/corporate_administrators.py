@@ -1,4 +1,4 @@
-"""Opt-in corporate administrator mutations with exact group and Atlas grant boundaries."""
+"""Opt-in corporate administrator mutations with exact group and Forge grant boundaries."""
 
 from collections.abc import Callable
 from typing import Annotated, Literal
@@ -40,7 +40,7 @@ class ConfirmAdministrator(CorporateLookup):
     name: NewAccountName | None = Field(default=None, repr=False)
 
 
-# Distinguish a committed Atlas revoke from a failed external cleanup.
+# Distinguish a committed Forge revoke from a failed external cleanup.
 class CorporateRemoval(AdministratorChange):
     group_cleanup: Literal["complete", "pending"]
 
@@ -71,7 +71,7 @@ class CorporateAdministrators:
         self.domain_lookup = domain_lookup
         self.membership, self.create = membership, create
 
-    # Never run identity or group operations from a different Atlas workspace.
+    # Never run identity or group operations from a different Forge workspace.
     def _scope(self, principal: AdminPrincipal):
         if (
             not isinstance(principal, AdminPrincipal)
@@ -79,7 +79,7 @@ class CorporateAdministrators:
         ):
             raise AdministratorFailure(403, "ADMINISTRATOR_REQUIRED")
 
-    # Resolve provider facts independently from the Atlas database and organization feed.
+    # Resolve provider facts independently from the Forge database and organization feed.
     def _resolve(self, lookup: CorporateLookup):
         try:
             return prepare_enrollment(lookup, self.target, self.domain_lookup)
@@ -119,7 +119,7 @@ class CorporateAdministrators:
         )
         return existing, confirmation
 
-    # Review performs only qualified reads and never changes OCI or Atlas state.
+    # Review performs only qualified reads and never changes OCI or Forge state.
     def preview(self, principal: AdminPrincipal, lookup: CorporateLookup):
         self._scope(principal)
         with self.store.engine.connect() as connection:

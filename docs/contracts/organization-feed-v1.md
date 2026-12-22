@@ -1,10 +1,10 @@
 # Internal organization feed V1
 
-Atlas HTTP contract for organization-owned connectors. [Architecture, manual seed and guardrails](../engineering-design/27-organization-feed-connectors.md)
+Forge HTTP contract for organization-owned connectors. [Architecture, manual seed and guardrails](../engineering-design/27-organization-feed-connectors.md)
 
 ## Request
 
-After successful extraction of every page, immediately send one full snapshot to `POST /internal/v1/organization/feeds` on the dedicated internal HTTPS Service `otm-org-feed` in the Atlas namespace. Hosted callers verify the Service DNS name and present the environment connector client certificate during the TLS handshake. The deployment binds one workspace, source, population and service actor. Atlas requires a saved organization definition and a successful full manual seed for that definition before accepting automation.
+After successful extraction of every page, immediately send one full snapshot to `POST /internal/v1/organization/feeds` on the dedicated internal HTTPS Service `otm-org-feed` in the Forge namespace. Hosted callers verify the Service DNS name and present the environment connector client certificate during the TLS handshake. The deployment binds one workspace, source, population and service actor. Forge requires a saved organization definition and a successful full manual seed for that definition before accepting automation.
 
 | Input | Rule |
 | --- | --- |
@@ -12,7 +12,7 @@ After successful extraction of every page, immediately send one full snapshot to
 | X-OTM-Delivery | One UUID per logical delivery. Store the canonical lowercase UUID prefixed with `connector:`. Reserve this namespace for the internal listener. |
 | Body | `EMPLOYEE_FULL_NAME,EMAIL,MGR,TOP_MGR` using the [shared parser](../../backend/src/otm/organization/csv_feed.py). Reject empty files and duplicate employees. |
 
-Full is implicit. Reject partial requests, duplicate controls, caller timestamps, scope selectors and policy overrides. Atlas uses the UTC body arrival time of the transaction that first records this delivery ID. A delivery timestamp is independent of upstream export metadata. The [manual upload](../../backend/src/otm/organization/web.py) uses administrator authority and a separate delivery namespace. Both use the same receipt clock and full-only semantics for new submissions.
+Full is implicit. Reject partial requests, duplicate controls, caller timestamps, scope selectors and policy overrides. Forge uses the UTC body arrival time of the transaction that first records this delivery ID. A delivery timestamp is independent of upstream export metadata. The [manual upload](../../backend/src/otm/organization/web.py) uses administrator authority and a separate delivery namespace. Both use the same receipt clock and full-only semantics for new submissions.
 
 ## Outcomes
 
@@ -34,7 +34,7 @@ The following example shows a persisted 422 response for a size rejection. Use `
   "received_at": "2026-01-01T02:00:00Z",
   "state": "rejected",
   "code": "ROW_COUNT_LOW",
-  "message": "Atlas guardrails rejected the feed. Employee count is below the allowed range.",
+  "message": "Forge guardrails rejected the feed. Employee count is below the allowed range.",
   "baseline_rows": 101,
   "received_rows": 75,
   "minimum_rows": 76,

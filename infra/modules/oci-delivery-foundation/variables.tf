@@ -1,6 +1,6 @@
 # Use the environment as the audience and release-workflow namespace.
 variable "environment" {
-  description = "Fixed Atlas environment label for the checked-out workflow."
+  description = "Fixed Forge environment label for the checked-out workflow."
   type        = string
   nullable    = false
 

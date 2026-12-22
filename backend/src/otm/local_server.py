@@ -81,11 +81,11 @@ class LaptopCorporateConfiguration(Contract):
 
 # Record the independent operator readback of the exact active app and its group grant.
 class LaptopAssignmentEvidence(Contract):
-    # Immutable OCI app GUID for the active Atlas development registration.
+    # Immutable OCI app GUID for the active Forge development registration.
     app: Guid
     # Registered OAuth client name, 1–256 characters, matched to the OIDC binding.
     client_id: Text
-    # Immutable OCI GUID of the sole expected Atlas assignment group.
+    # Immutable OCI GUID of the sole expected Forge assignment group.
     group: Guid
     # Immutable OCI grant GUID retained as operator readback evidence.
     grant: Guid

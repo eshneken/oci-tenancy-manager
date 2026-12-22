@@ -6,7 +6,7 @@ and production use separate roots and separate tenancies. Optional [held managed
 | Directory | Responsibility |
 | --- | --- |
 | `environments/development/bootstrap/` | Development compartment, bucket, GitHub delivery trust, shared non-production domain settings, Development root identity policy, and optional laptop enrollment IAM |
-| `environments/development/infrastructure/` | Single post-bootstrap root and remote state. Vault and key, plus partial Atlas SSO source held for full ownership review. |
+| `environments/development/infrastructure/` | Single post-bootstrap root and remote state. Vault and key, plus partial Alchemy Forge SSO source held for full ownership review. |
 | `modules/state-bootstrap/` | One private, versioned Standard Object Storage bucket, with a namespace check and replacement/destruction guard |
 | `environments/staging/bootstrap/` | Staging compartment, state bucket and staging-only trust in the dedicated non-production exchange domain. Apply is held for first-plan review. |
 | `environments/production/bootstrap/` | Production compartment, state bucket, GitHub delivery trust, and independent domain settings and identity policy |
@@ -148,9 +148,9 @@ domain setting to the local operator bootstrap. The upstream corporate identity 
 an external dependency.
 
 The [development runbook](../docs/how-to/laptop-oci-development.md#development-infrastructure-through-github-actions)
-covers the single post-bootstrap root and state for the Vault, software key, Atlas client,
+covers the single post-bootstrap root and state for the Vault, software key, Forge client,
 assignment group, app grants, policies and rules. Preserve existing groups and app grants when
-qualifying their Terraform adoption. Atlas manages individual membership and database grants.
+qualifying their Terraform adoption. Forge manages individual membership and database grants.
 
 Bootstrap source declares the compartment, bucket, GitHub exchange client/trust, scoped IAM
 and shared non-production domain settings. The optional `local_app_iam` owns the laptop signer,
@@ -164,7 +164,7 @@ The environment root owns the Vault and key and declares the SSO group, client, 
 policies and rules. A [protected native group adoption plan](../docs/how-to/laptop-oci-development.md#development-group-adoption-proof)
 verified the existing group's exact-name and native-OCID read and no changes to Vault/key.
 Fresh-group reads remain unqualified. The protected workflow then completed
-[in-place activation and assignment](../docs/how-to/laptop-oci-development.md#development-atlas-browser-client-activation).
+[in-place activation and assignment](../docs/how-to/laptop-oci-development.md#development-forge-browser-client-activation).
 The replacement passed the 8445 native-session sign-in test. The protected follow-up with the
 named workflow subject proposed zero resource actions.
 
@@ -203,7 +203,7 @@ defines the OCI integrated application and app-assignment group names and descri
 development, staging, and production. Use its outputs when adopting the application and group
 resources. It requires no live
 credentials to test. Live adoption remains gated on preserving the registered client ID and
-excluding the OAuth secret from Terraform state. See the [Atlas pilot reference](../docs/reference/corporate-sso.md#terraform-follow-through).
+excluding the OAuth secret from Terraform state. See the [Forge pilot reference](../docs/reference/corporate-sso.md#terraform-follow-through).
 
 ## Held environment plan/review/apply workflows
 
@@ -227,4 +227,4 @@ reviewed binary hash, and conditionally consumes the producer plan once. Product
 plan, same-source successful staging apply, manual test confirmation, explicit shared-field parity,
 qualified E5 image and production approval. Failed/interrupted apply requires investigation and a
 fresh plan; native failed-backend state is best-effort retained privately for manual repair only.
-The permanent attempt marker is never removed. No live OCI or saved Atlas change is claimed.
+The permanent attempt marker is never removed. No live OCI or saved Forge change is claimed.

@@ -102,7 +102,7 @@ it("shows current-month detail and optional source diagnostics", async () => {
   c.client.clear();
 });
 
-// Display both OCI and Atlas source timestamps in UTC, including the bounds of the period.
+// Display both OCI and Forge source timestamps in UTC, including the bounds of the period.
 it("shows source timestamps without seconds or a timezone suffix code", async () => {
   mount(<CostPanel tenancyId="child" providerMode="oci" expired={vi.fn()} cost={{
     ...cost,

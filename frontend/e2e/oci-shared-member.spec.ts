@@ -34,7 +34,7 @@ for (const mode of ["create", "existing"] as const) {
       if (["/api/session", "/api/session/activity"].includes(url.pathname)) {
         json = {display_name: "Synthetic admin", workspace_id: "fixture", expires_at: "2099-01-01T00:00:00Z"};
       } else if (url.pathname === "/api/branding") {
-        json = {display_name: "Synthetic Atlas", logo_url: null, icon_url: null};
+        json = {display_name: "Synthetic Forge", logo_url: null, icon_url: null};
       } else if (url.pathname === "/api/organization") {
         json = {...items, items: [employee], total: 1, applied_version_id: childId};
       } else if (url.pathname === `/api/tenancies/${childId}`) {
@@ -122,7 +122,7 @@ for (const layout of ["phone", "desktop", "retained"] as const) {
       if (["/api/session", "/api/session/activity"].includes(pathname)) {
         json = { display_name: "Synthetic admin", workspace_id: "fixture", expires_at: "2099-01-01T00:00:00Z" };
       } else if (pathname === "/api/branding") {
-        json = { display_name: "Synthetic Atlas", logo_url: null, icon_url: null };
+        json = { display_name: "Synthetic Forge", logo_url: null, icon_url: null };
       } else if (pathname === `/api/tenancies/${childId}`) {
         json = { tenancy: tenant, memberships: [membership], people: [employee], compartment_parents: [] };
       } else if (pathname === `/api/tenancies/${childId}/required-users`) {
@@ -183,7 +183,7 @@ for (const disposition of ["keep_member", "remove"] as const) {
       if (["/api/session", "/api/session/activity"].includes(pathname)) {
         json = {display_name: "Synthetic admin", workspace_id: "fixture", expires_at: "2099-01-01T00:00:00Z"};
       } else if (pathname === "/api/branding") {
-        json = {display_name: "Synthetic Atlas", logo_url: null, icon_url: null};
+        json = {display_name: "Synthetic Forge", logo_url: null, icon_url: null};
       } else if (pathname === `/api/tenancies/${childId}`) {
         json = {tenancy: tenant, memberships: [owner], people: [employee]};
       } else if (pathname === `/api/tenancies/${childId}/required-users`) {

@@ -1,4 +1,4 @@
-"""Retain the stable perimeter and retire the detached Atlas-owned Console graph."""
+"""Retain the stable perimeter and retire the detached Forge-owned Console graph."""
 
 import json
 
@@ -419,7 +419,7 @@ def has_group_members(live):
     return bool(members)
 
 
-# The sealed group belongs exclusively to Atlas. Clear all membership on that exact detached ID.
+# The sealed group belongs exclusively to Forge. Clear all membership on that exact detached ID.
 def clear_retired_group(reader, receipt, step):
     selected = {}
 

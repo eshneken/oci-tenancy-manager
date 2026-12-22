@@ -1,8 +1,8 @@
 # V1 networking: OCI NSGs without a pod policy engine
 
-Approved 14 November 2026: Atlas V1 uses OCI NSGs/security lists and the existing VCN-native OKE
+Approved 14 November 2026: Forge V1 uses OCI NSGs/security lists and the existing VCN-native OKE
 networking. Do not install Calico, Cilium or another policy engine for this release. The dedicated
-Atlas cluster hosts one trusted application. Kubernetes pod-level policy enforcement is deferred.
+Forge cluster hosts one trusted application. Kubernetes pod-level policy enforcement is deferred.
 
 The bundle no longer emits a NetworkPolicy. Creating a default-deny object without a policy engine
 would not enforce the claimed boundary; leaving it in the bundle could also cause unexpected denial

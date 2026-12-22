@@ -48,11 +48,11 @@ organization_reset_enabled = false
 # Public per-instance identity; these values contain no credentials or authorization settings.
 [branding]
 # Display name, 1–80 nonblank characters; internal OTM names and database tables stay unchanged.
-display_name = "Atlas"
+display_name = "Alchemy Forge"
 # Packaged same-origin raster logo path; omit for text-only branding.
-logo_url = "/branding-assets/atlas-wordmark.png"
+logo_url = "/branding-assets/forge-hammer.png"
 # Packaged same-origin raster browser icon path; omit for no custom browser icon.
-icon_url = "/branding-assets/atlas-icon.png"
+icon_url = "/branding-assets/forge-hammer.png"
 
 [costs]
 # Simulator profile. The laptop OCI runtime selects oci-usd-utc-1 for qualified USD billing.

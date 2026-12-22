@@ -273,7 +273,7 @@ settings, exact 8445 callback, custom web app template, environment-owned policy
 and credential-free response projection. Other App updates, active creates, imports,
 replacements and hosted App writes remain held.
 A live local operator test with released OCI provider 9.13.0 verified creation,
-description update and a no-change refresh for an inactive Atlas browser client. The projected
+description update and a no-change refresh for an inactive Forge browser client. The projected
 responses and inspected plan/state contained no client secret or secret hash. The protected
 27 November apply then created nine resources with a temporary Application Administrator
 assignment. OCI rejected the application grant because its target was inactive. The subsequent apply activated the client and assigned the environment group.
@@ -324,7 +324,7 @@ Success emits exactly 15 fields: `status=applied`, `environment`, `component`, `
 Security has null node-image hash; staging has null staging-run reference and false test confirmation.
 Failure returns exit 1 with fixed `INFRASTRUCTURE_APPLY_STOPPED`, a `recovery_state_retained` boolean
 and investigation guidance, never a rollback claim or raw Terraform/provider diagnostics. Invalid
-CLI choices return argparse exit 2. No live apply, staging tests or Atlas data changes are claimed.
+CLI choices return argparse exit 2. No live apply, staging tests or Forge data changes are claimed.
 
 ### Local reviewed-apply validation — 16 November 2026
 
@@ -340,4 +340,4 @@ The outer verification wrapper reached its separate 600-second default before th
 run finished successfully. Review-driven test/documentation corrections also invalidated its tree
 receipt. These native results are recorded independently; final stable-tree PR certification remains
 required before shipping. Live OCI setup, IAM, conditional writes, state locking/recovery and actual
-applies remain Pending in the qualification manifest. Atlas and its saved data were unchanged.
+applies remain Pending in the qualification manifest. Forge and its saved data were unchanged.

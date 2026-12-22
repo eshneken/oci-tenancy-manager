@@ -39,7 +39,7 @@ data "oci_identity_domains_groups" "atlas_users" {
         can(regex("^[a-f0-9]{32}$", one(self.groups).id)),
         false
       )
-      error_message = "Expected the single managed Atlas group in this identity domain."
+      error_message = "Expected the single managed Forge group in this identity domain."
     }
   }
 }

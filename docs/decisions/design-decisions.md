@@ -1196,7 +1196,7 @@ A conditional bucket marker permanently consumes one apply attempt per producer 
 it or automatically replay an uncertain/failed apply. Investigate actual effects/state, manually
 repair native failed-backend recovery state if necessary, then generate/review a fresh plan.
 Best-effort private retention of Terraform's `errored.tfstate` supplies no rollback or automatic
-state-repair authority. No live OCI, application deployment or saved Atlas change is claimed.
+state-repair authority. No live OCI, application deployment or saved Forge change is claimed.
 
 [Exact apply/parity contract](../reference/infrastructure-plans.md#reviewed-plan-apply-contract) ·
 [Operator procedure](../how-to/infrastructure-plans.md#apply-staging-test-explicitly-then-review-production).

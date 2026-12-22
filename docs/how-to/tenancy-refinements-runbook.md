@@ -9,7 +9,7 @@
 ## Choose a safe review installation
 
 Use a dedicated synthetic local test installation and its own API/worker/database, not an OCI
-parent or a saved employee workspace. The separately scoped Atlas Test installation normally uses
+parent or a saved employee workspace. The separately scoped Forge Test installation normally uses
 https://127.0.0.1:8444; port alone is not proof that its data is disposable. Confirm the installation
 and synthetic records before changing anything. Preserve the main instance on 8443 and all existing
 lab records. This runbook does not authorize reset, seed, credential extraction, live OCI action or

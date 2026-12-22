@@ -8,7 +8,7 @@ import { api, ApiError } from "../src/api";
 function shell(capability: () => Promise<{enabled:boolean;provider_mode?:"oci"|"simulated"}>,signedIn=true) {
   history.replaceState(null,"","/oci/discovery");
   vi.spyOn(api,"session").mockResolvedValue(signedIn?{display_name:"Synthetic operator",workspace_id:"synthetic",expires_at:"2099-01-01T00:00:00Z"}:null);
-  vi.spyOn(api,"branding").mockResolvedValue({environment:"local",display_name:"Atlas",icon_url:null,logo_url:null});
+  vi.spyOn(api,"branding").mockResolvedValue({environment:"local",display_name:"Forge",icon_url:null,logo_url:null});
   vi.spyOn(api,"corporateSignInStatus").mockResolvedValue({enabled:false});
   vi.spyOn(api,"emailPolicy").mockResolvedValue({environment:"local",delivery_enabled:false,redirected:false,effective_test_email:null});
   vi.spyOn(api,"operations").mockRejectedValue(new Error("unavailable count"));

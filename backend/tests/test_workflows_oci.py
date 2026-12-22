@@ -782,7 +782,7 @@ def test_import_invitation_before_dispatch_failures(registry, monkeypatch, failu
     sender.create_sender_invitation.assert_not_called()
 
 
-# A terminal row can release an earlier send only when Atlas acknowledged that exact sender ID.
+# A terminal row can release an earlier send only when Forge acknowledged that exact sender ID.
 @pytest.mark.parametrize("acknowledged", [False, True])
 def test_import_invitation_terminal_retry_requires_exact_receipt(
     registry, monkeypatch, acknowledged

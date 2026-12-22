@@ -37,7 +37,7 @@ a resend. Worker authorization and inbox receipt require separate live qualifica
 equal-jitter waits capped at 1, 2, 4, 8 and 16 seconds: at most 31 seconds of waits, plus request
 latency, for one read group. A group may issue multiple GET/list requests. Successful checks return
 immediately. Mutation callbacks are outside the retry closure. SDK retries are explicitly disabled
-for these calls to prevent multiplying attempts. This includes SDK transport failures and Atlas
+for these calls to prevent multiplying attempts. This includes SDK transport failures and Forge
 validation of successful HTTP responses whose expected state is not yet visible.
 
 Known transient transport/status failures and closed propagation codes may retry. Foreign bindings,
@@ -342,7 +342,7 @@ recovery remains Pending in the manual manifest; no additional live key rotation
 Signing rotation now uses this order: independent exact-candidate capability proof, durable
 `promote_dispatched` checkpoint, one conditional Vault CURRENT update and readback, database head
 activation, then exact old-key retirement and final verification. CURRENT selects the operation's
-confirmed replacement numeric version, never an unrelated highest/newest version. Atlas continues
+confirmed replacement numeric version, never an unrelated highest/newest version. Forge continues
 selecting its signer from the database's immutable numeric version. A rotation is not reported
 complete while CURRENT remains unconfirmed.
 
@@ -933,7 +933,7 @@ and exact-one dispatch across retries. Independent live write qualification is p
 
 An explicit HTTP 400 from the update is a definitive rejection and triggers no post-write GET or
 resend. A sole rejected dispatch releases the child with its previous assignment and verification
-intact. If a previous category already verified, Atlas retains the reservation for the partial result.
+intact. If a previous category already verified, Forge retains the reservation for the partial result.
 A legacy unknown receipt can be closed as rejected only with independently correlated positive
 provider evidence and exact unchanged object readback.
 

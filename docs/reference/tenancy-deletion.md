@@ -95,7 +95,7 @@ Waiting while the parent still reports Active. After the short checks, the nativ
 between 2½ and five minutes between verification attempts. Retryable reads check current authority
 and never resend DELETE. A missing target,
 timeout or unrelated state does not confirm initiation. Verified initiation permits atomic publication.
-For newly confirmed OCI commands, Atlas removes users after OCI accepts termination and before
+For newly confirmed OCI commands, Forge removes users after OCI accepts termination and before
 publishing the result. The worker first performs a read-only inventory so it can reject an
 unsupported setup before requesting termination. It uses the child's bound automation signer in
 the verified home region to check child identity domains, users, and enabled sign-in providers.
@@ -146,7 +146,7 @@ children. Live coverage is tracked in the
 
 New OCI terminations with verified user removal queue a follow-up in the original
 completion transaction. It becomes due 30 days after the acknowledged OCI work request started.
-When the start is unavailable, use Atlas's publication time. OCI owns permanent child deletion
+When the start is unavailable, use Forge's publication time. OCI owns permanent child deletion
 after the initial acceptance. The cleanup job makes no additional tenancy or work-request calls.
 The same native operation lock serializes cleanup and its independent worker audit records.
 Historical operations are outside automatic enrollment.

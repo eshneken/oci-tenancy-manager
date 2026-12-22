@@ -379,7 +379,7 @@ Cloud operator-pod/Vault/OKE qualification remains separate and its accepted pro
 
 ## Instance-brand configuration releases
 
-The accepted Atlas display identity uses the same `application.toml` configuration release path.
+The accepted Forge display identity uses the same `application.toml` configuration release path.
 The public allowlisted branding view contains name/logo/icon only; authentication, database and
 credential configuration remain private. Name/path changes to already provisioned assets require
 validation plus a rolling process restart, not an application image rebuild. New raster assets

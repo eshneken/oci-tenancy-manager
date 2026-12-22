@@ -58,10 +58,27 @@ export function EnvironmentLabel({ branding }: { branding: DisplayBranding }) {
   return <span className="environment">{name.toUpperCase()} ENVIRONMENT</span>;
 }
 
+// The packaged Forge mark selects its matching lockup and sidebar artwork.
+export function isForgeBranding(branding: Pick<BrandingView, "logo_url">) {
+  return branding.logo_url === "/branding-assets/forge-hammer.png";
+}
+
 // A missing or unloadable logo keeps the configured display name visible instead of a broken image.
 export function Brand({ branding }: { branding: DisplayBranding }) {
   const [failedLogo, setFailedLogo] = useState<string | null>(null);
   const logo = assetUrl(branding.logo_url);
+  if (isForgeBranding(branding)) {
+    return (
+      <span className="forge-lockup">
+        {logo && failedLogo !== logo && (
+          <img src={logo} alt="" width={48} height={48} onError={() => setFailedLogo(logo)} />
+        )}
+        <span className="forge-wordmark">
+          {branding.display_name === "Alchemy Forge" ? <>Alchemy <strong>Forge</strong></> : branding.display_name}
+        </span>
+      </span>
+    );
+  }
   return logo && failedLogo !== logo ? (
     <img
       className="brand-logo"

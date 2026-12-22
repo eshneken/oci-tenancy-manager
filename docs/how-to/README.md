@@ -4,7 +4,7 @@
 
 [Activation administrator as accountable owner](real-oci-test-manifest.md#activation-administrator-as-accountable-owner) covers account reuse, grant verification and bootstrap cleanup.
 
-[Hosted lifecycle permissions and child deletion safeguards](oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](hosted-startup.md#worker-activation)
+[Hosted lifecycle permissions and child deletion safeguards](oke-workload-identity.md#identities-and-authority) · [Versioned application configuration](hosted-startup.md#worker-activation) [Hosted Forge branding](hosted-startup.md#update-hosted-instance-branding).
 
 Start with the [operator runbook](operator-runbook.md) for staging access and common tenancy tasks.
 
@@ -73,7 +73,7 @@ isolated synthetic fixtures; private enrollment factors do not belong in reports
 - [Local review: lifecycle email and environment routing](lifecycle-email-runbook.md), including [OCI development and staging qualification](lifecycle-email-runbook.md#6-qualify-oci-lifecycle-notices) and [additional lifecycle notices](lifecycle-email-runbook.md#additional-lifecycle-notices)
 - [Local quality checks](local-quality-checks.md) — current backend/frontend gates and disposable integration
 - [Organization Mapping — manual test runbook](organization-mapping-runbook.md), including [return/consent correction checks](organization-mapping-runbook.md#return-and-destructive-consent-correction-review-after-installation) after deliberate installation
-- [Retired parallel Atlas Test instance](parallel-local-instance.md) — historical instructions only; current local use is8443 only, with no new instance creation
+- [Retired parallel Alchemy Forge Test instance](parallel-local-instance.md) — historical instructions only; current local use is8443 only, with no new instance creation
 - [Manual review: administrator responsibility takeover](responsibility-runbook.md)
 - [Manual review: tenancy detail, shared access and onboarding](tenancy-refinements-runbook.md)
 
@@ -114,7 +114,7 @@ includes replacement verification, identity retention/removal and manual resourc
 - [Schema-changing release maintenance](hosted-administration.md#schema-changing-application-release) — approved V1 drain/migrate/start/reopen procedure; unchanged-schema releases roll normally.
 
 
-- [Laptop OCI development](laptop-oci-development.md) — named API-key profiles, parent-tenancy drift, the real-creation implementation boundary, Terraform bootstrap, and [bounded browser-client activation](laptop-oci-development.md#development-atlas-browser-client-activation).
+- [Laptop OCI development](laptop-oci-development.md) — named API-key profiles, parent-tenancy drift, the real-creation implementation boundary, Terraform bootstrap, and [bounded browser-client activation](laptop-oci-development.md#development-forge-browser-client-activation).
 
 
 - [Hosted workload identity and Vault IAM](oke-workload-identity.md) — security-root Vault handoff, cluster-bound policies, projected tokens and remaining live checks.

@@ -1036,7 +1036,7 @@ def pending_app_assignment(harness, activation_app_plan):
                     {
                         "address": "module.atlas_sso",
                         "resources": [
-                            {"address": module.ATLAS_GROUP_READ, "mode": "data", "values": lookup}
+                            {"address": module.SSO_GROUP_READ, "mode": "data", "values": lookup}
                         ],
                     }
                 ]
@@ -1082,7 +1082,7 @@ def pending_app_assignment(harness, activation_app_plan):
     ]
     resources.append(configuration)
     grant = {
-        "address": module.ATLAS_GRANT_ADDRESS,
+        "address": module.SSO_GRANT_ADDRESS,
         "type": "oci_identity_domains_grant",
         "mode": "managed",
         "provider_name": "registry.terraform.io/oracle/oci",
@@ -1096,7 +1096,7 @@ def pending_app_assignment(harness, activation_app_plan):
     harness.plan["resource_changes"].extend(
         [
             {
-                "address": module.ATLAS_GROUP_ADDRESS,
+                "address": module.SSO_GROUP_ADDRESS,
                 "type": "oci_identity_group",
                 "mode": "managed",
                 "change": {"actions": ["no-op"], "after": {"name": group_name, "id": group_ocid}},

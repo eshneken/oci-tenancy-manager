@@ -336,14 +336,14 @@ run "verify_existing_native_adoption_group" {
   override_data {
     target          = data.external.group_adoption_pin
     override_during = plan
-    values          = { result = { ocid = "ocid1.group.oc1..atlasadoption" } }
+    values          = { result = { ocid = "ocid1.group.oc1..forgeadoption" } }
   }
 
   override_data {
     target          = data.oci_identity_group.group_adoption[0]
     override_during = plan
     values = {
-      id             = "ocid1.group.oc1..atlasadoption"
+      id             = "ocid1.group.oc1..forgeadoption"
       name           = "otm-development-users"
       compartment_id = "ocid1.tenancy.oc1..synthetic"
       state          = "ACTIVE"
@@ -362,14 +362,14 @@ run "reject_adoption_group_in_unrelated_tenancy" {
   override_data {
     target          = data.external.group_adoption_pin
     override_during = plan
-    values          = { result = { ocid = "ocid1.group.oc1..atlasadoption" } }
+    values          = { result = { ocid = "ocid1.group.oc1..forgeadoption" } }
   }
 
   override_data {
     target          = data.oci_identity_group.group_adoption[0]
     override_during = plan
     values = {
-      id             = "ocid1.group.oc1..atlasadoption"
+      id             = "ocid1.group.oc1..forgeadoption"
       name           = "otm-development-users"
       compartment_id = "ocid1.tenancy.oc1..unrelated"
       state          = "ACTIVE"

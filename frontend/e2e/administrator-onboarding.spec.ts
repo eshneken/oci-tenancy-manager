@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 // Exercise responsive review, keyboard cancellation, scoped removal and cleanup retry with synthetic provider receipts.
 for (const existingAccount of [true, false]) {
-test(`recovery administrator reviews and changes Atlas access (${existingAccount ? "existing" : "new"} account)`, async ({ page }) => {
+test(`recovery administrator reviews and changes Forge access (${existingAccount ? "existing" : "new"} account)`, async ({ page }) => {
   const commands: unknown[] = [];
   let cleanupAttempts = 0;
   let cleanupComplete = false;

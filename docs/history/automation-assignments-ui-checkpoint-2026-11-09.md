@@ -1,6 +1,6 @@
 # Automation assignment UI checkpoint — 9 November 2026
 
-The main saved Atlas preview now exposes independently scoped simulated automation Administrators
+The main saved preview now exposes independently scoped simulated automation Administrators
 group and domain administrator role checks through Refresh user data. User existence, assignments,
 recovery policy and credential readiness remain distinct. See the
 [implemented field map and local review](../reference/administrator-assignments.md).

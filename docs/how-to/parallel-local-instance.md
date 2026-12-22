@@ -1,6 +1,6 @@
-# Parallel Atlas Test instance — retired
+# Parallel Forge Test instance — retired
 
-**Retired 9 November 2026.** The user selected one local installation: Atlas on
+**Retired 9 November 2026.** The user selected one local installation: Forge on
 `https://localhost:8443`. Port8444 is no longer an active application. Its verified private backup
 and local files were archived; owned API/worker processes and database container/anonymous volumes
 were removed. Main8443 data and runtime configuration were preserved and health checks passed.
@@ -10,15 +10,15 @@ bootstrap/start instructions or create another local instance for testing. Dated
 statements about preserving8444 describe its state before retirement.
 
 
-Your existing organization stays at **[Atlas — localhost:8443](https://localhost:8443)**.
-The separate **[Atlas Test — 127.0.0.1:8444](https://127.0.0.1:8444)** is prepared for the
+Your existing organization stays at **[Forge — localhost:8443](https://localhost:8443)**.
+The separate **[Forge Test — 127.0.0.1:8444](https://127.0.0.1:8444)** is prepared for the
 [organization manual runbook](organization-mapping-runbook.md).
 
 | | Current environment | Runbook environment |
 | --- | --- | --- |
 | Browser address | `https://localhost:8443` | `https://127.0.0.1:8444` |
 | Installation directory | `.local-dev/application` | `.local-dev/runbook` |
-| Visible name | Atlas | Atlas Test |
+| Visible name | Forge | Forge Test |
 | Database | Existing organization, unchanged | Separate PostgreSQL container, initially empty |
 | Administrator/MFA | Existing enrollment | Separate enrollment required |
 | Workspace | Existing configured workspace | `runbook-lab` |
@@ -39,19 +39,19 @@ uv run --project backend otm-local bootstrap --directory "$PWD/.local-dev/runboo
 ```
 
 Choose a strong password and enroll the **new** TOTP seed in your authenticator, labeling it
-**Atlas Test**. Enter the requested code in that same private terminal. Do not paste passwords,
-seeds or codes into chat or save terminal output. This command targets only Atlas Test; your current
+**Forge Test**. Enter the requested code in that same private terminal. Do not paste passwords,
+seeds or codes into chat or save terminal output. This command targets only Forge Test; your current
 administrator is unchanged. Enrollment refuses a second bootstrap.
 
 A private convenience shortcut is also available under
-`.local-dev/runbook/Enroll Atlas Test.command`; opening it in Terminal runs the same targeted command
+the enrollment launcher in `.local-dev/runbook/`; opening it in Terminal runs the same targeted command
 without capturing its output. It does not bypass enrollment.
 
-## 2. Open Atlas Test and start the runbook
+## 2. Open Forge Test and start the runbook
 
 Open **https://127.0.0.1:8444**. On first use you may need to accept its local self-signed certificate
 warning after verifying this exact loopback address. No machine-wide certificate trust was installed.
-Sign in as `recovery-admin` using the test password and a **fresh** code from Atlas Test's factor;
+Sign in as `recovery-admin` using the test password and a **fresh** code from Forge Test's factor;
 the enrollment code cannot immediately be reused for login.
 
 Use the exact host **127.0.0.1** for testing and **localhost** for your current app. Host-only cookies
@@ -70,16 +70,16 @@ Finish or cancel all unsettled tenancy operations first. From the project direct
 uv run --project backend otm-local reset-organization --directory "$PWD/.local-dev/runbook" --confirm-reset-organization
 ```
 
-This deliberately clears the eight organization/tenancy test tables **in Atlas Test only**.
+This deliberately clears the eight organization/tenancy test tables **in Forge Test only**.
 It preserves that instance's administrator/MFA, sessions, operations and immutable audit history.
-There is no undo. Refresh Atlas Test and save Organization Mapping again before importing.
+There is no undo. Refresh Forge Test and save Organization Mapping again before importing.
 The test source-policy file remains available. Your current instance is not selected by this command.
 
 **Never omit `--directory`** when following this guide. The CLI defaults to the original
 `.local-dev/application`. The screen's reset instructions use a placeholder installation path;
 replace it with this explicit runbook path rather than using a default command. The screen itself
 does not execute a reset. Current application settings were not modified to enable this test reset;
-it is enabled separately in Atlas Test.
+it is enabled separately in Forge Test.
 
 ## 4. Start the test instance after a reboot
 
@@ -104,7 +104,7 @@ uv run --project backend otm-local worker --directory "$PWD/.local-dev/runbook"
 
 Do not start duplicate API/worker processes while the ones prepared here are still running.
 For these foreground commands, Ctrl-C stops only the corresponding process. To stop/restart the
-currently backgrounded installation, ask to stop/restart **Atlas Test on8444** explicitly. Its owned
+currently backgrounded installation, ask to stop/restart **Forge Test on8444** explicitly. Its owned
 process IDs are recorded privately in `.local-dev/runbook/runtime.json`; broad process-name kills
 could stop both environments. The earlier current-instance restart helper is now scoped to its
 application TLS path and recorded worker, not every OTM process.

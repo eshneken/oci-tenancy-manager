@@ -22,7 +22,7 @@ VNICs by the OKE module. Empty attached/default security lists add no permissive
 | Nodes/Pods NSG | Internet through NAT | TCP443 | HTTPS image registries, APIs and approved installer retrieval |
 | API/Nodes/Pods NSG | `169.254.169.254/32` | TCP53 and UDP53 | OCI resolver requests |
 | Any source ↔ API/Nodes/Pods NSG | Scoped group | ICMP type3/code4 only | Path-MTU discovery; no general ICMP/TCP admission |
-| Approved app CIDR union | Gateway NSG | TCP443 | Atlas UI/API HTTPS; same human input, separate service |
+| Approved app CIDR union | Gateway NSG | TCP443 | Forge UI/API HTTPS; same human input, separate service |
 | Pods NSG | Database NSG | TCP5432 | Managed PostgreSQL, pending actual database attachment/TLS qualification |
 | Owned deployment job `/32` | Deployment NSG on API endpoint | TCP6443 only | [Temporary staging runner admission](managed-ingress.md#protected-rehearsal) |
 

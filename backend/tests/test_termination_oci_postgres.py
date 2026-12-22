@@ -511,7 +511,7 @@ def test_oci_termination_cancels_only_the_queued_rotation(termination_case, resu
         assert detail.steps[0].state == "needs_attention"
 
 
-# An already-started rotation must be reconciled before Atlas can send termination.
+# An already-started rotation must be reconciled before Forge can send termination.
 def test_oci_termination_respects_inflight_recovery_rotation(termination_case):
     r = termination_case
     grant = queue_recovery(r)

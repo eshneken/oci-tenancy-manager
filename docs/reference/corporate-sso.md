@@ -1,10 +1,10 @@
-# Atlas corporate identity pilot
+# Forge corporate identity pilot
 
 The implementation checks exact OCI login lookup, immutable domain identity binding, and
 environment-specific app eligibility. It uses allowlisted SCIM user requests and native OCI membership operations. The OIDC primitives generate S256 authorization
 parameters and verify signed claims from a caller-selected trusted RSA key. A successful check
 returns the signed domain user GUID and exact environment group GUID. The sign-in boundary
-requires both the group proof and a valid Atlas grant. Local recovery uses its existing grant
+requires both the group proof and a valid Forge grant. Local recovery uses its existing grant
 checks without contacting OCI.
 
 The opt-in laptop API uses a same-origin sign-in start and exact HTTPS callback, covered by
@@ -14,7 +14,7 @@ attempts. Shared storage for hosted replicas remains a separate implementation s
 
 The exchange pins domain discovery, token and signing-key HTTPS endpoints. It uses an injected
 server-side confidential-client secret loader only after validating discovery. Migration 0031
-adds a closed `corporate_sign_in_succeeded` audit event. Session issuance rechecks the Atlas grant
+adds a closed `corporate_sign_in_succeeded` audit event. Session issuance rechecks the Forge grant
 under the protected recovery-row lock and commits the hashed session and audit event together.
 
 The sign-in page shows **Sign in with Corporate SSO** as its primary action when the backend reports
@@ -23,9 +23,9 @@ administrator sign-in**. Installations with recovery sign-in alone display the r
 directly. Capability discovery never calls OCI and has a two-second client-side timeout.
 
 The OCI pilot verified the signed immutable user ID, Oracle SSO provenance and the exact
-development group in `groups[].id`. Atlas requests `openid get_groups` and verifies the group
-only at session issuance. Existing sessions recheck the Atlas grant in PostgreSQL. OCI-only group
-removal affects the next sign-in. Atlas grant revocation ends existing sessions immediately.
+development group in `groups[].id`. Forge requests `openid get_groups` and verifies the group
+only at session issuance. Existing sessions recheck the Forge grant in PostgreSQL. OCI-only group
+removal affects the next sign-in. Forge grant revocation ends existing sessions immediately.
 No upstream tokens, group lists or OCI directory reader credentials are stored by this flow.
 
 The 8445 laptop launcher opts in when its ignored installation directory has a private
@@ -38,9 +38,9 @@ The existing idle and absolute session settings apply to both methods.
 Register the callback `https://127.0.0.1:8445/api/auth/sso/callback` only in the development
 confidential client after approval. Qualify trust in the browser used for the pilot. Confirm app
 capacity for the domain type, the signed stable user GUID and corporate-provider claims, and
-rejection of a pre-existing native OCI session before enabling regular Atlas sign-in. Test the designated provisioning
+rejection of a pre-existing native OCI session before enabling regular Forge sign-in. Test the designated provisioning
 identity separately, verify that account creation suppresses provider notifications, and verify
-that the Atlas app group confers no OCI resource permissions.
+that the Forge app group confers no OCI resource permissions.
 Chapter 26 defines the [full acceptance matrix](../engineering-design/26-administrator-sso.md#implementation-and-acceptance).
 
 ## Original OCI Console pilot sequence
@@ -58,13 +58,13 @@ The original pilot used `otm-application-development`. The Terraform-managed dev
 2. OCI's Console sign-on policy picker lists the active apps. After approval, verify that
    **Login Target** and **Enforce grants as authorization** are on and the app has zero grants.
    Activate the app,
-   bind the reviewed sign-on policy to Atlas alone, and read back both policy bindings.
+   bind the reviewed sign-on policy to Forge alone, and read back both policy bindings.
    If the sign-on binding fails verification, return the app to inactive. After both
    bindings pass, assign the empty `otm-development-users` group. Verify that it is the
    sole assignment and that a user outside the group cannot access the app.
 3. After approval for one existing federated pilot identity, test Oracle SSO in a fresh browser
    and from a browser with a native OCI session. The verified OIDC GUID must match the domain
-   user GUID, and Atlas access must require an active grant in the 8445 database.
+   user GUID, and Forge access must require an active grant in the 8445 database.
 
 See [assigning groups to custom applications](https://docs.oracle.com/en-us/iaas/Content/Identity/applications/assign-groups-custom-applications.htm)
 and [creating a sign-on policy](https://docs.oracle.com/en-us/iaas/Content/Identity/signonpolicies/add-sign-policy.htm).
@@ -72,26 +72,26 @@ and [creating a sign-on policy](https://docs.oracle.com/en-us/iaas/Content/Ident
 ## Administrator enrollment and removal
 
 Open **Administrators → Add administrator** when the development writer is enabled. Enter the
-exact Oracle SSO work email, then review the address, environment and account action. Atlas
+exact Oracle SSO work email, then review the address, environment and account action. Forge
 checks the OCI login again on confirmation. It reuses an existing active OCI account by GUID and
-preserves the user's native OCI sign-in options. Atlas sign-in still requires Oracle SSO. If the login is absent and creation is enabled, Atlas creates a federated OCI account
+preserves the user's native OCI sign-in options. Forge sign-in still requires Oracle SSO. If the login is absent and creation is enabled, Forge creates a federated OCI account
 using the submitted email as the login and the required first and last names for the new OCI
-profile. Each name must contain 1–100 characters after trimming. Atlas requests notification
+profile. Each name must contain 1–100 characters after trimming. Forge requests notification
 bypass and supplies no local password, API credentials or roles.
-Atlas independently reads back the exact domain, login and GUID before adding the single
-group membership and committing the Atlas grant. Authentication uses the existing Oracle SSO
-federation. The receiving user only needs to sign in to Atlas.
+Forge independently reads back the exact domain, login and GUID before adding the single
+group membership and committing the Forge grant. Authentication uses the existing Oracle SSO
+federation. The receiving user only needs to sign in to Forge.
 
 To remove access, review the identity and environment before confirming. When a grant has no
-saved work email, the current directory shows its unique Atlas grant reference. Atlas revokes the
+saved work email, the current directory shows its unique Forge grant reference. Forge revokes the
 grant, invalidates its sessions and records the audit event in one transaction. Then it removes
 that identity's membership in the exact environment group. The OCI user and all other group
-memberships stay intact, including for accounts originally created by Atlas. Atlas resolves the
+memberships stay intact, including for accounts originally created by Forge. Forge resolves the
 exact existing native membership OCID and calls `RemoveUserFromGroup` with that association
 ID. Enrollment calls `AddUserToGroup` with the verified user and group OCIDs.
 If cleanup is pending, use
 **Retry OCI group cleanup** for the revoked row. Once both OCI membership views confirm removal,
-Atlas records completion for that grant revision and hides the row from the administrator list,
+Forge records completion for that grant revision and hides the row from the administrator list,
 including after reload. Existing unverified revocations stay visible for retry. The grant and its
 audit history remain, and a regrant restores the same grant identity with a new authorization
 revision. A new grant revision invalidates old retry requests. The qualified adapter must also settle any ambiguous OCI write before permitting an
@@ -99,14 +99,14 @@ opposite mutation and bound calls made while holding the administration lock.
 
 Pilot existing federated accounts first, including removal and regrant from a recovery
 session. Before enabling creation, verify the new account can federate through the exact
-corporate username mapping and has no OCI resource access through the Atlas group or
+corporate username mapping and has no OCI resource access through the Forge group or
 automatic domain membership. Independently confirm suppressed provider email and successful
 reconciliation of an uncertain create.
 
 Enrollment on 8445 uses an ignored, owner-only `corporate-enrollment.json`. Specify
 `config_file` (absolute private OCI config path) and `profile` (the dedicated development
 writer). Set `use_application_profile` only when both fields match the isolated 8445 application's
-configured scoped signer. In that mode the startup check reads the exact Atlas group with the
+configured scoped signer. In that mode the startup check reads the exact Forge group with the
 same signer and leaves the operator profile outside the web process. Run the OCI development
 database setup before enabling enrollment on an older installation.
 
@@ -115,14 +115,14 @@ operator read of the active application's immutable ID, OAuth client name and ex
 Verify enforcement of app assignments and read the precise group grant. Record the app, client,
 callback, group and grant in the `app`, `client_id`, `callback`, `group` and `grant` fields.
 Request only nonsecret provider attributes. The restricted writer cannot read apps or grants.
-The grant field records the operator-verified group-to-app assignment GUID. Atlas matches the
+The grant field records the operator-verified group-to-app assignment GUID. Forge matches the
 app, client, callback and group to its configuration before mounting enrollment. It verifies the
 named development group
 on each mutation. Remove the evidence and restart the laptop API before changing the active
 app or assignment. Reverify and restore it after the approved change.
 
 Migration 0033 admits distinct `administrator_granted` and `administrator_regranted` security
-events. Regrants keep the original Atlas grant
+events. Regrants keep the original Forge grant
 and OCI user ID, refresh the verified contact and display details, and record both authorization
 revisions without copying names into the event evidence.
 
@@ -150,14 +150,14 @@ The [Terraform ownership design](../engineering-design/26-administrator-sso.md#d
 puts all OTM-owned infrastructure in Terraform. The local operator bootstrap owns GitHub
 authentication and trust. Each environment build owns its OIDC app, app-only assignment group,
 group-to-app grants, app-specific policies and rules. The existing upstream corporate
-federation stays external. Atlas owns routine membership changes and its database grants.
+federation stays external. Forge owns routine membership changes and its database grants.
 
 Use the Terraform [application registration metadata module](../../infra/modules/application-registration/main.tf)
 for app and group descriptions. Development source declares the app-only group, replacement
 client, group-to-app grant, policies and rules. OCI requires the target client to be active for
 the grant. The approved next step is Terraform activation of the already-managed replacement
 and assignment to the existing group. The previous app and runtime configuration continue
-serving 8445. See the [development activation and verification](../how-to/laptop-oci-development.md#development-atlas-browser-client-activation).
+serving 8445. See the [development activation and verification](../how-to/laptop-oci-development.md#development-forge-browser-client-activation).
 
 Do not use the stock OCI provider to import an existing live confidential App, via either
 the CLI or an import block. Provider 9.13.0 used default App reads in synthetic tests and

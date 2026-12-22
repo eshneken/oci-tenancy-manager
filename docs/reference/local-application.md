@@ -178,7 +178,7 @@ authority to infer absences. Tenancy lifecycle operations and application email 
 disabled. Optional [administrator enrollment](corporate-sso.md#administrator-enrollment-and-removal)
 uses its own qualified OCI scope.
 
-Startup can verify the exact domain and Atlas group with the enrollment signer. Without a verified
+Startup can verify the exact domain and Forge group with the enrollment signer. Without a verified
 enrollment scope, startup checks the configured tenancy with a signed `GetTenancy` request.
 Readiness checks the database and reports that startup result. Restart to retry an unavailable
 OCI probe. A missing OCI signer leaves local recovery sign-in available. Start only the application
@@ -307,7 +307,7 @@ instead directs operation review and supported Resume from its tenancy context, 
 
 ### Local instance name and logo
 
-This instance displays **Atlas**, configured in the `[branding]` section of
+This instance displays **Forge**, configured in the `[branding]` section of
 `.local-dev/application/application.toml`. The repository default is
 [documented with asset paths and update steps](application-settings.md#instance-branding).
 Changing branding does not rename the database or alter administrator identity, passwords or MFA.
@@ -355,8 +355,8 @@ Final candidate test/package counts are pending and supersede none of the histor
 
 The 8444 environment is retired. The saved demo remains on 8443.
 
-[The parallel Atlas Test guide](../how-to/parallel-local-instance.md) describes the prepared
-`.local-dev/runbook` installation at `https://127.0.0.1:8444`; the existing Atlas remains on
+[The parallel Forge Test guide](../how-to/parallel-local-instance.md) describes the prepared
+`.local-dev/runbook` installation at `https://127.0.0.1:8444`; the existing Forge remains on
 `https://localhost:8443`. Separate databases, issuers, credentials and host-only cookies preserve both
 environments. Bootstrap/start/worker/reset commands must explicitly select the intended `--directory`.
 The CLI's omitted-directory default remains the original `.local-dev/application`, so reset guidance

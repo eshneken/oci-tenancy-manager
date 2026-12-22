@@ -1205,11 +1205,11 @@ had23schemas/45runtime modules, six tables/six migrations/17assets and14TOML key
 implementation totals and evidence are recorded in development progress.
 
 
-## Instance branding accepted: Atlas
+## Instance branding accepted: Forge
 
 30 October 2026. The user-facing identity is deployment-configurable through nonsecret
 `application.toml` branding settings: display name, optional transparent wordmark, optional browser
-icon. This installation is **Atlas**. Internal OTM identifiers and OCI Tenancy Manager technical
+icon. This installation is **Forge**. Internal OTM identifiers and OCI Tenancy Manager technical
 documentation remain unchanged. The generic product identity remains the default for other
 instances. Branding is available before sign-in without exposing protected configuration.
 Existing approved Field Console layouts/colors and all authorization boundaries are retained.
@@ -1246,7 +1246,7 @@ human approval commitments are unchanged.
 ### Full organization uploads and freshness
 
 Save Organization Mapping and publish a full administrator CSV before enabling automated intake.
-Atlas assigns UTC receipt time after the body arrives. New uploads use that instant for ordering
+Forge assigns UTC receipt time after the body arrives. New uploads use that instant for ordering
 and the applied feed’s **Organization data as of** display. An exact retry retains its original time.
 The status is **Current** through 48 hours, **Overdue** afterward and **No organization data**
 before first publication. The neutral **Upload CSV** action accepts a full snapshot and resets

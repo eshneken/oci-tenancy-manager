@@ -20,7 +20,7 @@ EVENT = "corporate_sign_in_succeeded"
 VERSION = "corporate-sign-in-1"
 
 
-# Use the same SQL grant store for the current Atlas grant precheck and locked issuance recheck.
+# Use the same SQL grant store for the current Forge grant precheck and locked issuance recheck.
 class SqlCorporateSessions:
     # Keep the database and the existing installation session policy explicit.
     def __init__(self, authority: CorporateEntitlements, sessions, clock):

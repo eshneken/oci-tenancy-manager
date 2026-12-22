@@ -45,7 +45,7 @@ from otm.providers.discovery_oci import discovery_from_identity
 from otm.secrets.contracts import SecretOcid, VaultReadScope
 from otm.secrets.hosted_mfa import HostedMfaReader
 from otm.secrets.vault_oci import configured_vault_reader
-from otm.settings import load_settings
+from otm.settings import BrandingSettings, load_settings
 from otm.storage.administrators import SqlAdministratorStore
 from otm.storage.audit_directory import SqlAuditDirectory
 from otm.storage.audit_export import SqlAuditExport
@@ -67,6 +67,13 @@ from otm.storage.operation_directory import SqlOperationDirectory
 from otm.storage.organization import SqlOrganizationStore
 from otm.storage.sessions import SqlSessionRepository
 from otm.tenancies.workflows import OrganizationWorkflows
+
+FORGE_HAMMER_URL = "/branding-assets/forge-hammer.png"
+HOSTED_FORGE_BRANDING = BrandingSettings(
+    display_name="Alchemy Forge",
+    logo_url=FORGE_HAMMER_URL,
+    icon_url=FORGE_HAMMER_URL,
+)
 
 REQUIRED_OPERATION_TASKS = frozenset(
     {
@@ -147,6 +154,13 @@ def create_hosted_application(
             raise ValueError("HOSTED_RUNTIME_DATABASE_NOT_READY")
         if not frontend.is_dir():
             raise ValueError("HOSTED_FRONTEND_REQUIRED")
+        # Existing mounted settings may omit branding. Use the release's Forge lockup when
+        # present, while honoring every explicit branding block, including a text-only one.
+        branding = settings.branding
+        if "branding" not in settings.model_fields_set and (
+            frontend / FORGE_HAMMER_URL.lstrip("/")
+        ).is_file():
+            branding = HOSTED_FORGE_BRANDING
         mail = settings.mail_policy()
         if settings.notifications.enabled and getattr(notifier, "policy", None) != mail:
             raise ValueError("HOSTED_NOTIFICATION_COMPOSITION_REQUIRED")
@@ -242,7 +256,7 @@ def create_hosted_application(
             audit_export=SqlAuditExport(engine, clock) if corporate is None else None,
             delivery_enabled=settings.notifications.enabled,
             environment=settings.environment,
-            branding=settings.branding,
+            branding=branding,
             email_policy=mail,
             readiness=readiness,
             # A sign-in-only deployment has no worker and must not admit lifecycle work.

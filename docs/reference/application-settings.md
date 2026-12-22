@@ -198,14 +198,16 @@ TOML/catalog/public field; explicit setup preserves the existing owner/API crede
 ## Instance branding
 
 The app may be white-labeled without renaming OTM code, tables, commands or technical documents.
-This installation is **Atlas**; the generic default when `[branding]` is omitted is
-**OCI Tenancy Manager** with no custom images.
+The supplied profiles select **Alchemy Forge** (Forge). Hosted Staging and Production releases
+with the packaged Forge hammer also use Forge when `[branding]` is absent. An explicit block
+controls all three fields. The generic identity is **OCI Tenancy Manager** with no custom images
+when a hosted asset bundle lacks the Forge hammer or a local settings file omits branding.
 
 ```toml
 [branding]
-display_name = "Atlas"
-logo_url = "/branding-assets/atlas-wordmark.png"
-icon_url = "/branding-assets/atlas-icon.png"
+display_name = "Alchemy Forge"
+logo_url = "/branding-assets/forge-hammer.png"
+icon_url = "/branding-assets/forge-hammer.png"
 ```
 
 | Setting | Purpose and bounds |
@@ -227,8 +229,10 @@ asset that is missing or a symlink at process startup fails configuration valida
 operators must correct the path/file before starting the app.
 
 Repository assets live in `frontend/public/branding-assets/` and the frontend build copies them
-into `frontend/dist/branding-assets/`. Preserve supplied originals privately under
-`reference/branding/atlas-originals/`; optimized app assets omit unnecessary image metadata.
+into `frontend/dist/branding-assets/`. Preserve supplied originals privately; optimized app assets omit unnecessary image metadata.
+The Forge hammer is 256 × 256 pixels and serves both logo and favicon settings. Packaged
+`forge-sidebar.png` artwork belongs only to the Forge sidebar lockup; it is not a fourth branding
+setting and must not affect another instance. See [asset provenance](../branding-assets.md).
 
 For the laptop, edit `.local-dev/application/application.toml`, then restart `otm-local start`.
 The already-installed file is intentionally preserved by setup; editing the shipped default alone

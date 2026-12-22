@@ -65,7 +65,7 @@ integration remains separately qualified.
 | [22: recovery console CIDR boundary and 30-day API-key rotation](22-credential-security-lifecycles.md), including [new OCI secret names](22-credential-security-lifecycles.md#readable-names-for-new-oci-vault-secrets) |
 | [23: proposed managed signing-key rotation execution and accounting](23-signing-key-rotation.md) |
 | [24: staging preflight, isolated environments and build-once promotion](24-environments-and-promotion.md) |
-| [26: Atlas administrator sign-in, federation and Terraform ownership](26-administrator-sso.md) |
+| [26: Alchemy Forge administrator sign-in, federation and Terraform ownership](26-administrator-sso.md) |
 | [27: Organization feeds, direct-report validation and deployment](27-organization-feed-connectors.md) · [Freshness and import warnings](27-organization-feed-connectors.md#organization-screen) |
 
 ## Authority and decisions

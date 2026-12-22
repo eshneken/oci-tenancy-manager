@@ -146,8 +146,8 @@ its child IAM credential works. A copied source user name is insufficient to est
 
 ### External import destination proof
 
-Atlas uses only its configured destination-parent signer for attachment verification. The source-parent
-administrator handles origin-side transfer approval. Atlas sends and verifies the destination
+Forge uses only its configured destination-parent signer for attachment verification. The source-parent
+administrator handles origin-side transfer approval. Forge sends and verifies the destination
 invitation with the configured parent signer. The child operator verifies the intended sender,
 accepts the invitation and returns the child metadata and bootstrap receipt.
 See the [child operator CLI handoff](../how-to/external-tenancy-import-operator.md).
@@ -158,10 +158,10 @@ exact recipient locally before independently reading an existing or newly acknow
 An explicit send may issue one CreateSenderInvitation if there is no open invitation and the
 workspace audit transaction has reserved the exact parent/child pair. The operator's OCI tenancy
 name supplies the display label. The OCIDs and request token still establish target and request
-identity. If OCI has acknowledged the create but the recipient invitation is still pending, Atlas
+identity. If OCI has acknowledged the create but the recipient invitation is still pending, Forge
 retries the exact sender read up to three times with bounded backoff. An unobserved write keeps
 its reservation. A new send requires positively observing the corresponding invitation terminal.
-Status refreshes use read-only calls. Atlas requires read access to organizations-sender-invitation
+Status refreshes use read-only calls. Forge requires read access to organizations-sender-invitation
 and the operation-specific ORGANIZATIONS_SENDER_INVITATION_CREATE grant.
 [OCI Organization Management permissions](https://docs.oracle.com/en-us/iaas/Content/Identity/policyreference/organizationsreference.htm)
 
@@ -485,7 +485,7 @@ accepts an empty 204 as availability or the exact expected 409 JSON as a duplica
 responses or transport failures block new admission. A committed identical request can replay
 its local receipt.
 
-After advisory availability, Atlas revalidates the current grant, context, configuration and
+After advisory availability, Forge revalidates the current grant, context, configuration and
 uniqueness in its admission transaction. It commits the internal operation and an immutable
 dispatch claim before the separate OCI create call. The `name_availability_checked` receipt hint
 allows the standard **Operation accepted** result to display immediately after queue admission, with

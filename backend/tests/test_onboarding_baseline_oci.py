@@ -390,7 +390,7 @@ def test_baseline_receipt_failure_stops_before_readback():
     c.identity.create_policy.assert_called_once()
 
 
-# SDK defaults and independent readback preserve approved templates rather than Atlas identities.
+# SDK defaults and independent readback preserve approved templates rather than Forge identities.
 @pytest.mark.parametrize(
     "template", ["${iam.principal.name}", "${iam.principal.type}", "created ${oci.datetime}"]
 )

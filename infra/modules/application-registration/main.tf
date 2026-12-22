@@ -5,7 +5,7 @@ terraform {
 # Select one deployment name for the integrated app without carrying an OCI identifier or secret.
 variable "environment" {
   type        = string
-  description = "Atlas deployment environment whose integrated application metadata is requested."
+  description = "Forge deployment environment whose integrated application metadata is requested."
   nullable    = false
 
   validation {

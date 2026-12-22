@@ -1,4 +1,4 @@
-"""Only the active Atlas grant authorizes requests in an already authenticated session."""
+"""Only the active Forge grant authorizes requests in an already authenticated session."""
 
 from unittest.mock import Mock
 
@@ -25,7 +25,7 @@ def authority():
     return CorporateEntitlements(Mock(), LOCAL_ISSUER, target)
 
 
-# Corporate and local sessions both recheck their existing Atlas grant.
+# Corporate and local sessions both recheck their existing Forge grant.
 def test_entitlements_check_current_grants_for_both_issuers(authority):
     require = authority.grants.require_admin
     for issuer, subject in ((LOCAL_ISSUER, "local"), (authority.target.issuer, GUID)):

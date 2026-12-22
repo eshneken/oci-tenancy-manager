@@ -1,4 +1,4 @@
-"""Corporate identity admission and bounded provisioning requests for the Atlas pilot."""
+"""Corporate identity admission and bounded provisioning requests for the Forge pilot."""
 
 from collections.abc import Callable
 from typing import Annotated, Literal

@@ -196,7 +196,7 @@ it("rejects fifty-one quota statements", async () => {
   c.client.clear();
 });
 
-// OCI templates are retained exactly, with evaluation clearly owned by Oracle rather than Atlas.
+// OCI templates are retained exactly, with evaluation clearly owned by Oracle rather than Forge.
 it("edits a documented OCI tag variable without expanding it",async()=>{
  const c=mount({configured:true,publication_mode:"oci",draft});
  await userEvent.click(await screen.findByRole("button",{name:"Edit draft"}));

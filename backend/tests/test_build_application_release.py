@@ -109,7 +109,7 @@ def test_github_transport_is_fixed_and_verified(monkeypatch):
     monkeypatch.setenv("GH_TOKEN", "synthetic-token")
     opener = Mock(return_value=io.BytesIO(b'{"id":1}'))
     monkeypatch.setattr(MODULE.urllib.request, "urlopen", opener)
-    assert MODULE.github_json("/repos/example/atlas/actions/runs/1") == {"id": 1}
+    assert MODULE.github_json("/repos/example/forge/actions/runs/1") == {"id": 1}
     assert opener.call_args.args[0].full_url.startswith("https://api.github.com/repos/")
     assert opener.call_args.kwargs["context"].check_hostname is True
     assert opener.call_args.kwargs["timeout"] == 25
@@ -158,7 +158,7 @@ def test_workflow_trust_permissions_and_allowlisted_artifacts():
 
 # The complete synthetic API response is reusable without trusting the triggering event's verdict.
 def release_environment(tmp_path, monkeypatch):
-    repository, source = "example/atlas", "a" * 40
+    repository, source = "example/forge", "a" * 40
     event = tmp_path / "event.json"
     event.write_text(json.dumps({"workflow_run": {"id": 1, "head_sha": source}}))
     for key, value in {

@@ -1,11 +1,11 @@
-"""Explicit issuer dispatch for current Atlas grants after authentication."""
+"""Explicit issuer dispatch for current Forge grants after authentication."""
 
 from pydantic import TypeAdapter
 
 from otm.auth.corporate_enrollment import EnrollmentTarget, Guid
 
 
-# Keep Atlas authorization current without querying OCI during an issued session.
+# Keep Forge authorization current without querying OCI during an issued session.
 class CorporateEntitlements:
     # Register distinct local and corporate namespaces and the exact corporate workspace.
     def __init__(self, grants, local_issuer, target: EnrollmentTarget):

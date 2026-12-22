@@ -198,7 +198,7 @@ def import_hash(value):
     ).hexdigest()
 
 
-# Compare only human inventory; Atlas's own setup users and baseline writes are separate controls.
+# Compare only human inventory; Forge's own setup users and baseline writes are separate controls.
 def compare_imported(snapshot, inventory, at):
     context_hash = import_hash(snapshot)
     if (

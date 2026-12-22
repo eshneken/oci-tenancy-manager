@@ -431,20 +431,20 @@ def test_console_plan_uses_exact_original_snapshot_and_private_policy(
             )
 
 
-# Oracle contacts use only the approved external route; Atlas email stays captured.
+# Oracle contacts use only the approved external route; Forge email stays captured.
 def test_identity_contact_separates_oracle_notices_from_application_mail():
     from otm.email_policy import EmailContacts, MailPolicy
     from otm.tenancies.setup_oci_policy import identity_contact
 
     oracle = MailPolicy(environment="local", email_override="pilot@example.com")
-    atlas = MailPolicy(environment="local", email_override="capture@example.test")
+    forge = MailPolicy(environment="local", email_override="capture@example.test")
     contacts = EmailContacts(
-        activation=oracle.route("operator@example.test"), owner=atlas.route("owner@example.test")
+        activation=oracle.route("operator@example.test"), owner=forge.route("owner@example.test")
     )
     route = identity_contact(contacts)
     assert oracle.guard(route) == "pilot@example.com"
     assert route.original_email == "owner@example.test"
-    assert atlas.guard(contacts.owner) == "capture@example.test"
+    assert forge.guard(contacts.owner) == "capture@example.test"
     c = creation_case()
     inputs = user_input(
         c.intent.model_copy(update={"email_contacts": contacts}), c.identifier, "automation"

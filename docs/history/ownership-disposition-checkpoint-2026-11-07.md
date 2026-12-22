@@ -45,7 +45,7 @@ implementation is introduced. Worker UPDATE privileges add only the existing mem
 
 ## Saved preview and remaining qualification
 
-Main Atlas on 8443 has matching API/worker and immutable built frontend after a private backup.
+The main instance on 8443 has matching API/worker and immutable built frontend after a private backup.
 All 29 preexisting public tables retain exact counts/content hashes; no new tables. Health,
 SPA links, frontend asset bytes and unauthenticated API refusal pass. Parallel 8444 remains
 healthy with its original frontend fingerprint. No live row repair, test feed, destructive replay,
@@ -55,6 +55,6 @@ Real OCI identity replacement, permission preservation, exact group/user deletio
 account rejection and failure ordering remain pending in the live test manifest. Simulator
 success is not evidence that OCI grants, credentials or resources changed.
 
-To inspect locally, reload Atlas, open a shared tenancy and transfer ownership. Choose Keep to
+To inspect locally, reload the main preview, open a shared tenancy and transfer ownership. Choose Keep to
 review the neutral retained-access flow, or Remove to inspect exact-user consent and manual
 cleanup help. These local operations are simulated; use disposable test records for mutations.
